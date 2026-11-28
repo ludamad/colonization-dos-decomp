@@ -78,10 +78,86 @@ struct BuildingRecord BuildingRecord[48];
 struct UnitTypeProps UnitTypeProps[28];
 struct UnitTypeTable UnitTypeTable[28];
 struct NationDisplayLookup NationDisplayLookup[16];
+struct Nation Nation[4];
 struct Nation nation_array[4];
 struct Colony colony_array[DOS_MAX_COLONIES];
 uint16_t trade_route_count = 0;
 uint8_t wagon_train_limit_by_nation[4];
+
+/* seg002.c shared globals & lookup tables (hydrated from snap->ds!) */
+uint8_t colony_work_slot_count_by_tier[5];
+int8_t occupation_building_chain_slot[9];
+int16_t worker_assignment_best_yield = 0;
+int16_t worker_assignment_best_score = 0;
+int8_t building_type_table[19];
+int8_t player_status_table[24];
+int8_t player_status_table2[24];
+int8_t signed_lookup_02ca[24];
+int8_t building_cargo_map[16];
+int8_t cargo_building_map[16];
+int8_t profession_cargo_map[20];
+int16_t prod_delta_table[20];
+int16_t cap_table[20];
+int16_t overflow_table[20];
+int16_t unit_prod_table[20];
+uint16_t census_alive_count = 0;
+uint16_t census_flag_b = 0;
+uint16_t census_flag_c = 0;
+uint16_t colony_iteration_cursor = 0;
+uint16_t census_threshold = 0;
+int16_t nibble_table_base = 0; /* DS:0x8DC4, unified with ovl08 order_cargo_quantity */
+struct SpriteResource *sprite_resource = 0;
+uint8_t planning_food_baseline = 0;
+uint8_t planning_bonus_accumulator = 0;
+int8_t planning_best_cargo = -1;
+int8_t planning_best_cargo_score = 0;
+uint8_t field_fishing_yield = 0;
+uint8_t resource_work_tally = 0;
+int16_t production_query_colonist_slot = 0;
+uint8_t tile_bonus_cache[25];
+int8_t tile_owner_grid_a[25];
+int8_t tile_owner_grid_b[25];
+
+/* seg002 module-local DS data tables */
+struct Seg002ColonyRow {
+  uint8_t reserved_00[5];
+  uint8_t trade_count;
+};
+struct Seg002UnitTypeRecord {
+  uint16_t name_resource_index;
+  uint8_t teacher_priest_prod_code;
+  uint8_t reserved_03;
+  uint8_t move_budget;
+  uint8_t combat_defense_base;
+  uint8_t combat_attack_base;
+  uint8_t cargo_capacity;
+  uint8_t reserved_08;
+  uint8_t construction_hammer_base;
+  uint8_t construction_tool_base;
+  uint8_t reserved_0b[3];
+};
+uint16_t seg002_colony_dissolved_flag = 0;
+uint8_t seg002_worker_assignment_scan_active = 0;
+const uint8_t seg002_colony_lookup_error_msg[] = "COLONY LOOKUP ERR";
+uint16_t seg002_recruitment_gate_flag = 0;
+uint16_t seg002_assignment_food_gate = 0;
+uint16_t seg002_default_construction_name_id = 0;
+uint8_t seg002_terrain_penalty_table[29 * 16];
+uint8_t seg002_terrain_prod_table[29 * 16];
+struct Seg002UnitTypeRecord seg002_unit_type_records[28];
+int16_t seg002_trade_active_nation_word = 0;
+uint8_t seg002_ai_cargo_weights[4 * 16];
+int16_t seg002_trade_selected_value = 0;
+static struct Seg002ColonyRow seg002_colony_row_storage;
+struct Seg002ColonyRow *seg002_current_colony_row = &seg002_colony_row_storage;
+uint32_t seg002_map_random_base = 0;
+uint16_t seg002_colony_tile_seed = 0;
+uint8_t seg002_nation_power_rank[4];
+uint8_t seg002_nation_aggression_a[4];
+uint8_t seg002_nation_aggression_b[4];
+uint8_t seg002_nation_diplomacy_a[64];
+uint8_t seg002_nation_diplomacy_b[128];
+uint8_t seg002_wagon_train_count_by_nation[4 * 19];
 
 int16_t active_unit = -1;
 int16_t adjacent_owner = -1;
@@ -247,7 +323,8 @@ uint8_t census_owned_units[4];
 uint8_t *ovl08_current_tribe_bytes = 0;
 uint8_t *ovl08_current_colony_row = 0;
 int16_t order_current_native = 0;
-int16_t order_cargo_quantity = 0;
+/* order_cargo_quantity unified with seg002 nibble_table_base (DS:0x8DC4) */
+#define order_cargo_quantity nibble_table_base
 uint8_t census_land_defense[4];
 uint8_t ovl08_native_defense[16];
 uint8_t census_region_land_defense[64];
@@ -415,171 +492,33 @@ static void tr_sync_route_ptrs(void) {
   }
 }
 
-/* Direct unit cargo hold field accessors (avoids drift between Unit[] and byte mirrors) */
-static uint8_t *tr_unit_cargo_nibble_ptr(uint8_t u, int16_t hold_idx) {
-  switch (hold_idx >> 1) {
-    case 0: return &Unit[u].cargo_01;
-    case 1: return &Unit[u].cargo_23;
-    default: return &Unit[u].cargo_45;
-  }
-}
-
-static uint8_t tr_unit_get_hold_amt(uint8_t u, int16_t hold_idx) {
-  switch (hold_idx) {
-    case 0: return Unit[u].cargo_hold_0;
-    case 1: return Unit[u].cargo_hold_1;
-    case 2: return Unit[u].cargo_hold_2;
-    case 3: return (uint8_t)(Unit[u].native_turn_stamp & 0xFFU); /* DS +0x13 = hold 3 */
-    case 4: return Unit[u].cargo_hold_4;
-    case 5: return Unit[u].cargo_hold_5;
-    default: return 0;
-  }
-}
-
-static void tr_unit_set_hold_amt(uint8_t u, int16_t hold_idx, uint8_t val) {
-  switch (hold_idx) {
-    case 0: Unit[u].cargo_hold_0 = val; break;
-    case 1: Unit[u].cargo_hold_1 = val; break;
-    case 2: Unit[u].cargo_hold_2 = val; break;
-    case 3: Unit[u].native_turn_stamp = (uint16_t)((Unit[u].native_turn_stamp & 0xFF00U) | val); break;
-    case 4: Unit[u].cargo_hold_4 = val; break;
-    case 5: Unit[u].cargo_hold_5 = val; break;
-    default: break;
-  }
-}
-
 /* ============================================================================
- * 4. Faithful seg002.c & seg004.c cargo-hold and sort implementations
+ * 4. Faithful seg004.c sort + real seg002.c callback bridges
+ *    (Cargo holds, warehouse cap, and colony lookup now link REAL seg002.c!)
  * ============================================================================ */
 
-/* Faithful seg002.c:2435 get_sorted_pos */
-int16_t get_sorted_pos(uint8_t unit_idx, uint8_t hold_idx_u8) {
-  int16_t hold_idx = (int16_t)(int8_t)hold_idx_u8;
-  uint8_t packed;
-  if (hold_idx < 0 || (int16_t)Unit[unit_idx].holds_occupied <= hold_idx) {
-    return -1;
-  }
-  packed = *tr_unit_cargo_nibble_ptr(unit_idx, hold_idx);
-  return ((hold_idx & 1) != 0) ? (int16_t)(packed >> 4) : (int16_t)(packed & 0x0FU);
-}
-
-/* Faithful seg002.c:2451 get_nibble */
-uint16_t get_nibble(uint8_t unit_idx, uint8_t hold_idx_u8) {
-  return (uint16_t)tr_unit_get_hold_amt(unit_idx, (int16_t)(int8_t)hold_idx_u8);
-}
-
-/* Faithful seg002.c:2457 set_nibble */
-static void tr_set_hold_amount(uint8_t unit_idx, int16_t hold_idx, uint8_t val) {
-  tr_unit_set_hold_amt(unit_idx, hold_idx, val);
-}
-
-/* Faithful seg002.c:2463 set_nibble_pair */
-static void tr_set_hold_type(uint8_t unit_idx, int16_t hold_idx, uint8_t cargo_type) {
-  uint8_t *ptr = tr_unit_cargo_nibble_ptr(unit_idx, hold_idx);
-  uint8_t cur = *ptr;
-  if ((hold_idx & 1) != 0) {
-    *ptr = (uint8_t)((cur & 0x0FU) | ((cargo_type & 0x0FU) << 4));
-  } else {
-    *ptr = (uint8_t)((cur & 0xF0U) | (cargo_type & 0x0FU));
-  }
-}
-
-/* Faithful seg002.c:2481 distribute_cargo_to_unit */
-int16_t distribute_cargo_to_unit(uint8_t unit_idx, uint8_t cargo_type, uint8_t amount) {
-  int16_t remaining = (int16_t)amount;
-  int16_t last_slot = 0;
-  int16_t slot_i;
-
-  for (slot_i = 0; slot_i < (int16_t)Unit[unit_idx].holds_occupied; ++slot_i) {
-    int16_t current_amt;
-    int16_t space;
-    if (get_sorted_pos(unit_idx, (uint8_t)slot_i) != (int16_t)cargo_type) {
-      continue;
-    }
-    current_amt = (int16_t)get_nibble(unit_idx, (uint8_t)slot_i);
-    space = (int16_t)(100 - current_amt);
-    if (space <= 0) {
-      continue;
-    }
-    if (space > remaining) {
-      space = remaining;
-    }
-    tr_set_hold_amount(unit_idx, slot_i, (uint8_t)(current_amt + space));
-    remaining = (int16_t)(remaining - space);
-  }
-
-  if (remaining > 0) {
-    last_slot = (int16_t)Unit[unit_idx].holds_occupied;
-    if ((int16_t)UnitTypeProps[Unit[unit_idx].type].cargo_capacity > last_slot) {
-      tr_set_hold_type(unit_idx, last_slot, cargo_type);
-      tr_set_hold_amount(unit_idx, last_slot, (uint8_t)remaining);
-      ++Unit[unit_idx].holds_occupied;
-    }
-  }
-  return last_slot;
-}
-
-/* Faithful seg002.c:2519 sorted_list_reindex */
-int16_t sorted_list_reindex(uint8_t unit_idx, uint8_t hold_idx_u8) {
-  int16_t result = get_sorted_pos(unit_idx, hold_idx_u8);
-  int16_t i;
-  if (result < 0) {
-    return result;
-  }
-  order_cargo_quantity = (int16_t)get_nibble(unit_idx, hold_idx_u8);
-  for (i = (int16_t)(int8_t)hold_idx_u8; i < (int16_t)Unit[unit_idx].holds_occupied - 1; ++i) {
-    int16_t next_cargo = get_sorted_pos(unit_idx, (uint8_t)(i + 1));
-    uint16_t next_amt = get_nibble(unit_idx, (uint8_t)(i + 1));
-    tr_set_hold_type(unit_idx, i, (uint8_t)next_cargo);
-    tr_set_hold_amount(unit_idx, i, (uint8_t)next_amt);
-  }
-  --Unit[unit_idx].holds_occupied;
-  return result;
-}
-
-/* Faithful seg002.c:2540 calc_colony_slot_score */
-int16_t calc_colony_slot_score(uint8_t unit_idx, uint8_t cargo_type, int16_t *out_space) {
-  int16_t capacity = (int16_t)UnitTypeProps[Unit[unit_idx].type].cargo_capacity;
-  int16_t occupied = (int16_t)Unit[unit_idx].holds_occupied;
-  int16_t free_holds = (int16_t)(capacity - occupied);
-  if (free_holds < 0) free_holds = 0;
-  *out_space = (int16_t)(free_holds * 100);
-  if (free_holds == 0) {
-    int16_t slot;
-    for (slot = 0; slot < (int16_t)Unit[unit_idx].holds_occupied; ++slot) {
-      if (get_sorted_pos(unit_idx, (uint8_t)slot) == (int16_t)cargo_type) {
-        int16_t cur = (int16_t)get_nibble(unit_idx, (uint8_t)slot);
-        if (cur < 100) {
-          ++free_holds;
-          *out_space = (int16_t)(*out_space + (100 - cur));
-        }
-      }
-    }
-  }
-  return free_holds;
-}
-
-/* Faithful seg002.c:2562 find_scored_unit_by_id */
-int16_t find_scored_unit_by_id(uint8_t unit_idx, uint8_t target_cargo) {
-  int16_t result_rank = -1;
-  int16_t rank;
-  for (rank = 0; rank < (int16_t)Unit[unit_idx].holds_occupied && result_rank < 0; ++rank) {
-    if (get_sorted_pos(unit_idx, (uint8_t)rank) == (int16_t)target_cargo) {
-      result_rank = rank;
-    }
-  }
-  if (result_rank >= 0) {
-    order_cargo_quantity = (int16_t)get_nibble(unit_idx, (uint8_t)result_rank);
-  }
-  return result_rank;
-}
-
-/* Faithful seg002.c:498 get_difficulty_multiplier (warehouse capacity) */
-int16_t get_difficulty_multiplier(void) {
-  if (current_colony != 0 && current_colony->storage_capacity_tier != 0) {
-    return (int16_t)(((int16_t)current_colony->storage_capacity_tier + 1) * 100);
-  }
-  return 100;
+/* Real seg002.c external callback bridges */
+int16_t buildable_tile_is_ocean(uint8_t x, uint8_t y) { return check_tile_is_ocean(x, y); }
+int16_t cargo_score_father_flag(uint8_t nation, uint8_t bit_idx) { return get_nation_bit_flag(nation, bit_idx); }
+int16_t get_tile_data(uint8_t x, uint8_t y) { return get_terrain_type_ex(x, y); }
+uint8_t get_tile_flags(uint8_t x, uint8_t y) { return screen_read_b(x, y); }
+int16_t init_colony_iteration(uint8_t x, uint8_t y) { return find_unit_at_tile((int16_t)x, (int16_t)y); }
+int16_t get_next_colony_index(uint8_t u) { return get_unit_next_link(u); }
+uint16_t get_terrain_type_index(uint8_t t) { return (uint16_t)t; }
+int16_t get_nation_unit_type_simple(int16_t occ) { return occ; }
+int16_t seg002_indoor_production_code(int16_t prof) { (void)prof; return 0; }
+int16_t seg002_map_tile_lookup(uint32_t off) { (void)off; return 0; }
+void seg002_report_error(const uint8_t *msg) { (void)msg; }
+void append_treasury_value(uint8_t *buf, uint32_t v) { (void)buf; (void)v; }
+void print_treasury_value(uint32_t v) { (void)v; }
+void assign_refresh_unit_budget(int16_t u) { (void)u; }
+void seed_random_tile(uint16_t s) { (void)s; }
+void trade_overlay_update_tile_display(int16_t x, int16_t y, int16_t f, int16_t c) { (void)x; (void)y; (void)f; (void)c; }
+void update_recruited_unit_location(int16_t u) { (void)u; }
+uint8_t *crt_memset_and_labs(uint8_t *dst, int16_t val, uint16_t count) {
+  uint16_t i;
+  for (i = 0; i < count; ++i) dst[i] = (uint8_t)val;
+  return dst;
 }
 
 /* Faithful seg004.c:777 sorted_insert_words (unsigned 16-bit ascending sort) */
@@ -689,7 +628,8 @@ int16_t ovl_02_thunk_1594(int16_t unit_id, int16_t cargo_id, int16_t ask_qty) {
   return 0;
 }
 
-/* Faithful ovl_02.c:3520 ovl02_show_colony_slot_score (ovl_02_thunk_17F8) */
+/* Faithful ovl_02.c:3520 ovl02_show_colony_slot_score (ovl_02_thunk_17F8).
+ * Delegates actual hold transfer directly to REAL seg002.c::transfer_cargo_to_unit()! */
 int16_t ovl_02_thunk_17F8__far_191F_07F8(int16_t unit_id, int16_t cargo_id,
                                          int16_t do_transfer, int16_t ask_qty) {
   int16_t space = 0;
@@ -710,9 +650,7 @@ int16_t ovl_02_thunk_17F8__far_191F_07F8(int16_t unit_id, int16_t cargo_id,
   if (space <= 0) {
     return 1;
   }
-  current_colony->stock[cargo_id] = (int16_t)(current_colony->stock[cargo_id] - space);
-  distribute_cargo_to_unit((uint8_t)unit_id, (uint8_t)cargo_id, (uint8_t)space);
-  order_cargo_quantity = space;
+  transfer_cargo_to_unit((uint8_t)unit_id, (uint8_t)cargo_id, (uint8_t)space);
   ++tr_spies.colony_loads;
   return 0;
 }
@@ -831,16 +769,7 @@ int16_t find_unit_at_tile(int16_t x, int16_t y) {
 int16_t link_tile_in_bounds(int16_t x, int16_t y) {
   return check_bounds_2d((uint8_t)x, (uint8_t)y);
 }
-
-int16_t find_colony_at_coords_validated(uint8_t x, uint8_t y) {
-  uint16_t i;
-  if (check_bounds_2d(x, y) == 0) return -1;
-  if (get_indian_nation_at_tile(x, y) < 0) return -1;
-  for (i = 0; i < colony_count; ++i) {
-    if (Colony[i].x == x && Colony[i].y == y) return (int16_t)i;
-  }
-  return -1;
-}
+/* find_colony_at_coords_validated is now linked directly from real seg002.c! */
 
 int16_t unit_order_status_message(uint8_t *key, int16_t mode) {
   tr_spies.last_status_mode = (int)mode;
@@ -935,7 +864,6 @@ void assign_colonist_inner_18F5C(int16_t a, int16_t b, int16_t c, int16_t d) { (
 int16_t call_chain_0062_020E(uint8_t id) { (void)id; return 0; }
 void call_palette_update(uint16_t a) { (void)a; }
 int16_t check_viewport_scroll(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
-int16_t colony_field_set_negated(uint8_t a, uint8_t b, uint8_t c) { (void)a; (void)b; (void)c; return 0; }
 void copy_screen_to_vga(uint8_t a) { (void)a; }
 int16_t decode_sound_flags(uint16_t a) { (void)a; return 0; }
 int16_t dispatch_flag_action(uint8_t a) { (void)a; return 0; }
@@ -961,9 +889,7 @@ int16_t founding_name_dialog(uint8_t *a, uint8_t *b, uint8_t *c, int16_t d) {
   }
   return 0;
 }
-int16_t get_colony_owner_status(uint8_t a) { (void)a; return 0; }
 int16_t get_cursor_position(int16_t *x, int16_t *y) { if (x) *x = 0; if (y) *y = 0; return 0; }
-int16_t get_player_field_40(uint8_t n) { (void)n; return 0; }
 uint32_t get_timer_count_indirect(void) { return 0; }
 int16_t init_display_and_redraw(void) { return 0; }
 int16_t keyboard_buffer_has_key(void) { return 0; }
@@ -1080,7 +1006,6 @@ int16_t seg001_lookup_native_context(int16_t x, int16_t y) { (void)x; (void)y; r
 void seg001_present_display_rect(int16_t a, int16_t b, int16_t c, int16_t d, int16_t e, int16_t f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void seg001_tile_visitor_event_position(uint16_t a, uint16_t b, uint16_t c, int32_t d, int32_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 int16_t select_music_for_state(void) { return 0; }
-int16_t set_game_flag_bit(uint8_t a, uint8_t b) { (void)a; (void)b; return 0; }
 int16_t set_music_track_with_notify(uint8_t a) { (void)a; return 0; }
 void set_related_1900C(int16_t a) { (void)a; }
 int16_t set_word_009A(uint8_t a) { (void)a; return 0; }
@@ -1156,7 +1081,32 @@ static void tr_bind_live_snap(void) {
 
   for (i = 0; i < 64; ++i) {
     route_cargo_weights[i] = ds[0x84BCU + i];
+    seg002_ai_cargo_weights[i] = ds[0x84BCU + i];
   }
+  /* Hydrate seg002 colony production & profession lookup tables from DS */
+  for (i = 0; i < 20; ++i) profession_cargo_map[i] = (int8_t)ds[0x02A2U + i];
+  for (i = 0; i < 9;  ++i) occupation_building_chain_slot[i] = (int8_t)ds[0x02B6U + i];
+  for (i = 0; i < 19; ++i) signed_lookup_02ca[i] = (int8_t)ds[0x02CAU + i];
+  for (i = 0; i < 19; ++i) building_type_table[i] = (int8_t)ds[0x02F4U + i];
+  for (i = 0; i < 19; ++i) player_status_table[i] = (int8_t)ds[0x02F5U + i];
+  for (i = 0; i < 19; ++i) player_status_table2[i] = (int8_t)ds[0x030EU + i];
+  for (i = 0; i < 5;  ++i) colony_work_slot_count_by_tier[i] = ds[0x0329U + i];
+  for (i = 0; i < 16; ++i) cargo_building_map[i] = (int8_t)ds[0x8E82U + i];
+  for (i = 0; i < 16; ++i) building_cargo_map[i] = (int8_t)ds[0x8E92U + i];
+  for (i = 0; i < 29 * 16; ++i) {
+    seg002_terrain_penalty_table[i] = ds[0x2F7AU + i];
+    seg002_terrain_prod_table[i] = ds[0x2F7BU + i];
+  }
+  for (i = 0; i < 24; ++i) {
+    uint32_t base = 0x5234UL + (uint32_t)i * 14UL;
+    seg002_unit_type_records[i].move_budget              = ds[base + 0x05U];
+    seg002_unit_type_records[i].combat_attack_base       = ds[base + 0x06U];
+    seg002_unit_type_records[i].combat_defense_base      = ds[base + 0x07U];
+    seg002_unit_type_records[i].cargo_capacity           = ds[base + 0x03U];
+    seg002_unit_type_records[i].construction_hammer_base = ds[base + 0x0AU];
+    seg002_unit_type_records[i].construction_tool_base   = ds[base + 0x0BU];
+  }
+  seg002_trade_active_nation_word = (int16_t)active_nation;
   for (i = 0; i < 4; ++i) {
     OrderPlayer[i].control = Player[i].control;
     OrderPlayer[i].name_cursor = 0;

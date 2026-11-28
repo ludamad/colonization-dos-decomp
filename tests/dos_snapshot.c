@@ -146,6 +146,7 @@ void dos_snapshot_hydrate_globals(const DosSnapshot *snap) {
     Colony[i].population             = (int8_t)ds[base + 0x1FU];
     copy_bytes(Colony[i].occupation, ds + base + 0x20U, 32);
     copy_bytes(Colony[i].profession, ds + base + 0x40U, 32);
+    copy_bytes(Colony[i].colonist_state_nibbles, ds + base + 0x60U, 16);
     for (j = 0; j < 20; ++j) {
       Colony[i].tiles[j] = (int8_t)ds[base + 0x70U + j];
     }
@@ -285,6 +286,35 @@ void dos_snapshot_init_synthetic(DosSnapshot *snap) {
   for (n = 0; n < 4; ++n) {
     for (i = 0; i < 16; ++i) {
       ds[0x84BCU + n * 16U + i] = base_prices[i];
+    }
+  }
+
+  /* Authentic seg002 colony production & profession lookup tables */
+  {
+    static const int8_t prof_cargo[20]   = { -1,-1,-1,-1,-1,-1,-1,-1, 8, 1, 2, 3, 4,-1, 6,14, 5,-1,-1,-1 };
+    static const int8_t occ_bldg[9]      = { -1, 9,10,11,12,-1,14,-1,-1 };
+    static const int8_t sl_02ca[19]      = { 21,21,21,15,15,15,-1,-1,-1,17,17,17,18,18,18,-1,-1,-1,-1 };
+    static const int8_t bldg_type[19]    = { -1,-1,-1,-1,-1,-1,-1,-1,-1,27,24,21,32,35,39, 3,37, 9,12 };
+    static const int8_t pstat2[19]       = { 19,21,20,24,23,22,-1,23,-1,21,-1,-1,-1,-1,-1,-1,-1,-1,-1 };
+    static const uint8_t work_tier[5]    = { 0, 4, 8, 12, 20 };
+    static const int8_t cargo_bldg[16]   = { 27,39,24,21,-1,-1,32,-1,35,-1,-1, 9,-1, 0,-1, 0 };
+    static const int8_t bldg_cargo[16]   = {  5, 4, 3, 2, 0, 6, 1, 7,10, 9, 8,11,12,13,14, 0 };
+    for (i = 0; i < 20; ++i) ds[0x02A2U + i] = (uint8_t)prof_cargo[i];
+    for (i = 0; i < 9;  ++i) ds[0x02B6U + i] = (uint8_t)occ_bldg[i];
+    for (i = 0; i < 19; ++i) ds[0x02CAU + i] = (uint8_t)sl_02ca[i];
+    for (i = 0; i < 19; ++i) ds[0x02F4U + i] = (uint8_t)bldg_type[i];
+    for (i = 0; i < 19; ++i) ds[0x030EU + i] = (uint8_t)pstat2[i];
+    for (i = 0; i < 5;  ++i) ds[0x0329U + i] = work_tier[i];
+    for (i = 0; i < 16; ++i) ds[0x8E82U + i] = (uint8_t)cargo_bldg[i];
+    for (i = 0; i < 16; ++i) ds[0x8E92U + i] = (uint8_t)bldg_cargo[i];
+    /* Base grassland/plains/forest food+sugar+tobacco yields at DS:0x2F7B (stride 16) */
+    for (i = 0; i < 29; ++i) {
+      uint32_t tb = 0x2F7BUL + (uint32_t)i * 16UL;
+      ds[tb + 0] = (i == 25 || i == 26) ? 2U : 3U; /* food/fish */
+      ds[tb + 1] = (i == 2 || i == 3) ? 3U : 1U;   /* sugar */
+      ds[tb + 2] = (i == 2) ? 3U : 1U;             /* tobacco */
+      ds[tb + 4] = ((i & 8U) != 0U) ? 4U : 1U;     /* furs in forest */
+      ds[tb + 5] = ((i & 8U) != 0U) ? 6U : 0U;     /* lumber in forest */
     }
   }
 

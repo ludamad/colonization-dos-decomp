@@ -82,7 +82,8 @@ extern uint8_t census_owned_units[];                   /* DS:0x8CFC */
 extern uint8_t *ovl08_current_tribe_bytes;             /* DS:0x8D4A */
 extern uint8_t *ovl08_current_colony_row;              /* DS:0x8D4E */
 extern int16_t order_current_native;                   /* DS:0x8D52 */
-extern int16_t order_cargo_quantity;                   /* DS:0x8DC4 */
+/* DS:0x8DC4: unified with seg002 nibble_table_base (last hold quantity). */
+#define order_cargo_quantity nibble_table_base
 extern uint8_t census_land_defense[];                  /* DS:0x9180 */
 extern uint8_t ovl08_native_defense[];                 /* DS:0x9184 */
 extern uint8_t census_region_land_defense[];           /* DS:0x918C */

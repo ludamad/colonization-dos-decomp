@@ -26,6 +26,7 @@ AUTOPLAYER_SRCS := \
   tests/trade_route_harness.c \
   tests/dos_snapshot.c \
   src/resident/seg001.c \
+  src/resident/seg002.c \
   src/overlays/ovl_08.c \
   src/overlays/ovl_18.c
 
@@ -72,15 +73,26 @@ test:
 	  tests/trade_route_harness.c \
 	  tests/dos_snapshot.c \
 	  src/resident/seg001.c \
+	  src/resident/seg002.c \
 	  src/overlays/ovl_08.c \
 	  src/overlays/ovl_18.c \
 	  -o out/tests/test_trade_routes
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_seg002_colony_economy.c \
+	  tests/trade_route_harness.c \
+	  tests/dos_snapshot.c \
+	  src/resident/seg001.c \
+	  src/resident/seg002.c \
+	  src/overlays/ovl_08.c \
+	  src/overlays/ovl_18.c \
+	  -o out/tests/test_seg002_colony_economy
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_autoplayer_fuzz.c \
 	  $(AUTOPLAYER_SRCS) \
 	  -o out/tests/test_autoplayer_fuzz
 	@./out/tests/test_memdump_smoke
 	@./out/tests/test_seg001_game_logic
+	@./out/tests/test_seg002_colony_economy
 	@./out/tests/test_trade_routes
 	@./out/tests/test_autoplayer_fuzz
 	@echo "ALL NATIVE TESTS PASSED!"

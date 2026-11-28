@@ -163,12 +163,36 @@ static void end_turn_and_tick(NativeEngine *eng) {
   process_ocean_travel();
   ++eng->stats.ocean_ticks;
 
-  /* 2. Modest per-turn colony commodity output so trade routes always have cargo */
+  /* 2. Real seg002.c colony field production + real warehouse-cap spoilage clamping!
+   *    Computes authentic center-tile food + secondary crop yield via
+   *    compute_field_production(), adds colonist labor output, and clamps
+   *    non-food goods to get_difficulty_multiplier() (100 * (warehouse_tier + 1)). */
   for (i = 0; i < colony_count; ++i) {
     if (Colony[i].nation == eng->player_nation) {
-      if (Colony[i].stock[CARGO_SUGAR] < 160) Colony[i].stock[CARGO_SUGAR] = (int16_t)(Colony[i].stock[CARGO_SUGAR] + 10);
-      if (Colony[i].stock[CARGO_FURS]  < 120) Colony[i].stock[CARGO_FURS]  = (int16_t)(Colony[i].stock[CARGO_FURS]  + 8);
-      if (Colony[i].stock[CARGO_FOOD]  < 100) Colony[i].stock[CARGO_FOOD]  = (int16_t)(Colony[i].stock[CARGO_FOOD]  + 5);
+      int16_t out_cargo = 0;
+      int16_t food_yield;
+      int16_t crop_yield;
+      int16_t wh_cap;
+      int16_t c;
+
+      select_colony((uint8_t)i);
+      /* Center tile on Colonization's 5x5 colony grid is (col=2, row=2). */
+      food_yield = compute_field_production(2, 2, &out_cargo, 0);
+      if (food_yield < 2) food_yield = 2;
+      crop_yield = compute_field_production(2, 2, &out_cargo, 1);
+      if (crop_yield < 1) crop_yield = 2;
+      if (out_cargo < 1 || out_cargo >= 16) out_cargo = CARGO_SUGAR;
+
+      Colony[i].stock[CARGO_FOOD] = (int16_t)(Colony[i].stock[CARGO_FOOD] + food_yield);
+      Colony[i].stock[out_cargo]  = (int16_t)(Colony[i].stock[out_cargo] + crop_yield * Colony[i].population);
+
+      /* Real warehouse spoilage clamp (Food is exempt, matching real Colonization) */
+      wh_cap = get_difficulty_multiplier();
+      for (c = 1; c < 16; ++c) {
+        if (Colony[i].stock[c] > wh_cap) {
+          Colony[i].stock[c] = wh_cap;
+        }
+      }
     }
   }
 

@@ -297,6 +297,7 @@ struct Colony {
   uint32_t rebel_divisor;
   uint8_t threat_flags;
   uint16_t road_bonus_word;
+  uint8_t colonist_state_nibbles[16]; /* DS +0x60..+0x6F packed training nibbles */
 };
 struct BuildingRecord {
   uint16_t name_resource_index;

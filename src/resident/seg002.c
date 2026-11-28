@@ -616,11 +616,11 @@ int16_t get_state_nibble(uint8_t index) {
     int16_t idx = (int16_t)(int8_t)index;
     uint8_t packed;
 
-    if ((int16_t)seg002_packed_colony->population <= idx) {
+    if (current_colony == NULL || idx < 0 || (int16_t)current_colony->population <= idx) {
         return 0;
     }
 
-    packed = seg002_packed_colony->packed[idx >> 1];
+    packed = current_colony->colonist_state_nibbles[idx >> 1];
     if ((idx & 1) != 0) {
         packed >>= 4;
     }
@@ -634,7 +634,7 @@ int16_t set_state_nibble(uint8_t index, uint8_t value) {
     uint8_t mask = 0xF0u;
     int16_t packed_idx;
 
-    if ((int16_t)seg002_packed_colony->population <= idx) {
+    if (current_colony == NULL || idx < 0 || (int16_t)current_colony->population <= idx) {
         return 0;
     }
 
@@ -647,8 +647,8 @@ int16_t set_state_nibble(uint8_t index, uint8_t value) {
     }
 
     packed_idx = idx >> 1;
-    seg002_packed_colony->packed[packed_idx] &= mask;
-    seg002_packed_colony->packed[packed_idx] |= (uint8_t)clipped;
+    current_colony->colonist_state_nibbles[packed_idx] &= mask;
+    current_colony->colonist_state_nibbles[packed_idx] |= (uint8_t)clipped;
     return 0;
 }
 
@@ -2431,16 +2431,26 @@ int16_t find_nth_unit_at_colony(uint8_t rank) {
     return result;
 }
 
+/* Direct Unit[] cargo-hold byte accessors matching original DOS DS:0x3151..0x3159
+ * so seg001/seg002/ovl_08/ovl_02 all share Unit[] as a single source of truth. */
+static uint8_t *seg002_unit_cargo_nibble_byte(uint8_t unit_idx, int16_t hold_idx) {
+    switch (hold_idx >> 1) {
+    case 0: return &Unit[unit_idx].cargo_01;
+    case 1: return &Unit[unit_idx].cargo_23;
+    default: return &Unit[unit_idx].cargo_45;
+    }
+}
+
 /* [74] 0x08EA2: Read the 4-bit cargo type nibble for hold base_ptr of unit colony_index, or -1. */
 int16_t get_sorted_pos(uint8_t colony_index, uint8_t base_ptr) {
     int16_t hold_idx = (int16_t)(int8_t)base_ptr;
     uint8_t packed;
 
-    if ((int16_t)Unit[colony_index].holds_occupied <= hold_idx) {
+    if (hold_idx < 0 || (int16_t)Unit[colony_index].holds_occupied <= hold_idx) {
         return -1;
     }
 
-    packed = seg002_unit_cargo_nibbles[(int16_t)colony_index * 28 + (hold_idx >> 1)];
+    packed = *seg002_unit_cargo_nibble_byte(colony_index, hold_idx);
     if ((hold_idx & 1) != 0) {
         return (int16_t)(packed >> 4);
     }
@@ -2449,23 +2459,39 @@ int16_t get_sorted_pos(uint8_t colony_index, uint8_t base_ptr) {
 
 /* [75] 0x08EF0: Read cargo amount byte for hold base_ptr of unit colony_index. */
 uint16_t get_nibble(uint8_t colony_index, uint8_t base_ptr) {
-    int16_t offset = (int16_t)colony_index * 28 + (int16_t)(int8_t)base_ptr;
-    return (uint16_t)seg002_unit_cargo_amounts[offset];
+    int16_t hold_idx = (int16_t)(int8_t)base_ptr;
+    switch (hold_idx) {
+    case 0: return (uint16_t)Unit[colony_index].cargo_hold_0;
+    case 1: return (uint16_t)Unit[colony_index].cargo_hold_1;
+    case 2: return (uint16_t)Unit[colony_index].cargo_hold_2;
+    case 3: return (uint16_t)(Unit[colony_index].native_turn_stamp & 0xFFu); /* DS +0x13 = hold 3 */
+    case 4: return (uint16_t)Unit[colony_index].cargo_hold_4;
+    case 5: return (uint16_t)Unit[colony_index].cargo_hold_5;
+    default: return 0u;
+    }
 }
 
 /* [76] 0x08F04: Write cargo amount byte for hold base_ptr of unit colony_index. */
 void set_nibble(uint8_t colony_index, uint8_t base_ptr, uint8_t val) {
-    int16_t offset = (int16_t)colony_index * 28 + (int16_t)(int8_t)base_ptr;
-    seg002_unit_cargo_amounts[offset] = val;
+    int16_t hold_idx = (int16_t)(int8_t)base_ptr;
+    switch (hold_idx) {
+    case 0: Unit[colony_index].cargo_hold_0 = val; break;
+    case 1: Unit[colony_index].cargo_hold_1 = val; break;
+    case 2: Unit[colony_index].cargo_hold_2 = val; break;
+    case 3: Unit[colony_index].native_turn_stamp = (uint16_t)((Unit[colony_index].native_turn_stamp & 0xFF00u) | val); break;
+    case 4: Unit[colony_index].cargo_hold_4 = val; break;
+    case 5: Unit[colony_index].cargo_hold_5 = val; break;
+    default: break;
+    }
 }
 
 /* [77] 0x08F1A: Write 4-bit cargo type nibble at hold idx of unit colony_index; return updated byte. */
 int16_t set_nibble_pair(uint8_t colony_index, uint8_t idx, uint8_t val) {
     int16_t hold_idx = (int16_t)(int8_t)idx;
-    int16_t byte_offset = (int16_t)colony_index * 28 + (hold_idx >> 1);
-    uint8_t cur_byte = seg002_unit_cargo_nibbles[byte_offset];
+    uint8_t *slot_ptr = seg002_unit_cargo_nibble_byte(colony_index, hold_idx);
+    uint8_t cur_byte = *slot_ptr;
     uint8_t mask = 0xF0u;
-    uint16_t shifted_val = (uint16_t)val;
+    uint16_t shifted_val = (uint16_t)(val & 0x0Fu);
 
     if ((hold_idx & 1) != 0) {
         mask = 0x0Fu;
@@ -2473,7 +2499,7 @@ int16_t set_nibble_pair(uint8_t colony_index, uint8_t idx, uint8_t val) {
     }
 
     cur_byte = (uint8_t)((cur_byte & mask) | (uint8_t)shifted_val);
-    seg002_unit_cargo_nibbles[byte_offset] = cur_byte;
+    *slot_ptr = cur_byte;
     return (int16_t)cur_byte;
 }
 
