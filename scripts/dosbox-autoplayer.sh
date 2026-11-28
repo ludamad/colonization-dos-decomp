@@ -51,11 +51,30 @@ elseif S.has_dialog and S.has_dialog() then scr = 5
 end
 local au = tonumber(h.active_unit)
 if au == 65535 then au = -1 end
-local owned = 0
+local owned, fcols, total_pop, reb_sum = 0, 0, 0, 0
 for i = 0, tonumber(h.colony_count) - 1 do
-  if G.colonies[i].nation == nat and G.colonies[i].population > 0 then owned = owned + 1 end
+  local c = G.colonies[i]
+  if c.nation == nat and c.population > 0 then
+    owned = owned + 1
+    total_pop = total_pop + tonumber(c.population)
+    local b0 = tonumber(c.buildings[0])
+    if (b0 % 8) > 0 then fcols = fcols + 1 end
+    local rdiv = tonumber(c.rebel_divisor)
+    if rdiv > 0 then
+      reb_sum = reb_sum + math.floor(tonumber(c.rebel_dividend) * 100 / rdiv) * tonumber(c.population)
+    end
+  end
 end
-local ut, ux, uy, uord, uholds, ucap = 0, 0, 0, 0, 0, 0
+local greb = (total_pop > 0) and math.floor(reb_sum / total_pop) or 0
+local mil = 0
+for i = 0, tonumber(h.unit_count) - 1 do
+  local u = G.units[i]
+  if (tonumber(u.owner) % 16) == nat then
+    local t = tonumber(u.type)
+    if t == 1 or t == 4 or t == 6 or t == 7 or t == 8 or t == 9 or t == 11 then mil = mil + 1 end
+  end
+end
+local ut, ux, uy, uord, uholds, ucap, ucomb = 0, 0, 0, 0, 0, 0, 0
 local uwater, uincol, uineur, upass, ufound, uplow, uroad, colcargo = 0, 0, 0, 0, 0, 0, 0, 0
 local sitescore, landfall, dircol, dirsea, distcol = 0, -1, -1, -1, 999
 local ds = { 10, 10, 10, 10, 10, 10, 10, 10 }
@@ -64,6 +83,7 @@ if au >= 0 and au < tonumber(h.unit_count) then
   ut, ux, uy, uord = tonumber(u.type), tonumber(u.x), tonumber(u.y), tonumber(u.order)
   uholds = tonumber(u.holds_occupied)
   ucap = (ut == 12 or ut == 13 or ut == 16) and 2 or ((ut == 14 or ut == 17) and 4 or ((ut == 15 or ut == 18) and 6 or 0))
+  ucomb = (ut == 1 or ut == 4 or ut == 6 or ut == 7 or ut == 8 or ut == 9 or ut == 11) and 1 or 0
   if ux > 200 then uineur = 1 else
     uwater = D.is_ocean(G.map_terrain[uy * G.map_width + ux]) and 1 or 0
     if uwater == 0 and (ut == 0 or ut == 2) then ufound = 1; sitescore = 30 end
@@ -71,13 +91,14 @@ if au >= 0 and au < tonumber(h.unit_count) then
   end
 end
 return string.format(
-  "OBS %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+  "OBS %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
   scr, tonumber(h.turn), tonumber(h.year), nat, 0,
   tonumber(h.colony_count), owned, tonumber(h.unit_count), 0,
   au, ut, ux, uy, uord, uholds, ucap,
   uwater, uincol, uineur, upass, ufound, uplow, uroad,
   colcargo, sitescore, landfall, dircol, dirsea, distcol,
-  ds[1], ds[2], ds[3], ds[4], ds[5], ds[6], ds[7], ds[8])
+  ds[1], ds[2], ds[3], ds[4], ds[5], ds[6], ds[7], ds[8],
+  greb, 0, 0, 0, mil, fcols, 0, 0, ucomb, -1, 999, -1)
 EOF
 
 DIR_KEYS=(up pgup right pgdn down end left home)

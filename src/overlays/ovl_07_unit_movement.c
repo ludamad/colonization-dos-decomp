@@ -401,8 +401,10 @@ check_human_no_attack:
   if (Player[moving_owner].control == PLAYER_CONTROL_HUMAN) goto show_cannot_attack;
   /* @casm branch=near */ goto finish_or_abort;
 show_cannot_attack:
-  /* @casm loc=bx form=lea */ uint8_t *cannot_attack = movement_message_13a0;
-  ovl_23_thunk_03FE(cannot_attack);
+  {
+    /* @casm loc=bx form=lea */ uint8_t *cannot_attack = movement_message_13a0;
+    ovl_23_thunk_03FE(cannot_attack);
+  }
   /* @casm branch=near pad=nop */ goto finish_or_abort;
 
 check_domain_match:
@@ -613,7 +615,9 @@ check_partial_move_roll:
 
 check_native_territory:
   if (moving_owner >= EUROPEAN_NATION_COUNT) goto compute_visibility;
-  val = (/* @casm order=rtl */ get_2d_table_word((saved_off = (val = (target_owner = (val = (int16_t)read_visitor_nibble_hi(destination_x, destination_y))) - TRIBE_ID_BASE)), moving_owner));
+  target_owner = (int16_t)read_visitor_nibble_hi(destination_x, destination_y);
+  saved_off = (int16_t)(target_owner - TRIBE_ID_BASE);
+  val = (/* @casm order=rtl */ get_2d_table_word(saved_off, moving_owner));
   if (target_owner < EUROPEAN_NATION_COUNT) goto compute_visibility;
   if (/* @casm form=imm16 */ val >= TRIBE_RELATION_HOSTILE_THRESHOLD) goto compute_visibility;
   colony_set_current(saved_off);

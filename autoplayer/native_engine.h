@@ -26,6 +26,15 @@ typedef struct NativeEngineStats {
   uint32_t route_steps;
   uint32_t europe_departures;
   uint32_t ocean_ticks;
+  uint32_t buildings_completed;
+  uint32_t europe_purchases;
+  uint32_t units_armed;
+  uint32_t combat_battles;
+  uint32_t ref_units_killed;
+  uint32_t player_units_lost;
+  uint32_t colonies_captured_by_ref;
+  uint32_t independence_declared_turn;
+  uint32_t victory_turn;
   uint32_t invariant_checks;
   uint32_t invariant_failures;
 } NativeEngineStats;
@@ -34,6 +43,7 @@ typedef struct NativeEngine {
   ColScreenMode screen;
   uint8_t player_nation;
   int16_t selected_unit;       /* Active unit awaiting input (-1 if none) */
+  int16_t open_colony_idx;     /* Colony index while COL_SCREEN_COLONY_VIEW is open */
   int16_t pending_landfall_u;  /* Ship index while LANDFALL_PROMPT is open */
   uint8_t pending_landfall_x;
   uint8_t pending_landfall_y;
@@ -41,6 +51,8 @@ typedef struct NativeEngine {
   int16_t pending_found_u;     /* Colonist index while COLONY_NAME is open */
   int16_t unit_cursor;         /* Round-robin scan cursor for turn iteration */
   uint8_t unit_acted[300];     /* Per-turn acted flags for human units */
+  uint32_t combat_rng;         /* Deterministic combat/REF PRNG for bit-exact replays */
+  uint8_t colony_tuned_turn[64]; /* Tracks last turn colony workers/build were tuned */
   NativeEngineStats stats;
 } NativeEngine;
 

@@ -85,6 +85,25 @@ typedef struct ColObservation {
   int8_t dir_to_nearest_colony;/* 0..7 toward nearest owned colony, else -1 */
   int8_t dir_to_high_seas;     /* 0..7 toward nearest high-seas tile, else -1 */
   int16_t dist_to_nearest_colony;
+
+  /* Full-game strategic telemetry (Rebel Sentiment, Economy, War of Independence) */
+  uint8_t global_rebel_pct;        /* 0..100 pop-weighted Sons of Liberty % */
+  uint8_t independence_declared;   /* 1 once War of Independence has begun */
+  uint8_t independence_won;        /* 1 once real ovl_03 sets VICTORY bit 0x08 */
+  uint8_t game_lost;               /* 1 if real ovl_03 ended game in defeat */
+  uint16_t military_units;         /* Owned Soldiers + Dragoons + Artillery */
+  uint16_t fortified_colonies;     /* Owned colonies with Stockade/Fort/Fortress */
+  uint16_t ref_units_on_map;       /* Royal Expeditionary Force units on land */
+  uint16_t ref_reserves_europe;    /* Royal Expeditionary Force units left in Europe */
+  uint8_t unit_is_combat;          /* 1 if active unit can attack/defend */
+  uint8_t colony_needs_manage;     /* 1 if current colony needs build/worker tuning */
+  uint8_t colony_can_arm;          /* 1 if colonist can equip muskets/horses here */
+  uint8_t colony_needs_worker;     /* 1 if colony has room to absorb Free Colonist */
+  uint8_t colony_under_threat;     /* 1 if REF unit is within 3 tiles of an owned colony */
+  int8_t dir_to_nearest_ref;       /* 0..7 toward nearest REF enemy, else -1 */
+  int16_t dist_to_nearest_ref;     /* Distance to nearest REF enemy (999 if none) */
+  int8_t dir_attack_ref;           /* 0..7 to attack adjacent REF enemy, else -1 */
+  int8_t dir_to_threatened_colony; /* 0..7 toward nearest threatened colony, else -1 */
 } ColObservation;
 
 /* Formats a ColInputEvent into the canonical single-line pipe command

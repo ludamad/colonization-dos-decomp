@@ -2829,23 +2829,32 @@ int16_t calc_colony_rebel_percent(void) {
     return pct;
 }
 
-/* 0x061B2: Tests bit_index in the current colony's auxiliary flag bitset (+0x8A). */
+/* 0x061B2: Tests bit_index (0..15) in the current colony's Custom House export
+ * bitmask (Colony.aux_flags_8a at DS +0x8A). Unified directly with current_colony
+ * (DS:0x8542) instead of a detached PlayerFlagView pointer. */
 int16_t get_player_flag_bit(uint8_t arg_0) {
     int16_t bit_index = (int16_t)(int8_t)arg_0;
-    int16_t flags = (int16_t)(int8_t)seg001_current_player_flag_view->flags[bit_index >> 3];
-    int16_t mask = (int16_t)(1 << (bit_index & 7));
-    return flags & mask;
+    uint16_t mask;
+    if (current_colony == 0 || bit_index < 0 || bit_index >= 16) {
+        return 0;
+    }
+    mask = (uint16_t)(1U << (uint16_t)bit_index);
+    return (int16_t)((current_colony->aux_flags_8a & mask) != 0U ? (1 << (bit_index & 7)) : 0);
 }
 
-/* 0x061D6: Sets or clears bit_index in the current colony's auxiliary flag bitset (+0x8A). */
+/* 0x061D6: Sets or clears bit_index (0..15) in the current colony's Custom House
+ * export bitmask (Colony.aux_flags_8a at DS +0x8A). */
 int16_t set_player_flag_bit(uint8_t arg_0, uint8_t arg_1) {
     int16_t bit_index = (int16_t)(int8_t)arg_0;
-    uint8_t mask = (uint8_t)(1u << (bit_index & 7));
-
+    uint16_t mask;
+    if (current_colony == 0 || bit_index < 0 || bit_index >= 16) {
+        return 0;
+    }
+    mask = (uint16_t)(1U << (uint16_t)bit_index);
     if (arg_1 != 0) {
-        seg001_current_player_flag_view->flags[bit_index >> 3] |= mask;
+        current_colony->aux_flags_8a |= mask;
     } else {
-        seg001_current_player_flag_view->flags[bit_index >> 3] &= (uint8_t)~mask;
+        current_colony->aux_flags_8a &= (uint16_t)~mask;
     }
     return 0;
 }

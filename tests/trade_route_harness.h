@@ -35,6 +35,43 @@
 #define TR_DEST_EUROPE       999 /* 0x3E7 */
 #define TR_MAX_ROUTES        12
 
+/* Real decompiled functions from ovl_03.c (colony turn, founding, endgame) */
+extern void ovl03_process_colony_turn(int16_t colony);
+extern void ovl03_complete_colony_build(void);
+extern int16_t ovl03_found_colony(int16_t nation, int16_t tile_x, int16_t tile_y, int16_t founder_rank);
+extern void ovl03_remove_colony_and_reindex(int16_t colony);
+extern void ovl03_process_endgame_state(void);
+extern int16_t init_colony_state_full(void);
+
+/* Shared endgame / War of Independence state (DS:0x5382..DS:0x53E0, unified with ovl_03.c) */
+extern uint8_t game_options_low;         /* bit0=IndepDeclared, bit3=IndepWON, bit4=ScoreShown, bit6=ForeignInterv */
+extern uint16_t ovl03_endgame_active;    /* 1 while game active, 0 after defeat/retirement */
+extern uint16_t ovl03_independence_pending; /* set to 1 on Independence Victory! */
+extern uint8_t ovl03_king_nation_byte;   /* nation ID of Royal Expeditionary Force units */
+extern uint16_t ovl03_independence_year;
+extern uint16_t ovl03_independence_stat_a; /* REF remaining Regulars in Europe */
+extern uint16_t ovl03_independence_stat_b; /* REF remaining Cavalry in Europe */
+extern uint16_t ovl03_independence_stat_c; /* REF remaining Artillery in Europe */
+extern int16_t display_lookup_primary_index;   /* human player nation (0..3) */
+extern int16_t display_lookup_secondary_index; /* King / REF opponent index (0..3 or 4) */
+
+/* Real decompiled functions from ovl_04.c (Europe market, pricing, boycotts, buy/sell) */
+extern void select_europe_nation(int16_t nation_index);
+extern int16_t get_europe_adjusted_commodity_price(int16_t commodity);
+extern int16_t get_europe_discounted_commodity_price(int16_t commodity);
+extern void update_europe_market_prices(int16_t update_mode, int16_t commodity_filter);
+extern uint16_t is_commodity_boycotted(int16_t commodity);
+extern int16_t create_europe_unit(int16_t requested_type);
+extern void calculate_europe_trade_value(int16_t commodity, int16_t amount);
+extern int16_t europe_routine_1fa2(int16_t unit_idx, int16_t commodity, int16_t execute_trade, int16_t ask_amount);
+extern int16_t europe_routine_23c4(int16_t unit_idx, int16_t commodity, int16_t ask_amount);
+
+/* Europe harbor purchase/recruitment helpers (using real ovl_04 catalog & create_europe_unit) */
+extern int16_t ovl04_shim_purchase_unit(uint8_t nation, int16_t catalog_idx);
+extern int16_t ovl04_shim_recruit_specialist(uint8_t nation, uint8_t profession_id);
+extern int16_t ovl04_shim_get_price_pressure(uint8_t nation, int16_t cargo);
+extern int32_t ovl04_shim_get_tax_collected(uint8_t nation);
+
 /* Real decompiled functions from ovl_08.c & ovl_18.c */
 extern int16_t unit_at_route_destination(int16_t unit_index, int16_t colony_index);
 extern void advance_goto_order(int16_t unit_index);

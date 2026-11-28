@@ -277,27 +277,36 @@ struct Unit {
   int16_t prev_unit_idx;
 };
 struct Colony {
-  uint8_t x;
-  uint8_t y;
-  uint8_t name[24];
-  uint8_t nation;
-  uint8_t production_bonus_flags;
-  int8_t population;
-  uint8_t occupation[32];
-  uint8_t profession[32];
-  int8_t tiles[20];
-  uint8_t buildings[6];
-  int16_t stock[16];
-  uint16_t hammers;
-  uint8_t building_in_production;
-  uint8_t storage_capacity_tier;
-  uint8_t known_population[4];
-  uint8_t known_fortification_level[4];
-  uint32_t rebel_dividend;
-  uint32_t rebel_divisor;
-  uint8_t threat_flags;
-  uint16_t road_bonus_word;
-  uint8_t colonist_state_nibbles[16]; /* DS +0x60..+0x6F packed training nibbles */
+  uint8_t x;                          /* DS +0x00 */
+  uint8_t y;                          /* DS +0x01 */
+  uint8_t name[24];                   /* DS +0x02..+0x19 */
+  uint8_t nation;                     /* DS +0x1A */
+  uint8_t production_bonus_flags;     /* DS +0x1C (0x02=100% rebel, 0x04>=50% rebel, 0x08=tory penalty, 0x40=coastal, 0x80=build refresh) */
+  uint8_t status_1d;                  /* DS +0x1D */
+  int8_t population;                  /* DS +0x1F */
+  uint8_t occupation[32];             /* DS +0x20..+0x3F */
+  uint8_t profession[32];             /* DS +0x40..+0x5F */
+  int8_t tiles[20];                   /* DS +0x70..+0x83 (5x5 colony ring worker indices) */
+  uint8_t buildings[6];               /* DS +0x84..+0x89 (48 building flag bits) */
+  uint16_t aux_flags_8a;              /* DS +0x8A (Custom House export allow-bits) */
+  uint8_t aux_8c;                     /* DS +0x8C */
+  uint8_t aux_8d;                     /* DS +0x8D */
+  uint8_t aux_8e;                     /* DS +0x8E */
+  uint8_t aux_8f;                     /* DS +0x8F */
+  uint16_t export_mask;               /* DS +0x90 (bitmask of commodities with positive net surplus) */
+  int16_t stock[16];                  /* DS +0x9A..+0xB9 */
+  uint16_t hammers;                   /* DS +0x92 */
+  uint8_t building_in_production;     /* DS +0x94 */
+  uint8_t storage_capacity_tier;      /* DS +0x95 (0=100, 1=200 Warehouse, 2=300 Expansion) */
+  uint8_t school_tier;                /* DS +0x96 */
+  uint8_t depletion_progress;         /* DS +0x97 (ore/silver depletion counter, triggers at 50) */
+  uint8_t known_population[4];        /* DS +0xBA..+0xBD */
+  uint8_t known_fortification_level[4]; /* DS +0xBE..+0xC1 */
+  uint32_t rebel_dividend;            /* DS +0xC2 (cumulative Liberty Bell numerator) */
+  uint32_t rebel_divisor;             /* DS +0xC6 (cumulative population*2 denominator) */
+  uint8_t threat_flags;               /* DS +0x1B (also called condition_flags in ovl_03) */
+  uint16_t road_bonus_word;           /* DS +0x98 */
+  uint8_t colonist_state_nibbles[16]; /* DS +0x60..+0x6F packed training-age nibbles */
 };
 struct BuildingRecord {
   uint16_t name_resource_index;

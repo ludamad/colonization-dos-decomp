@@ -142,7 +142,9 @@ void dos_snapshot_hydrate_globals(const DosSnapshot *snap) {
     Colony[i].y                      = ds[base + 0x01U];
     copy_bytes(Colony[i].name, ds + base + 0x02U, 24);
     Colony[i].nation                 = ds[base + 0x1AU];
+    Colony[i].threat_flags           = ds[base + 0x1BU];
     Colony[i].production_bonus_flags = ds[base + 0x1CU];
+    Colony[i].status_1d              = ds[base + 0x1DU];
     Colony[i].population             = (int8_t)ds[base + 0x1FU];
     copy_bytes(Colony[i].occupation, ds + base + 0x20U, 32);
     copy_bytes(Colony[i].profession, ds + base + 0x40U, 32);
@@ -151,9 +153,18 @@ void dos_snapshot_hydrate_globals(const DosSnapshot *snap) {
       Colony[i].tiles[j] = (int8_t)ds[base + 0x70U + j];
     }
     copy_bytes(Colony[i].buildings, ds + base + 0x84U, 6);
+    Colony[i].aux_flags_8a           = rd_u16(ds, base + 0x8AU);
+    Colony[i].aux_8c                 = ds[base + 0x8CU];
+    Colony[i].aux_8d                 = ds[base + 0x8DU];
+    Colony[i].aux_8e                 = ds[base + 0x8EU];
+    Colony[i].aux_8f                 = ds[base + 0x8FU];
+    Colony[i].export_mask            = rd_u16(ds, base + 0x90U);
     Colony[i].hammers                = rd_u16(ds, base + 0x92U);
     Colony[i].building_in_production = ds[base + 0x94U];
     Colony[i].storage_capacity_tier  = ds[base + 0x95U];
+    Colony[i].school_tier            = ds[base + 0x96U];
+    Colony[i].depletion_progress     = ds[base + 0x97U];
+    Colony[i].road_bonus_word        = rd_u16(ds, base + 0x98U);
     for (j = 0; j < 16; ++j) {
       Colony[i].stock[j] = rd_i16(ds, base + 0x9AU + (uint32_t)j * 2UL);
     }
@@ -218,22 +229,33 @@ void dos_snapshot_init_synthetic(DosSnapshot *snap) {
   static const uint8_t base_prices[16] = {
     1, 5, 3, 1, 5, 1, 3, 19, 2, 11, 9, 10, 13, 1, 1, 2
   };
-  /* Authentic cargo hold capacities by unit type (12=Wagon, 13..18=Ships) */
+  /* Authentic 14-byte UnitTypeProps table at DS:0x5230 (indices 0..23):
+   *   +0x00 name_id (u16), +0x04 move_budget (moves*3), +0x05 defense,
+   *   +0x06 attack, +0x07 cargo_capacity (= 0x5234+3), +0x09 hammer_base (*32),
+   *   +0x0A tool_base (*10). */
   static const uint8_t hold_caps[24] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     2, 2, 4, 6, 2, 4, 6, 0, 0, 0, 0, 0
   };
   static const uint8_t move_pts[24] = {
+    3, 3, 3, 6, 12, 12, 3, 12, 12, 3, 3, 3,
+    6, 12, 15, 18, 24, 18, 15, 3, 6, 6, 9, 3
+  };
+  static const uint8_t def_pts[24] = {
+    1, 2, 1, 1, 3, 1, 5, 5, 6, 4, 0, 5,
+    1, 2, 6, 10, 8, 16, 24, 1, 2, 2, 3, 0
+  };
+  static const uint8_t atk_pts[24] = {
+    0, 2, 0, 0, 3, 1, 5, 5, 6, 4, 0, 7,
+    0, 0, 0, 0, 8, 16, 24, 0, 0, 0, 0, 0
+  };
+  static const uint8_t ham_base[24] = {
     1, 2, 2, 1, 3, 2, 3, 3, 4, 3, 4, 6,
     1, 4, 6, 10, 8, 16, 32, 1, 2, 2, 3, 0
   };
-  static const uint8_t atk_pts[24] = {
+  static const uint8_t tool_base[24] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4,
     0, 4, 8, 10, 12, 20, 90, 0, 0, 0, 0, 0
-  };
-  static const uint8_t def_pts[24] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 1, 4, 4, 12, 32, 0, 0, 0, 0, 0
   };
   /* Four coastal colonies on distinct landmasses around ocean region 1 */
   static const uint8_t col_x[4] = { 50, 30, 38, 43 };
@@ -273,13 +295,71 @@ void dos_snapshot_init_synthetic(DosSnapshot *snap) {
   wr_u16(ds, 0x853AU, 58);
   wr_u16(ds, 0x853CU, 72);
 
-  /* UnitTypeProps (DS:0x5234, stride 14) */
-  for (i = 0; i < 24; ++i) {
-    uint32_t base = 0x5234UL + (uint32_t)i * 14UL;
-    ds[base + 0x03U] = hold_caps[i];
-    ds[base + 0x05U] = move_pts[i];
+  /* UnitTypeProps (DS:0x5230, stride 14; 23 valid types 0..22 = 0x5230..0x5371;
+   * note 0x5376..0x537B holds year/turn/autumn so NEVER iterate past 22!). */
+  for (i = 0; i < 23; ++i) {
+    uint32_t base = 0x5230UL + (uint32_t)i * 14UL;
+    wr_u16(ds, base + 0x00U, (uint16_t)(193U + i));
+    ds[base + 0x04U] = move_pts[i];
+    ds[base + 0x05U] = def_pts[i];
     ds[base + 0x06U] = atk_pts[i];
-    ds[base + 0x07U] = def_pts[i];
+    ds[base + 0x07U] = hold_caps[i];
+    ds[base + 0x09U] = ham_base[i];
+    ds[base + 0x0AU] = tool_base[i];
+  }
+
+  /* Authentic 42-entry BuildingRecord table at DS:0x8F82 (stride 12):
+   *   +0x00 name_id, +0x02 -1, +0x03 prerequisite_flag, +0x04 next_flag,
+   *   +0x06 cargo_map_index, +0x07 tool_cost_base (*10), +0x08 min_pop,
+   *   +0x0A hammer_cost (u16). */
+  {
+    static const struct {
+      int8_t pre, nxt, cmap, tcost, minpop;
+      uint16_t hcost;
+    } bldgs[42] = {
+      /* 0..2  Stockade, Fort, Fortress */
+      { -1,  1,  0,  0,  3,  64 }, {  0,  2,  0, 10,  3, 120 }, {  1, -1,  0, 20,  8, 320 },
+      /* 3..5  Armory, Magazine, Arsenal */
+      { -1,  4,  1,  0,  1,  52 }, {  3,  5,  1,  5,  8, 120 }, {  4, -1,  1, 10,  8, 240 },
+      /* 6..8  Docks, Drydock, Shipyard */
+      { -1,  7,  2,  0,  1,  52 }, {  6,  8,  2,  5,  4,  80 }, {  7, -1,  2, 10,  8, 240 },
+      /* 9..11 Town Hall, Town Hall 2, Town Hall 3 */
+      { -1, -1,  3,  0,  1,  64 }, {  9, 11,  3,  5,  4,  64 }, { 10, -1,  3, 10,  8, 120 },
+      /* 12..14 Schoolhouse, College, University */
+      { -1, 13,  4,  0,  4,  64 }, { 12, 14,  4,  5,  8, 160 }, { 13, -1,  4, 10, 10, 200 },
+      /* 15..16 Warehouse, Warehouse Expansion */
+      { -1, 16,  5,  0,  1,  80 }, { 15, -1,  5,  2,  1,  80 },
+      /* 17..20 Stable, Custom House, Printing Press, Newspaper */
+      { -1, -1,  5,  0,  1,  64 }, { -1, -1,  6,  5,  1, 160 },
+      { -1, 20,  7,  2,  1,  52 }, { 19, -1,  7,  5,  4, 120 },
+      /* 21..23 Weaver's House, Shop, Textile Mill */
+      { -1, 22,  8,  0,  1,  64 }, { 21, 23,  8,  2,  1,  64 }, { 22, -1,  8, 10,  8, 160 },
+      /* 24..26 Tobacconist's House, Shop, Cigar Factory */
+      { -1, 25,  9,  0,  1,  64 }, { 24, 26,  9,  2,  1,  64 }, { 25, -1,  9, 10,  8, 160 },
+      /* 27..29 Rum Distiller's House, Distillery, Factory */
+      { -1, 28, 10,  0,  1,  64 }, { 27, 29, 10,  2,  1,  64 }, { 28, -1, 10, 10,  8, 160 },
+      /* 30..31 Capitol, Capitol Expansion */
+      { 11, 31,  3, 10, 16, 400 }, { 30, -1,  3, 10, 16, 400 },
+      /* 32..34 Fur Trader's House, Trading Post, Factory */
+      { -1, 33, 11,  0,  1,  56 }, { 32, 34, 11,  2,  1,  56 }, { 33, -1, 11, 10,  6, 160 },
+      /* 35..36 Carpenter's House, Lumber Mill */
+      { -1, 36, 12,  0,  1,  39 }, { 35, -1, 12,  0,  3,  52 },
+      /* 37..38 Church, Cathedral */
+      { -1, 38, 13,  0,  3,  64 }, { 37, -1, 13, 10,  8, 176 },
+      /* 39..41 Blacksmith's House, Shop, Iron Works */
+      { -1, 40, 14,  0,  1,  64 }, { 39, 41, 14,  2,  1,  64 }, { 40, -1, 14, 10,  8, 240 }
+    };
+    for (i = 0; i < 42; ++i) {
+      uint32_t boff = 0x8F82UL + (uint32_t)i * 12UL;
+      wr_u16(ds, boff + 0x00U, (uint16_t)(75U + i));
+      ds[boff + 0x02U] = 0xFFU;
+      ds[boff + 0x03U] = (uint8_t)bldgs[i].pre;
+      ds[boff + 0x04U] = (uint8_t)bldgs[i].nxt;
+      ds[boff + 0x06U] = (uint8_t)bldgs[i].cmap;
+      ds[boff + 0x07U] = (uint8_t)bldgs[i].tcost;
+      ds[boff + 0x08U] = (uint8_t)bldgs[i].minpop;
+      wr_u16(ds, boff + 0x0AU, bldgs[i].hcost);
+    }
   }
 
   /* Commodity prices (DS:0x84BC, 4 nations x 16 commodities) */
@@ -362,8 +442,9 @@ void dos_snapshot_init_synthetic(DosSnapshot *snap) {
         if (dx <= -2 && dy >= 0) continue; /* open sea channel */
         if (tx < 3 || tx >= 55 || ty < 1 || ty >= 71) continue;
         tidx = (uint32_t)ty * snap->map_w + (uint32_t)tx;
-        /* Make outer ring forested (bit 3 = 0x08 -> terrain 10 broadleaf) */
-        snap->plane_a[tidx] = ((dx == 4 || dy == -4) ? 10U : 2U);
+        /* Make east tile (dx==1, dy==0) and outer ring forested (bit 3 = 0x08 -> broadleaf 10)
+         * so every starting colony has an adjacent forest for Lumberjacks! */
+        snap->plane_a[tidx] = ((dx == 4 || dy == -4 || (dx == 1 && dy == 0)) ? 10U : 2U);
         snap->plane_c[tidx] = col_reg[i];
       }
     }
@@ -373,14 +454,35 @@ void dos_snapshot_init_synthetic(DosSnapshot *snap) {
     snap->plane_c[(uint32_t)cy * snap->map_w + (uint32_t)cx] =
       (uint8_t)((col_nat[i] << 4) | (col_reg[i] & 0x0FU));
 
-    /* Colony record */
+    /* Colony record (with Town Hall + Carpenter's House + coastal harbor flag + 3 workers) */
     ds[base + 0x00U] = col_x[i];
     ds[base + 0x01U] = col_y[i];
     wr_str(ds, base + 0x02U, col_names[i], 24);
     ds[base + 0x1AU] = col_nat[i];
-    ds[base + 0x1FU] = 3; /* population */
-    ds[base + 0x95U] = 0; /* warehouse tier 0 = 100 cap */
+    ds[base + 0x1CU] = 0x40U; /* coastal harbor bit (has sea access to Europe/REF) */
+    ds[base + 0x1FU] = 3;     /* population */
+    /* Initial worker assignments: 0=Farmer (tile 0=N), 1=Lumberjack (tile 2=E), 2=Carpenter (indoor) */
+    ds[base + 0x20U + 0] = 0;  /* OCC_FARMING */
+    ds[base + 0x20U + 1] = 5;  /* OCC_LUMBERJACK */
+    ds[base + 0x20U + 2] = 13; /* ASSIGN_CARPENTRY */
+    ds[base + 0x40U + 0] = 19; /* PROF_FREE_COLONIST */
+    ds[base + 0x40U + 1] = 19; /* PROF_FREE_COLONIST */
+    ds[base + 0x40U + 2] = 19; /* PROF_FREE_COLONIST */
+    {
+      int tj;
+      for (tj = 0; tj < 20; ++tj) ds[base + 0x70U + (uint32_t)tj] = 0xFFU;
+      ds[base + 0x70U + 0] = 0; /* worker 0 on tile 0 (N) */
+      ds[base + 0x70U + 2] = 1; /* worker 1 on tile 2 (E) */
+    }
+    /* Starting free buildings: Town Hall (bit 9 -> byte 1 bit 1) + Carpenter's House (bit 35 -> byte 4 bit 3) */
+    ds[base + 0x84U + 1] = 0x02U;
+    ds[base + 0x84U + 4] = 0x08U;
+    ds[base + 0x94U] = 6;     /* initial build: Docks */
+    ds[base + 0x95U] = 0;     /* warehouse tier 0 = 100 cap */
     wr_u16(ds, base + 0x9AU, 50); /* 50 food */
+    wr_u16(ds, base + 0x9AU + 5U * 2U, 20); /* 20 lumber */
+    /* rebel_divisor = 100, rebel_dividend = 0 */
+    wr_u16(ds, base + 0xC6U, 100);
   }
 
   /* Two native villages on land (region 8 and region 10) */

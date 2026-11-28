@@ -1,0 +1,115 @@
+/* Native 64-bit ASan/UBSan test suite for REAL seg001.c combat firepower,
+ * fortification/rebel modifiers, War of Independence declaration, and
+ * Royal Expeditionary Force (REF) combat lifecycle. */
+#include <stdio.h>
+#include "native_engine.h"
+#include "trade_route_harness.h"
+
+static int g_failed = 0;
+
+#define CHECK(cond, msg) do { \
+  if (!(cond)) { \
+    fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, msg); \
+    g_failed = 1; \
+    return; \
+  } \
+} while (0)
+
+static void test_seg001_firepower_and_fortification_defense(void) {
+  int16_t sol, vet, art, ref_reg;
+  int16_t fp_sol, fp_vet, fp_art, fp_art_dmg;
+  int16_t def_open, def_fortified, def_stockade, def_fortress;
+
+  tr_reset();
+  tr_set_active_nation(3);
+  /* Place units on open grassland tile (31,32) and New Amsterdam (30,32) */
+  sol = tr_spawn_unit(TR_UNIT_SOLDIER, 3, 31, 32);
+  vet = tr_spawn_unit(TR_UNIT_SOLDIER, 3, 31, 32);
+  Unit[vet].profession = PROF_VETERAN_SOLDIER;
+  art = tr_spawn_unit(11, 3, 31, 32);
+  ref_reg = tr_spawn_unit(6, 2, 32, 32); /* King's Regular (atk=5) */
+
+  /* Real seg001.c::calc_unit_firepower() checks */
+  fp_sol = calc_unit_firepower((uint8_t)sol, 1); /* 2 * 8 = 16 */
+  fp_vet = calc_unit_firepower((uint8_t)vet, 1); /* 16 * 1.5 = 24 (+50% Veteran!) */
+  fp_art = calc_unit_firepower((uint8_t)art, 1); /* 7 * 8 = 56 */
+  Unit[art].flags |= 0x80U;                      /* Damaged Artillery (-2 base) */
+  fp_art_dmg = calc_unit_firepower((uint8_t)art, 1); /* 5 * 8 = 40 */
+
+  CHECK(fp_sol == 16, "Regular Soldier attack firepower = 2*8 = 16");
+  CHECK(fp_vet == 24, "Veteran Soldier attack firepower = 24 (+50% bonus!)");
+  CHECK(fp_art == 56, "Artillery attack firepower = 7*8 = 56");
+  CHECK(fp_art_dmg == 40, "Damaged Artillery attack firepower = 5*8 = 40 (-2 penalty!)");
+
+  /* Real seg001.c::calc_ai_combat_score() fortified & Stockade/Fortress checks */
+  def_open = calc_ai_combat_score((uint8_t)vet, (uint8_t)ref_reg);
+  Unit[vet].order = 6; /* Fortify! */
+  def_fortified = calc_ai_combat_score((uint8_t)vet, (uint8_t)ref_reg);
+  CHECK(def_fortified > def_open, "Fortified unit (order=6) raises real seg001 defense score");
+
+  move_unit_to_tile((uint8_t)vet, 30, 32); /* Move into New Amsterdam (colony 1) */
+  select_colony(1);
+  set_game_flag_bit(BUILDING_STOCKADE, 1);
+  def_stockade = calc_ai_combat_score((uint8_t)vet, (uint8_t)ref_reg);
+  set_game_flag_bit(BUILDING_FORT, 1);
+  set_game_flag_bit(BUILDING_FORTRESS, 1);
+  def_fortress = calc_ai_combat_score((uint8_t)vet, (uint8_t)ref_reg);
+  CHECK(def_fortress > def_stockade, "Fortress defense strictly beats Stockade in real seg001");
+
+  printf("  [PASS] test_seg001_firepower_and_fortification_defense (sol=%d vet=%d art=%d->%d stockade=%d fortress=%d)\n",
+         (int)fp_sol, (int)fp_vet, (int)fp_art, (int)fp_art_dmg, (int)def_stockade, (int)def_fortress);
+}
+
+static void test_declare_independence_and_ref_landing_combat(void) {
+  NativeEngine eng;
+  ColObservation obs;
+  ColInputEvent ev;
+  int step;
+
+  native_engine_init(&eng, NULL, 3);
+  /* Raise New Amsterdam rebel sentiment to >= 50% legally via real ovl_03 turns! */
+  select_colony(1);
+  Colony[1].occupation[1] = ASSIGN_STATESMANSHIP;
+  Colony[1].occupation[2] = ASSIGN_STATESMANSHIP;
+  Colony[1].profession[1] = PROF_ELDER_STATESMAN;
+  Colony[1].profession[2] = PROF_ELDER_STATESMAN;
+  for (step = 0; step < 30; ++step) {
+    Colony[1].stock[CARGO_FOOD] = 80;
+    ovl03_process_colony_turn(1);
+  }
+
+  native_engine_observe(&eng, &obs);
+  CHECK(obs.global_rebel_pct >= 50, "global Rebel Sentiment >= 50%");
+  CHECK(obs.independence_declared == 0, "not yet declared");
+
+  /* Declare Independence via normal UI key 'i'! */
+  ev.kind = COL_INPUT_KEY_CHAR;
+  ev.key_char = 'i';
+  ev.dir = 0; ev.mouse_x = 0; ev.mouse_y = 0; ev.reason = "declare";
+  CHECK(native_engine_apply_input(&eng, &ev) == 0, "KEY i succeeds");
+
+  native_engine_observe(&eng, &obs);
+  CHECK(obs.independence_declared == 1, "Independence Declared via KEY i!");
+  CHECK(obs.ref_reserves_europe == 16, "REF spawned 8 Reg + 5 Cav + 3 Art = 16 reserves");
+
+  /* Advance 1 turn -> REF King AI lands wave 1 on coastal tile near New Amsterdam! */
+  ev.kind = COL_INPUT_SPACE;
+  for (step = 0; step < 20; ++step) {
+    native_engine_apply_input(&eng, &ev);
+    native_engine_observe(&eng, &obs);
+    if (obs.ref_units_on_map > 0) break;
+  }
+  CHECK(obs.ref_units_on_map > 0, "REF King AI landed amphibious wave on coastal tile!");
+  CHECK(native_engine_check_invariants(&eng) == 0, "all invariants intact during REF war");
+  printf("  [PASS] test_declare_independence_and_ref_landing_combat (ref_landed=%u reserves=%u)\n",
+         (unsigned)obs.ref_units_on_map, (unsigned)obs.ref_reserves_europe);
+}
+
+int main(void) {
+  printf("=== Native Combat & War of Independence Test Suite ===\n");
+  test_seg001_firepower_and_fortification_defense();
+  test_declare_independence_and_ref_landing_combat();
+  if (g_failed) return 1;
+  printf("PASS: combat firepower & War of Independence test suite succeeded!\n");
+  return 0;
+}

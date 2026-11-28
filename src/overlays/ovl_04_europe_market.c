@@ -1631,7 +1631,7 @@ int16_t europe_routine_1d44(int16_t amount) {
         adjustment = -2;
     }
 
-    adjustment = (int16_t)(adjustment << 4);
+    adjustment = (int16_t)(adjustment * 16);
     return (int16_t)((adjustment * amount) / 100);
 }
 

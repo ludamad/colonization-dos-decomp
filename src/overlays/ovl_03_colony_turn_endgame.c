@@ -5,42 +5,33 @@
 #include "portable_casm.h"
 #include "overlay_stubs.h"
 
-/* ── Module-local structures for DS records and turn-specific fields ── */
-
-/* DS:0x5D46 / DS:0x8542 — Colony turn-specific fields (202-byte record). */
-struct Ovl03ColonyTurnFields {
-    uint8_t x;                          /* +0x00 */
-    uint8_t y;                          /* +0x01 */
-    uint8_t name[24];                   /* +0x02 */
-    uint8_t nation;                     /* +0x1A */
-    uint8_t condition_flags;            /* +0x1B */
-    uint8_t production_bonus_flags;     /* +0x1C */
-    uint8_t status_1d;                  /* +0x1D */
-    uint8_t reserved_1e;                /* +0x1E */
-    int8_t population;                  /* +0x1F */
-    uint8_t occupation[32];             /* +0x20 */
-    uint8_t profession[32];             /* +0x40 */
-    uint8_t reserved_60[16];            /* +0x60 */
-    int8_t tiles[20];                   /* +0x70 */
-    uint8_t buildings[6];               /* +0x84 */
-    uint16_t aux_flags_8a;              /* +0x8A */
-    uint8_t aux_8c;                     /* +0x8C */
-    uint8_t aux_8d;                     /* +0x8D */
-    uint8_t aux_8e;                     /* +0x8E */
-    uint8_t aux_8f;                     /* +0x8F */
-    uint16_t export_mask;               /* +0x90 */
-    uint16_t hammers;                   /* +0x92 */
-    uint8_t building_in_production;     /* +0x94 */
-    uint8_t storage_capacity_tier;      /* +0x95 */
-    uint8_t school_tier;                /* +0x96 */
-    uint8_t depletion_progress;         /* +0x97 */
-    uint16_t aux_98;                    /* +0x98 */
-    int16_t stock[16];                  /* +0x9A */
-    uint8_t known_population[4];        /* +0xBA */
-    uint8_t known_fortification[4];     /* +0xBE */
-    int32_t rebel_dividend;             /* +0xC2 */
-    int32_t rebel_divisor;              /* +0xC6 */
-};
+/* ── Module-local structures for DS records and turn-specific fields ──
+ *
+ * NOTE ON CROSS-MODULE DS UNIFICATION:
+ * On 16-bit DOS, DS:0x5D46 (Colony[]), DS:0x8542 (current_colony), DS:0x540E
+ * (Player[]), DS:0x00B4/0x00BE (x_offsets/y_offsets), DS:0x5382
+ * (game_options_low), DS:0x5394 (order_active_nation), DS:0x8DBA/0x8DBC
+ * (best_adjacent_x/y), DS:0x8DC6 (current_colony_id), DS:0x9298
+ * (census_owned_colonies), DS:0x940C (census_colony_population_clamped), and
+ * DS:0x9410 (census_colonist_count) are the exact same global memory slots
+ * shared with seg001, seg002, ovl_08, and ovl_18. We alias directly to those
+ * canonical symbols below so multi-module native execution stays 100% coherent.
+ *
+ * Key bitmasks used throughout ovl_03:
+ *   Colony.production_bonus_flags (+0x1C):
+ *     0x02 = Unanimous Rebel Sentiment (100%)
+ *     0x04 = Rebel Majority (>= 50%)
+ *     0x08 = Tory inefficiency penalty active
+ *     0x40 = Coastal colony (has ocean access to Europe / REF landings)
+ *     0x80 = Construction completed / needs colony build refresh
+ *   ovl03_game_flags (DS:0x5382 = game_options_low):
+ *     0x01 = Independence Declared (War of Independence active)
+ *     0x08 = Independence WON!
+ *     0x10 = Score / game-over already processed
+ *     0x20 = Force King surrender
+ *     0x40 = Foreign Intervention active (raises REF defeat threshold from 1 to 8)
+ *     0x80 = Tutorial hints enabled
+ */
 
 /* DS:0x8808 / DS:0x84FC — Nation turn-specific fields (316-byte record). */
 struct Ovl03NationTurnFields {
@@ -90,19 +81,10 @@ struct Ovl03ProfessionRecord {
     int16_t train_cost;                 /* +0x06 (DS:0x8EA8) */
 };
 
-/* DS:0x540E — Player record (52-byte stride; control byte at +0x31 = DS:0x543F). */
-struct Ovl03PlayerRecord {
-    uint8_t name[24];                   /* +0x00 (DS:0x540E) */
-    uint8_t country[24];                /* +0x18 (DS:0x5426) */
-    uint8_t reserved_30;                /* +0x30 */
-    uint8_t ai_control;                 /* +0x31 (DS:0x543F) */
-    uint8_t reserved_32[2];
-};
+/* ── External DS symbols (unified with canonical shared DS globals) ── */
 
-/* ── External DS symbols (typed, no raw address casts) ── */
-
-/* DS:0x00B4 */ extern int8_t ovl03_adjacent_x[8];
-/* DS:0x00BE */ extern int8_t ovl03_adjacent_y[8];
+/* DS:0x00B4 */ #define ovl03_adjacent_x x_offsets
+/* DS:0x00BE */ #define ovl03_adjacent_y y_offsets
 /* DS:0x0104 */ extern uint16_t ovl03_independence_pending;
 /* DS:0x014C */ extern int16_t ovl03_refit_notice;
 /* DS:0x014E */ extern int16_t ovl03_refit_event;
@@ -182,13 +164,15 @@ struct Ovl03PlayerRecord {
 /* DS:0x5372 */ extern uint16_t ovl03_defense_display;
 /* DS:0x5376 */ extern uint8_t ovl03_defense_action;
 /* DS:0x537D */ extern uint8_t ovl03_defense_strength;
-/* DS:0x5382 */ extern uint8_t ovl03_game_flags;
+/* DS:0x5382 */ extern uint8_t game_options_low;
+#define ovl03_game_flags game_options_low
 /* DS:0x5384 */ extern uint8_t ovl03_notice_options;
 /* DS:0x5385 */ extern uint8_t ovl03_rebel_notice_flags;
 /* DS:0x5387 */ extern uint8_t ovl03_tutorial_flags;
 /* DS:0x538C */ extern uint16_t ovl03_season_word;
 /* DS:0x538E */ extern uint8_t ovl03_game_event_flags;
-/* DS:0x5394 */ extern int16_t ovl03_active_nation;
+/* DS:0x5394 */ extern int16_t order_active_nation;
+#define ovl03_active_nation order_active_nation
 /* DS:0x5396 */ extern uint16_t ovl03_viewer_nation;
 /* DS:0x53A2 */ extern int16_t ovl03_show_all_nations;
 /* DS:0x53C2 */ extern uint16_t ovl03_endgame_active;
@@ -197,28 +181,31 @@ struct Ovl03PlayerRecord {
 /* DS:0x53DA */ extern uint16_t ovl03_independence_stat_a;
 /* DS:0x53DC */ extern uint16_t ovl03_independence_stat_b;
 /* DS:0x53E0 */ extern uint16_t ovl03_independence_stat_c;
-/* DS:0x540E */ extern struct Ovl03PlayerRecord ovl03_players[4];
-/* DS:0x5D46 */ extern struct Ovl03ColonyTurnFields ovl03_colony_turn_fields[];
+/* DS:0x540E */ #define ovl03_players Player
+/* DS:0x5D46 */ #define ovl03_colony_turn_fields Colony
 /* DS:0x833C */ extern uint8_t ovl03_independence_country_name[];
 /* DS:0x838C */ extern uint16_t ovl03_nation_name_index[];
 /* DS:0x8394 */ extern uint16_t ovl03_difficulty_name_index[];
 /* DS:0x83A6 */ extern uint16_t ovl03_random_seed;
 /* DS:0x84BC */ extern uint8_t ovl03_turn_prices[4][16];
 /* DS:0x84FC */ extern struct Ovl03NationTurnFields *ovl03_turn_nation;
-/* DS:0x8542 */ extern struct Ovl03ColonyTurnFields *ovl03_current_turn_colony;
+/* DS:0x8542 */ #define ovl03_current_turn_colony current_colony
 /* DS:0x8808 */ extern struct Ovl03NationTurnFields ovl03_nation_turn_fields[4];
 /* DS:0x8D42 */ extern uint16_t ovl03_king_palette_index[];
-/* DS:0x8DBA */ extern int16_t ovl03_selected_adjacent_x;
-/* DS:0x8DBC */ extern int16_t ovl03_selected_adjacent_y;
-/* DS:0x8DC6 */ extern int16_t ovl03_current_colony_index;
+/* DS:0x8DBA */ #define ovl03_selected_adjacent_x best_adjacent_x
+/* DS:0x8DBC */ #define ovl03_selected_adjacent_y best_adjacent_y
+/* DS:0x8DC6 */ #define ovl03_current_colony_index current_colony_id
 /* DS:0x8DE4 */ extern int16_t ovl03_production_words[2];
 /* DS:0x8EA2 */ extern struct Ovl03ProfessionRecord ovl03_profession_records[];
 /* DS:0x8F8E */ extern int16_t ovl03_defense_value_a;
 /* DS:0x8F9A */ extern int16_t ovl03_defense_value_b;
 /* DS:0x924C */ extern uint8_t ovl03_nation_unit_counts[4][19];
-/* DS:0x9298 */ extern uint8_t ovl03_nation_colony_counts[4];
-/* DS:0x940C */ extern uint8_t ovl03_other_strength[];
-/* DS:0x9410 */ extern uint8_t ovl03_nation_strength[];
+/* DS:0x9298 */ extern uint8_t census_owned_colonies[8];
+#define ovl03_nation_colony_counts census_owned_colonies
+/* DS:0x940C */ extern uint8_t census_colony_population_clamped[8];
+#define ovl03_other_strength census_colony_population_clamped
+/* DS:0x9410 */ extern uint8_t census_colonist_count[8];
+#define ovl03_nation_strength census_colonist_count
 /* DS:0x9430 */ extern uint8_t ovl03_skill_training_flags[];
 /* DS:0x97C0 */ extern uint16_t ovl03_cargo_name_index[];
 /* DS:0x9CB0 */ extern int32_t ovl03_report_number;
@@ -363,7 +350,7 @@ void ovl03_complete_colony_build(void) {
         nation = ovl03_current_turn_colony->nation;
         ++ovl03_nation_unit_counts[nation][unit_type];
         if (unit_type == 11) {
-            if (nation >= 4 || ovl03_players[nation].ai_control != 0) {
+            if (nation >= 4 || ovl03_players[nation].control != 0) {
                 ++ovl03_nation_turn_fields[nation].new_ship_count;
             }
         }
@@ -599,7 +586,7 @@ void ovl03_process_colony_turn(int16_t colony) {
     for (cargo_or_slot = 0; cargo_or_slot < 16; ++cargo_or_slot) {
         initial_stock[cargo_or_slot] = ovl03_current_turn_colony->stock[cargo_or_slot];
         production_delta = get_profession_surplus((uint8_t)cargo_or_slot, 0);
-        if (nation >= 4 || ovl03_players[nation].ai_control != 0) {
+        if (nation >= 4 || ovl03_players[nation].control != 0) {
             production_delta = prod_delta_table[cargo_or_slot] - cap_table[cargo_or_slot];
             if (cargo_or_slot == 0) {
                 production_delta += (int16_t)(difficulty >> 1);
@@ -612,11 +599,11 @@ void ovl03_process_colony_turn(int16_t colony) {
 
         /* Custom House automatic sales. */
         if (get_colony_flag_bit_cur(18) != 0) {
-            int16_t blocked = ((ovl03_current_turn_colony->condition_flags & 3) != 0
+            int16_t blocked = ((ovl03_current_turn_colony->threat_flags & 3) != 0
                                && nation < 4
-                               && ovl03_players[nation].ai_control == 0);
+                               && ovl03_players[nation].control == 0);
             if (!blocked) {
-                if (nation >= 4 || ovl03_players[nation].ai_control != 0) {
+                if (nation >= 4 || ovl03_players[nation].control != 0) {
                     export_allowed = ovl03_can_export_cargo(cargo_or_slot);
                 } else {
                     export_allowed = get_player_flag_bit((uint8_t)cargo_or_slot);
@@ -638,7 +625,7 @@ void ovl03_process_colony_turn(int16_t colony) {
                     ovl03_turn_nation->sales_tax_total += (int32_t)sale_tax;
                     ovl03_turn_nation->sales_net_total += (int32_t)sale_net;
 
-                    if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+                    if (nation < 4 && ovl03_players[nation].control == 0) {
                         display_and_wait(1);
                         ovl03_append_far_text(ovl03_current_turn_colony->name);
                         ovl03_append_text_resource(ovl03_sales_text_first);
@@ -688,14 +675,14 @@ void ovl03_process_colony_turn(int16_t colony) {
     }
 
     {
-        int32_t div_val = ovl03_current_turn_colony->rebel_divisor;
-        int32_t num_val = ovl03_current_turn_colony->rebel_dividend;
+        int32_t div_val = (int32_t)ovl03_current_turn_colony->rebel_divisor;
+        int32_t num_val = (int32_t)ovl03_current_turn_colony->rebel_dividend;
         div_val -= (div_val >> 6);
         if (div_val < 1) {
             div_val = 1;
         }
         div_val += (int32_t)((int16_t)ovl03_current_turn_colony->population << 1);
-        ovl03_current_turn_colony->rebel_divisor = div_val;
+        ovl03_current_turn_colony->rebel_divisor = (uint32_t)div_val;
 
         num_val += (int32_t)bells - (num_val >> 6);
         if (num_val < 0) {
@@ -704,7 +691,7 @@ void ovl03_process_colony_turn(int16_t colony) {
         if (num_val > div_val) {
             num_val = div_val;
         }
-        ovl03_current_turn_colony->rebel_dividend = num_val;
+        ovl03_current_turn_colony->rebel_dividend = (uint32_t)num_val;
     }
 
     rebels = calc_colony_rebel_percent();
@@ -898,7 +885,7 @@ void ovl03_process_colony_turn(int16_t colony) {
     }
 
     /* 8. Starvation and low-food warnings. */
-    if ((nation >= 4 || ovl03_players[nation].ai_control != 0) && unit_prod_table[0] < 3) {
+    if ((nation >= 4 || ovl03_players[nation].control != 0) && unit_prod_table[0] < 3) {
         unit_prod_table[0] = 0;
     }
     if (unit_prod_table[0] != 0) {
@@ -999,7 +986,7 @@ void ovl03_process_colony_turn(int16_t colony) {
             build_kind = classify_unit_type(ovl03_current_turn_colony->building_in_production, &build_item);
             if (build_kind == 1 && get_colony_flag_bit_cur((uint8_t)build_item) != 0) {
                 ovl03_current_turn_colony->production_bonus_flags |= 128;
-                if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+                if (nation < 4 && ovl03_players[nation].control == 0) {
                     draw_display_viewport_inner_18606(1, ovl03_get_unit_name((int16_t)(int8_t)ovl03_current_turn_colony->building_in_production));
                     ovl03_notice_seen |= ovl03_show_colony_notice(
                         ovl03_key_alreadyhave, (ovl03_notice_seen < 1) ? 1 : 0, 2, 0, 0, 5, 0);
@@ -1007,7 +994,7 @@ void ovl03_process_colony_turn(int16_t colony) {
                 goto after_construction;
             }
             if (ovl03_current_turn_colony->stock[14] < tools_needed) {
-                if (nation >= 4 || ovl03_players[nation].ai_control != 0) {
+                if (nation >= 4 || ovl03_players[nation].control != 0) {
                     ovl03_current_turn_colony->stock[14] = tools_needed;
                 } else if ((ovl03_notice_options & 16) == 0) {
                     draw_display_viewport_inner_18606(1, ovl03_get_unit_name((int16_t)(int8_t)ovl03_current_turn_colony->building_in_production));
@@ -1054,7 +1041,7 @@ after_construction:
             continue;
         }
         if (ovl03_current_turn_colony->nation >= 4
-            || ovl03_players[ovl03_current_turn_colony->nation].ai_control != 0) {
+            || ovl03_players[ovl03_current_turn_colony->nation].control != 0) {
             uint8_t col_nat = ovl03_current_turn_colony->nation;
             overflow_sale = overflow_amount;
             if (cargo_or_slot == 15) {
@@ -1131,7 +1118,7 @@ after_construction:
                 message, (ovl03_notice_seen < 1) ? 1 : 0, -1, 0, 0, 5, 0);
 
             if (ovl03_current_turn_colony->nation < 4
-                && ovl03_players[ovl03_current_turn_colony->nation].ai_control == 0
+                && ovl03_players[ovl03_current_turn_colony->nation].control == 0
                 && (ovl03_game_flags & 0x80) != 0
                 && (ovl03_tutorial_flags & 2) == 0
                 && (ovl03_colony_turn_fields[current_colony_flag_id].production_bonus_flags & 64) != 0) {
@@ -1183,7 +1170,7 @@ void ovl03_prepare_colony_rank_assignment(int16_t colony, int16_t rank) {
 void ovl03_refresh_colony_intelligence(int16_t colony, int16_t viewer) {
     ovl03_colony_turn_fields[colony].known_population[viewer] =
         (uint8_t)ovl03_colony_turn_fields[colony].population;
-    ovl03_colony_turn_fields[colony].known_fortification[viewer] =
+    ovl03_colony_turn_fields[colony].known_fortification_level[viewer] =
         (uint8_t)count_chain_links((uint8_t)colony, 0);
 }
 
@@ -1203,7 +1190,7 @@ int16_t ovl03_found_colony(int16_t nation, int16_t tile_x, int16_t tile_y, int16
     int16_t viewer;
 
     if ((int16_t)colony_count >= 48) {
-        if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+        if (nation < 4 && ovl03_players[nation].control == 0) {
             runtime_thunk_far_call(ovl03_key_toomanycolonies);
         }
         return new_colony;
@@ -1219,7 +1206,7 @@ int16_t ovl03_found_colony(int16_t nation, int16_t tile_x, int16_t tile_y, int16
     ovl03_current_turn_colony->nation = (uint8_t)nation;
     ovl03_current_turn_colony->x = (uint8_t)tile_x;
     ovl03_current_turn_colony->y = (uint8_t)tile_y;
-    ovl03_current_turn_colony->condition_flags = 0;
+    ovl03_current_turn_colony->threat_flags = 0;
     ovl03_current_turn_colony->production_bonus_flags = 0;
     ovl03_current_turn_colony->status_1d = 0;
     ovl03_current_turn_colony->storage_capacity_tier = 0;
@@ -1234,7 +1221,7 @@ int16_t ovl03_found_colony(int16_t nation, int16_t tile_x, int16_t tile_y, int16
     ovl03_current_turn_colony->rebel_divisor = 100;
     ovl03_current_turn_colony->rebel_dividend = 0;
     ovl03_current_turn_colony->hammers = 0;
-    ovl03_current_turn_colony->aux_98 = 0;
+    ovl03_current_turn_colony->road_bonus_word = 0;
     crt_memset_and_labs((uint8_t *)&ovl03_current_turn_colony->aux_flags_8a, 0, 2);
 
     set_player_flag_bit(1, 1);
@@ -1271,7 +1258,7 @@ int16_t ovl03_found_colony(int16_t nation, int16_t tile_x, int16_t tile_y, int16
 
     for (viewer = 0; viewer < 4; ++viewer) {
         ovl03_current_turn_colony->known_population[viewer] = 1;
-        ovl03_current_turn_colony->known_fortification[viewer] = 0;
+        ovl03_current_turn_colony->known_fortification_level[viewer] = 0;
         if (((16U << (uint8_t)viewer) & screen_read_d((uint8_t)tile_x, (uint8_t)tile_y)) != 0) {
             ovl03_current_turn_colony->known_population[viewer] = 1;
         }
@@ -1367,12 +1354,12 @@ int16_t ovl03_check_convert_survival(int16_t unit) {
     }
 
     nation = (int16_t)(Unit[unit].owner & 15);
-    if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+    if (nation < 4 && ovl03_players[nation].control == 0) {
         call_draw_self_rect((uint8_t)tile_x, (uint8_t)tile_y);
     }
     delete_unit_from_array((uint8_t)unit);
     survives = 0;
-    if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+    if (nation < 4 && ovl03_players[nation].control == 0) {
         ovl_21_thunk_09BA(tile_x, tile_y, 1, 1, 1);
         ovl03_turn_overlay_status_text(ovl03_key_deadconverts, 4);
     }
@@ -1415,7 +1402,7 @@ void ovl03_process_active_nation_colonies_and_refits(void) {
             continue;
         }
         Unit[unit_index].flags &= 127;
-        if (nation >= 4 || ovl03_players[nation].ai_control != 0) {
+        if (nation >= 4 || ovl03_players[nation].control != 0) {
             continue;
         }
         draw_related_18628(0, ovl03_unit_types[u_type].name_index);
@@ -1455,7 +1442,7 @@ void ovl03_process_active_nation_colonies_and_refits(void) {
         && ovl03_nation_unit_counts[nation][17] == 0
         && (ovl03_game_flags & 1) == 0
         && (ovl03_game_event_flags & 7) == 0) {
-        if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+        if (nation < 4 && ovl03_players[nation].control == 0) {
             draw_related_18628(0, ovl03_difficulty_name_index[difficulty]);
             draw_display_viewport_inner_18606(1, ovl03_players[nation].name);
             draw_related_18628(2, (uint16_t)get_type_value_b_cached((uint8_t)nation));
@@ -1475,7 +1462,7 @@ void ovl03_process_active_nation_colonies_and_refits(void) {
                 Unit[unit_index].goto_y = arrival_y;
                 Unit[unit_index].aux_16 = (uint8_t)ovl_08_thunk_1AEE(unit_index, (int16_t)arrival_x, (int16_t)arrival_y);
                 Unit[unit_index].flags |= 64;
-                if (nation < 4 && ovl03_players[nation].ai_control == 0) {
+                if (nation < 4 && ovl03_players[nation].control == 0) {
                     ovl03_trigger_king_tax_event(ovl03_key_kingtax, 10);
                 }
             }
@@ -1624,7 +1611,7 @@ endgame_loss_cleanup:
     /* Check AI European nations' independence progress. */
     if ((ovl03_game_flags & 1) == 0) {
         for (nation = 0; nation < 4; ++nation) {
-            if (ovl03_players[nation].ai_control == 0) {
+            if (ovl03_players[nation].control == 0) {
                 continue;
             }
             turn_overlay_nation_turn_handler(nation);

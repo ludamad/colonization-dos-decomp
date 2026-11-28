@@ -23,7 +23,8 @@ typedef struct AutoplayerState {
 
   /* Multi-step modal tracking (matches DOSBox bot safety state machine). */
   int landfall_step;     /* 0 = send Down next, 1 = send Enter next */
-  int europe_step;       /* 0 = sell, 1 = buy, 2 = sail/exit */
+  int colony_step;       /* 0 = optimize workers/build ('w'), 1 = close ('esc') */
+  int europe_step;       /* 0 = sell, 1 = buy troops, 2 = buy cargo, 3 = sail */
   int consecutive_skips; /* Stuck detector counter */
   uint32_t steps_decided;
 } AutoplayerState;

@@ -20,15 +20,21 @@ OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS)
 ALL_C_MODULES := $(sort $(wildcard src/overlays/ovl_*.c) $(wildcard src/resident/seg*.c))
 ALL_OBJS := $(patsubst src/%.c,out/obj/%.o,$(ALL_C_MODULES))
 
+CORE_GAME_SRCS := \
+  tests/trade_route_harness.c \
+  tests/ovl04_runtime_shim.c \
+  tests/dos_snapshot.c \
+  src/resident/seg001_map_units_combat.c \
+  src/resident/seg002_colony_economy.c \
+  src/overlays/ovl_03_colony_turn_endgame.c \
+  src/overlays/ovl_04_europe_market.c \
+  src/overlays/ovl_08_orders_routes_ocean.c \
+  src/overlays/ovl_18_trade_route_editor.c
+
 AUTOPLAYER_SRCS := \
   autoplayer/autoplayer.c \
   autoplayer/native_engine.c \
-  tests/trade_route_harness.c \
-  tests/dos_snapshot.c \
-  src/resident/seg001.c \
-  src/resident/seg002.c \
-  src/overlays/ovl_08.c \
-  src/overlays/ovl_18.c
+  $(CORE_GAME_SRCS)
 
 .PHONY: all compile-all autoplayer test test-release check-portable casm-test clean
 
@@ -66,35 +72,45 @@ test:
 	  tests/test_seg001_game_logic.c \
 	  tests/dos_snapshot.c \
 	  tests/seg001_runtime_shim.c \
-	  src/resident/seg001.c \
+	  src/resident/seg001_map_units_combat.c \
 	  -o out/tests/test_seg001_game_logic
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_trade_routes.c \
-	  tests/trade_route_harness.c \
-	  tests/dos_snapshot.c \
-	  src/resident/seg001.c \
-	  src/resident/seg002.c \
-	  src/overlays/ovl_08.c \
-	  src/overlays/ovl_18.c \
+	  $(CORE_GAME_SRCS) \
 	  -o out/tests/test_trade_routes
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_seg002_colony_economy.c \
-	  tests/trade_route_harness.c \
-	  tests/dos_snapshot.c \
-	  src/resident/seg001.c \
-	  src/resident/seg002.c \
-	  src/overlays/ovl_08.c \
-	  src/overlays/ovl_18.c \
+	  $(CORE_GAME_SRCS) \
 	  -o out/tests/test_seg002_colony_economy
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_ovl03_colony_turn.c \
+	  $(CORE_GAME_SRCS) \
+	  -o out/tests/test_ovl03_colony_turn
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_ovl04_europe_market.c \
+	  $(CORE_GAME_SRCS) \
+	  -o out/tests/test_ovl04_europe_market
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_combat_and_independence.c \
+	  $(AUTOPLAYER_SRCS) \
+	  -o out/tests/test_combat_and_independence
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_autoplayer_fuzz.c \
 	  $(AUTOPLAYER_SRCS) \
 	  -o out/tests/test_autoplayer_fuzz
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_full_game_win.c \
+	  $(AUTOPLAYER_SRCS) \
+	  -o out/tests/test_full_game_win
 	@./out/tests/test_memdump_smoke
 	@./out/tests/test_seg001_game_logic
 	@./out/tests/test_seg002_colony_economy
+	@./out/tests/test_ovl03_colony_turn
+	@./out/tests/test_ovl04_europe_market
+	@./out/tests/test_combat_and_independence
 	@./out/tests/test_trade_routes
 	@./out/tests/test_autoplayer_fuzz
+	@./out/tests/test_full_game_win
 	@echo "ALL NATIVE TESTS PASSED!"
 
 # Also verify -O2 optimized build (without sanitizers)

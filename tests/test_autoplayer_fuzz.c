@@ -53,10 +53,12 @@ static int test_pipe_protocol_and_ui_safety_invariants(void) {
   ev = autoplayer_decide(&ap, &obs);
   CHECK(ev.kind == COL_INPUT_ENTER, "Landfall step 2 emits Enter");
 
-  /* 3. Colony view emits Escape safely */
+  /* 3. Colony view tunes workers/build ('w'), then emits Escape safely */
   obs.screen = COL_SCREEN_COLONY_VIEW;
   ev = autoplayer_decide(&ap, &obs);
-  CHECK(ev.kind == COL_INPUT_ESCAPE, "Colony view emits Escape");
+  CHECK(ev.kind == COL_INPUT_KEY_CHAR && ev.key_char == 'w', "Colony view step 1 optimizes workers/build");
+  ev = autoplayer_decide(&ap, &obs);
+  CHECK(ev.kind == COL_INPUT_ESCAPE, "Colony view step 2 emits Escape");
 
   /* 4. Map screen MUST NEVER emit Escape across 200 heavy-fuzz decisions */
   obs.screen = COL_SCREEN_MAP;

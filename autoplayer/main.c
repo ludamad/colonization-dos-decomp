@@ -116,29 +116,42 @@ static int run_native_mode(uint32_t seed, int max_steps, int fuzz_pct,
       if (rep_fp) fclose(rep_fp);
       return 1;
     }
+    if (!rep_fp) {
+      ColObservation post;
+      native_engine_observe(&eng, &post);
+      if (post.independence_won || post.game_lost) break;
+    }
   }
 
   if (rec_fp) fclose(rec_fp);
   if (rep_fp) fclose(rep_fp);
 
   if (!quiet) {
+    ColObservation fin;
     uint64_t cksum = native_engine_state_checksum(&eng);
-    printf("Autoplayer [%s] seed=%u steps=%u turns=%u colonies_founded=%u "
-           "moves=%u landfalls=%u plowed=%u roads=%u loads=%u unloads=%u "
-           "route_steps=%u europe_deps=%u invariants=%u/0fail checksum=0x%016llx\n",
+    native_engine_observe(&eng, &fin);
+    printf("Autoplayer [%s] seed=%u result=%s year=%u turns=%u steps=%u "
+           "colonies=%u(+%u) buildings=%u rebel=%u%% mil=%u europe_buys=%u "
+           "battles=%u ref_killed=%u lost=%u decl_turn=%u win_turn=%u "
+           "invariants=%u/0fail checksum=0x%016llx\n",
            from_file ? dump_path : "synthetic",
            (unsigned)seed,
-           (unsigned)eng.stats.total_steps,
+           fin.independence_won ? "INDEPENDENCE_VICTORY" :
+             (fin.game_lost ? "DEFEAT" : "IN_PROGRESS"),
+           (unsigned)fin.year,
            (unsigned)eng.stats.turns_completed,
+           (unsigned)eng.stats.total_steps,
+           (unsigned)fin.owned_colonies,
            (unsigned)eng.stats.colonies_founded,
-           (unsigned)eng.stats.moves_executed,
-           (unsigned)eng.stats.landfalls_completed,
-           (unsigned)eng.stats.tiles_plowed,
-           (unsigned)eng.stats.roads_built,
-           (unsigned)eng.stats.cargo_loads,
-           (unsigned)eng.stats.cargo_unloads,
-           (unsigned)eng.stats.route_steps,
-           (unsigned)eng.stats.europe_departures,
+           (unsigned)eng.stats.buildings_completed,
+           (unsigned)fin.global_rebel_pct,
+           (unsigned)fin.military_units,
+           (unsigned)eng.stats.europe_purchases,
+           (unsigned)eng.stats.combat_battles,
+           (unsigned)eng.stats.ref_units_killed,
+           (unsigned)eng.stats.player_units_lost,
+           (unsigned)eng.stats.independence_declared_turn,
+           (unsigned)eng.stats.victory_turn,
            (unsigned)eng.stats.invariant_checks,
            (unsigned long long)cksum);
   }
