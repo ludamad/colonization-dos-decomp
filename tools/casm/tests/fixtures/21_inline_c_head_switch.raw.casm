@@ -1,0 +1,109 @@
+<func>
+  <name>fixture_head_switch</name>
+  <addr>0x0000</addr>
+  <params>selector, value</params>
+  <locals>result</locals>
+  mov result, 1
+  imul bx, value, 12
+  mov al, [bx+0x2004]
+  mov bx, [0x3000]
+  mov dl, [bx+5]
+  cbw
+  push ax
+  mov.r al, dl
+  cbw
+  mov.r dx, ax
+  pop ax
+  cmp.r ax, dx
+  jle .minimum_ok
+  mov result, 0
+.minimum_ok:
+  imul bx, value, 12
+  mov al, [bx+0x2005]
+  cbw
+  add result, ax
+  mov ax, selector
+  cmp ax, 3
+  jbe .dispatch
+  jmp near .next
+.dispatch:
+  shl ax, 1
+  xchg ax, bx
+  jmp word [cs:bx+word .table - 0x0]
+  nop
+.table:
+  dw .case0, .next, .case2, .count
+.case0:
+  cmp value, 2
+  je .count
+  jmp short .next
+.case2:
+  cmp value, 5
+  jne .next
+.count:
+  add result, 1
+.next:
+  mov ax, result
+  leave
+  retf
+</func>
+<func>
+  <name>fixture_value_tail</name>
+  <addr>0x0068</addr>
+  <params>selector, value</params>
+  <save-regs>di</save-regs>
+  mov di, 0
+  mov ax, selector
+  cmp ax, 2
+  ja .done
+  shl ax, 1
+  xchg ax, bx
+  jmp word [cs:bx+word .table - 0x0]
+.table:
+  dw .first, .second, .third
+.first:
+  imul bx, value, 12
+  mov al, [bx+0x2006]
+  sub.r ah, ah
+  add.r di, ax
+  jmp short .done
+.second:
+  push value
+  push cs
+  call 0x400
+  add sp, 2
+  add.r di, ax
+  jmp short .done
+.third:
+  imul bx, value, 12
+  mov al, [bx+0x2007]
+  sub.r ah, ah
+  add.r di, ax
+.done:
+  mov.r ax, di
+  pop di
+  leave
+  retf
+</func>
+<func>
+  <name>fixture_address_join</name>
+  <addr>0x00B2</addr>
+  <params>value</params>
+  <locals>result</locals>
+  mov result, 0
+  imul bx, value, 12
+  cmp byte [bx+0x2006], 13
+  jb .outside
+  imul bx, value, 12
+  cmp byte [bx+0x2006], 18
+  ja .outside
+  mov result, 2
+.outside:
+  imul bx, value, 12
+  mov al, [bx+0x2007]
+  sub.r ah, ah
+  add result, ax
+  mov ax, result
+  leave
+  retf
+</func>

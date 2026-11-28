@@ -1,0 +1,17 @@
+; 02_call — <call> inline form: args pushed right-to-left, result captured
+<func>
+  <name>wrap_add</name>
+  <addr>0x1100</addr>
+  <params>x, y</params>
+  <locals>result</locals>
+    push si
+  <call>
+    <addr>0x1000</addr>
+    <args>x, y</args>
+    <dest>result</dest>
+  </call>
+    mov ax, word [bp-0x02]
+    pop si
+    leave
+    retf
+</func>

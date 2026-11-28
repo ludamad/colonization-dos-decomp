@@ -1,0 +1,32 @@
+<func>
+  <name>fixture_inline_extensions</name>
+  <addr>0x0000</addr>
+  <params>dx, out, base</params>
+  <locals>result</locals>
+  <c>
+    // @casm cmp=byte
+    if (dx <= 0) {
+      // @casm neg=not-inc
+      dx = -dx;
+    }
+    result = base;
+    // @casm cmp=word
+    if (dx < base) {
+      // @casm add=word
+      result = dx + base;
+    }
+    // @casm cmp=word
+    if (base == 20) {
+      // @casm add=word
+      result = dx - base;
+    }
+    // @casm ptr=near-word
+    *out = 20;
+    // @casm ptr=near-word
+    *out = result;
+    // @casm neg=neg
+    result = -result;
+    // @casm ret=frame
+    return result;
+  </c>
+</func>

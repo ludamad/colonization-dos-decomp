@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { assemble } from "../lib/assemble.ts";
+import { layoutSegmentedParameters, type FarPointerParameter } from "../lib/c-far-pointer.ts";
+import { createFarParameterOffsetCache, planFarParameterCacheInit, planFarParameterCacheAccess,
+  planFarParameterCacheReturn, planFarParameterCachePush, type FarParameterCache } from "../lib/c-far-parameter-cache.ts";
+import { applyEsEffect, DEFAULT_CALL_EFFECT, UNKNOWN_ES, literalSegmentKey } from "../lib/segmented-ir.ts";
+
+function exact(lines:readonly string[],expected:string):void {
+  const out=assemble(lines.join("\n"),"immutable-far-parameter-fixture");
+  assert.equal(Buffer.from(out.bytes).toString("hex"),expected.replaceAll(" ",""));
+  assert.deepEqual(out.offsetErrors,[]);
+}
+const p=layoutSegmentedParameters("synthetic",["uint8_t far *source"]).parameters[0] as FarPointerParameter;
+const q=layoutSegmentedParameters("synthetic",["int16_t far *words"],{returnKind:"near"}).parameters[0] as FarPointerParameter;
+const b=createFarParameterOffsetCache(p,"si",["si"],[],true);
+const w=createFarParameterOffsetCache(q,"di",["si","di"],["si"],true);
+assert.deepEqual(b.segmentLocation,{kind:"memory",address:{base:"bp",displacement:8},provenance:"ss",scope:"private-frame"});
+assert.deepEqual(b.segmentKey.dependencies,{registers:["bp","ss"],readsShared:false,readsPrivateFrame:true});
+assert.equal(b.alias.liveAcrossCall,true);
+const init=planFarParameterCacheInit(b);
+assert.deepEqual(init.effect,{writes:["si"],memory:"none"});
+exact(init.lines,"8b7606");
+exact(planFarParameterCacheInit(w).lines,"8b7e04");
+const byte=planFarParameterCacheAccess(b,0,undefined,"reload",UNKNOWN_ES);
+assert.deepEqual(byte.effect,{writes:["es"],memory:"none"});
+assert.deepEqual(byte.frameReads,[8]);
+assert.equal(byte.operand,"byte [es:si]");
+exact([...byte.lines,`    mov al, ${byte.operand}`],"8e4608 268a04");
+const next=planFarParameterCacheAccess(b,2,undefined,"reuse",byte.segmentProof);
+assert.deepEqual(next.effect,{writes:[],memory:"none"});
+assert.deepEqual(next.frameReads,[]);
+exact([...next.lines,`    mov ${next.operand}, 0x5A`],"26c644025a");
+const word=planFarParameterCacheAccess(w,63,undefined,"reload",UNKNOWN_ES);
+exact([...word.lines,`    mov ax, ${word.operand}`],"8e4606 268b457e");
+const large=planFarParameterCacheAccess(w,64,undefined,"reload",UNKNOWN_ES);
+exact([...large.lines,`    mov ax, ${large.operand}`],"8e4606 268b858000");
+exact(planFarParameterCacheReturn(b,p.target).lines,"8bc6 8b5608");
+exact(planFarParameterCachePush(b,p.target).lines,"ff7608 56");
+exact(planFarParameterCacheReturn(w,q.target).lines,"8bc7 8b5606");
+const boundary=layoutSegmentedParameters("synthetic",[...Array.from({length:60},(_,i)=>`word${i}`),"uint8_t far *p"]).parameters.at(-1) as FarPointerParameter;
+assert.equal(boundary.offsetWord,126);assert.equal(boundary.segmentWord,128);
+const edge=createFarParameterOffsetCache(boundary,"si",["si"],[],true);
+exact(planFarParameterCacheInit(edge).lines,"8b767e");
+exact(planFarParameterCacheAccess(edge,0,undefined,"reload",UNKNOWN_ES).lines,"8e868000");
+exact(planFarParameterCacheReturn(edge,boundary.target).lines,"8bc6 8b968000");
+// Calls preserve SI/DI and the private frame pair, but clobber ES.
+const afterCall=applyEsEffect(byte.segmentProof,DEFAULT_CALL_EFFECT);
+assert.equal(afterCall.kind,"unknown");
+assert.throws(()=>planFarParameterCacheAccess(b,0,undefined,"reuse",afterCall),/proven ES identity/);
+assert.throws(()=>planFarParameterCacheAccess(w,0,undefined,"reuse",byte.segmentProof),/proven ES identity/);
+assert.throws(()=>createFarParameterOffsetCache(p,"si",["si"]),/immutable nonescaping/);
+assert.throws(()=>createFarParameterOffsetCache(p,"si",[],[],true),/saved register/);
+assert.throws(()=>createFarParameterOffsetCache(p,"si",["si"],["si"],true),/conflicts/);
+assert.throws(()=>createFarParameterOffsetCache({...p,offsetWord:-4,bpOffset:-4,segmentWord:-2},"si",["si"],[],true),/positive BP/);
+assert.throws(()=>planFarParameterCacheReturn(b,q.target),/compatible pointee/);
+assert.throws(()=>planFarParameterCachePush(b,q.target),/compatible pointee/);
+assert.throws(()=>planFarParameterCacheAccess(w,64,"byte","reload",UNKNOWN_ES),/byte displacement out of range/);
+assert.throws(()=>planFarParameterCacheAccess(b,32768,undefined,"reload",UNKNOWN_ES),/displacement out of range/);
+assert.throws(()=>planFarParameterCacheInit({...b,segmentKey:literalSegmentKey(8)}),/segment identity/);
+assert.throws(()=>planFarParameterCacheInit({...b,offsetRegister:"di"} as FarParameterCache),/invalid immutable/);
+console.log("    12 immutable far parameter cache byte fixtures, positive BP provenance and invalidation checked");

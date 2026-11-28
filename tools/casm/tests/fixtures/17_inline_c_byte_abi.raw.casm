@@ -1,0 +1,39 @@
+<func>
+  <name>fixture_byte_abi</name>
+  <addr>0x0000</addr>
+  <params>flags, input</params>
+  <locals>result</locals>
+  push input
+  push cs
+  call 0x0100
+  add sp, byte 2
+  cbw
+  mov result, ax
+  push input
+  push cs
+  call 0x0200
+  add sp, byte 2
+  mov ah, 0
+  mov result, ax
+  mov al, byte flags
+  push ax
+  push input
+  push cs
+  call 0x0300
+  add sp, byte 4
+  push input
+  push cs
+  call 0x0200
+  add sp, byte 2
+  cmp byte flags, 0x07
+  jnz .other
+  mov al, byte flags
+  leave
+  retf
+.other:
+  push input
+  push cs
+  call 0x0200
+  leave
+  retf
+</func>

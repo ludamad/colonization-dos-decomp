@@ -20,9 +20,9 @@ OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS)
 ALL_C_MODULES := $(sort $(wildcard src/overlays/ovl_*.c) $(wildcard src/resident/seg*.c))
 ALL_OBJS := $(patsubst src/%.c,out/obj/%.o,$(ALL_C_MODULES))
 
-.PHONY: all compile-all test test-release check-portable clean
+.PHONY: all compile-all test test-release check-portable casm-test clean
 
-all: check-portable compile-all test
+all: check-portable compile-all test casm-test
 
 out/obj/%.o: src/%.c
 	@mkdir -p $(dir $@)
@@ -65,6 +65,10 @@ test:
 # Also verify -O2 optimized build (without sanitizers)
 test-release:
 	@$(MAKE) test SANITIZE_FLAGS="-O2"
+
+# Run standalone CASM x86-16 compiler test suite (Node >= 22.6 + NASM)
+casm-test:
+	@bash tools/casm/tests/run.sh
 
 clean:
 	@rm -rf out

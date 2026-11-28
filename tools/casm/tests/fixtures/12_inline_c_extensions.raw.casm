@@ -1,0 +1,37 @@
+; Explicit reference sequence for extension forms, independent of the frontend.
+<func>
+  <name>fixture_inline_extensions</name>
+  <addr>0x0000</addr>
+  <params>dx, out, base</params>
+  <locals>result</locals>
+  cmp word dx, byte 0
+  jg .after_abs
+  neg word dx
+.after_abs:
+  mov ax, word base
+  mov word result, ax
+  mov ax, word dx
+  cmp ax, word base
+  jge .after_add
+  mov ax, word dx
+  mov word result, ax
+  mov ax, word base
+  add word result, ax
+.after_add:
+  cmp word base, byte 0x0014
+  jne .after_sub
+  mov ax, word dx
+  mov word result, ax
+  mov ax, word base
+  sub word result, ax
+.after_sub:
+  mov bx, word out
+  mov word [bx], 0x0014
+  mov bx, word out
+  mov ax, word result
+  mov word [bx], ax
+  neg word result
+  mov ax, word result
+  leave
+  retf
+</func>

@@ -1,0 +1,119 @@
+<struct>
+  <name>Record</name>
+  <base>0x2000</base>
+  <size>202</size>
+  <count>20</count>
+  <field>
+    <name>x</name>
+    <offset>0x00</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+  <field>
+    <name>flags</name>
+    <offset>0x20</offset>
+    <size>8</size>
+    <type>uint8[8]</type>
+  </field>
+  <field>
+    <name>known_state</name>
+    <offset>0xBA</offset>
+    <size>4</size>
+    <type>uint8[4]</type>
+  </field>
+  <field>
+    <name>known_render</name>
+    <offset>0xBE</offset>
+    <size>4</size>
+    <type>uint8[4]</type>
+  </field>
+  <field>
+    <name>stock</name>
+    <offset>0x9A</offset>
+    <size>32</size>
+    <type>int16[16]</type>
+  </field>
+</struct>
+<mem>
+  <name>current</name>
+  <addr>0x3000</addr>
+  <type>Record*</type>
+</mem>
+<mem>
+  <name>grid</name>
+  <addr>0x3100</addr>
+  <type>uint8[25]</type>
+</mem>
+<mem>
+  <name>other_grid</name>
+  <addr>0x3200</addr>
+  <type>uint8[25]</type>
+</mem>
+<mem>
+  <name>x_offsets</name>
+  <addr>0x3300</addr>
+  <type>int8[8]</type>
+</mem>
+<mem>
+  <name>y_offsets</name>
+  <addr>0x3400</addr>
+  <type>int8[8]</type>
+</mem>
+<func-stub>
+  <name>byte_source</name>
+  <addr>0x0400</addr>
+  <params>x,y</params>
+  <return-type>uint8_t</return-type>
+</func-stub>
+<func-stub>
+  <name>check_position</name>
+  <addr>0x0500</addr>
+  <params>x,y</params>
+</func-stub>
+<func>
+  <name>fixture_addresses</name>
+  <addr>0x0000</addr>
+  <params>x,y,index</params>
+  <locals>result,col,row,int16_t slots[2]</locals>
+  <save-regs>si</save-regs>
+  <c>
+    result=0;
+    slots[0]=5;
+
+    if(current->stock[slots[index]] >= result) {
+      result=1;
+    }
+
+    grid[x*5+y] = byte_source(x,y);
+
+    grid[x*5+y] = 3;
+
+    other_grid[x*5+y] = 4;
+
+    if(Record[x].known_state[y] == 0) {
+
+      Record[x].known_state[y]=1;
+
+      Record[x].known_render[y]=0;
+    }
+    {
+
+      int16_t coordinate=current->x+y-2;
+
+      result=coordinate;
+    }
+    result=check_position(col=x_offsets[index]+x,row=y_offsets[index]+y);
+    result |= x;
+
+    if(result==0) {
+      result=2;
+    }
+    {
+
+      uint8_t flags=Record[x].flags[index >> 3];
+
+      int16_t mask=(uint16_t)((uint32_t)1 << ((uint8_t)index &7));
+      return (uint8_t)(flags & mask);
+    }
+  </c>
+</func>

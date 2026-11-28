@@ -1,0 +1,42 @@
+<func>
+  <name>fixture_expression_planning</name>
+  <addr>0x0000</addr>
+  <params>x,y</params>
+  <locals>result,terrain</locals>
+  mov al, byte x
+  mov ah, 0
+  mov terrain, ax
+  and byte terrain, 63
+  mov ax, y
+  sar ax, 2
+  imul ax, ax, 3
+  mov dx, x
+  neg dx
+  add.r ax, dx
+  sub.r ah, ah
+  sub ax, terrain
+  sub.r ah, ah
+  add ax, y
+  sub.r ah, ah
+  and al, 15
+  xor al, 10
+  mov result, ax
+  mov bx, word [0x3000]
+  mov al, byte [bx]
+  sub.r ah, ah
+  sub ax, 2
+  add x, ax
+  mov bx, word [0x3000]
+  mov al, byte [bx+1]
+  sub.r ah, ah
+  sub ax, 2
+  add y, ax
+  push y
+  push x
+  push cs
+  call 0x0500
+  add result, ax
+  mov ax, result
+  leave
+  retf
+</func>

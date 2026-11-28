@@ -1,0 +1,40 @@
+<func-stub>
+  <name>signed_source</name>
+  <addr>0x0100</addr>
+  <params>input</params>
+  <return-type>int8_t</return-type>
+</func-stub>
+<func-stub>
+  <name>unsigned_source</name>
+  <addr>0x0200</addr>
+  <params>input</params>
+  <return-type>uint8_t</return-type>
+</func-stub>
+<func-stub>
+  <name>char_sink</name>
+  <addr>0x0300</addr>
+  <params>input, uint8_t flags</params>
+  <return-type>void</return-type>
+</func-stub>
+<func>
+  <name>fixture_byte_abi</name>
+  <addr>0x0000</addr>
+  <params>uint8_t flags, input</params>
+  <locals>result</locals>
+  <return-type>uint8_t</return-type>
+  <c>
+    int16_t result = signed_source(input);
+    result = (uint8_t)unsigned_source(input);
+    char_sink(input, flags);
+    unsigned_source(input);
+    // @casm cmp=mem8
+    if (flags == 7) {
+      return flags;
+    }
+    {
+      // @casm reg=ax
+      uint8_t narrowed = unsigned_source(input);
+      return narrowed;
+    }
+  </c>
+</func>

@@ -1,0 +1,34 @@
+; Generic direct-DS atomic exchange integration smoke fixture.
+<mem>
+  <name>shared_byte</name>
+  <addr>0x1234</addr>
+  <type>uint8</type>
+</mem>
+<func>
+  <name>exchange_result_byte</name>
+  <addr>0x0000</addr>
+  <params></params>
+  <return-type>uint8_t</return-type>
+  <c>
+    return dos_atomic_exchange8(&shared_byte, 0xA5);
+  </c>
+</func>
+<func>
+  <name>exchange_result_word</name>
+  <addr>0x000B</addr>
+  <params></params>
+  <return-type>uint16_t</return-type>
+  <c>
+    return dos_atomic_exchange8(&shared_byte, 0x2B);
+  </c>
+</func>
+<func>
+  <name>exchange_discard_result</name>
+  <addr>0x0018</addr>
+  <params></params>
+  <return-type>void</return-type>
+  <c>
+    dos_atomic_exchange8(&shared_byte, 0x11);
+    return;
+  </c>
+</func>

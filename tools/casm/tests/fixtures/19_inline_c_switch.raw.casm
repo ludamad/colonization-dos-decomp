@@ -1,0 +1,36 @@
+<func>
+  <name>fixture_switch</name>
+  <addr>0x0000</addr>
+  <seg>0x0000</seg>
+  <params>selector</params>
+  <locals>result</locals>
+  mov ax,selector
+  jmp short .dispatch
+  nop
+.case20:
+  mov result,0x0003
+  jmp short .increment
+.case22:
+  mov result,0x0004
+  jmp short .increment
+.case21:
+  mov result,0x0005
+.increment:
+  inc result
+  mov ax,result
+  leave
+  retf
+.dispatch:
+  sub ax,0x0013
+  cmp ax,0x0005
+  ja .default
+  shl ax,1
+  xchg ax,bx
+  jmp word [cs:bx+word .table - 0x0000]
+.table:
+  dw .default - 0x0000, .case20 - 0x0000, .case21 - 0x0000, .case22 - 0x0000, .default - 0x0000, .default - 0x0000
+.default:
+  mov ax,0x0000
+  leave
+  retf
+</func>

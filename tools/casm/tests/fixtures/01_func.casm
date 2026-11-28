@@ -1,0 +1,14 @@
+; 01_func — basic func prologue/epilogue, params, locals
+<func>
+  <name>add_ab</name>
+  <addr>0x1000</addr>
+  <params>a, b</params>
+  <locals>tmp</locals>
+    push si
+    mov ax, word [bp+0x06]
+    mov word [bp-0x02], ax
+    add ax, word [bp+0x08]
+    pop si
+    leave
+    retf
+</func>

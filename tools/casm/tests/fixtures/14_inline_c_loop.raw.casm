@@ -1,0 +1,33 @@
+; Handwritten equivalent of the linked flag traversal.
+<func>
+  <name>fixture_chain_loop</name>
+  <addr>0x0000</addr>
+  <size>59</size>
+  <params>start_bit</params>
+  <locals>count</locals>
+  mov word count, 0x0000
+.loop:
+  push word start_bit
+  push cs
+  call 0x0100
+  add sp, byte 2
+  or.r ax, ax
+  jz .unselected
+  inc word count
+.unselected:
+  mov bx, word start_bit
+  mov.r ax, bx
+  shl bx, 1
+  add.r bx, ax
+  shl bx, 0x02
+  mov al, byte [bx+word 0x8F86]
+  cbw
+  mov word start_bit, ax
+  mov ax, word start_bit
+  or.r ax, ax
+  jge .loop
+  mov ax, word count
+  leave
+  retf
+  nop
+</func>

@@ -1,0 +1,10 @@
+; 07_semantic.raw - equivalent body without semantic child tags
+<func>
+  <name>semantic_scope</name>
+  <addr>0x0000</addr>
+  <params>idx</params>
+    mov ax, idx
+    inc ax
+    leave
+    retf
+</func>

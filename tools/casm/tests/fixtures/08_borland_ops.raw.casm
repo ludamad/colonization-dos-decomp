@@ -1,0 +1,37 @@
+; 08_borland_ops - executable Borland idioms raw equivalent
+<struct>
+  <name>Unit</name>
+  <size>28</size>
+  <base>0x3144</base>
+  <field>
+    <name>x</name>
+    <offset>0x00</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+</struct>
+
+<func>
+  <name>borland_ops_raw</name>
+  <addr>0x0000</addr>
+  <params>unit_idx, rel_col</params>
+  <locals>abs_col</locals>
+  imul bx, word unit_idx, 28
+  mov al, byte [bx+word 0x3144]
+  sub.r ah, ah
+  mov word abs_col, ax
+  mov ax, word rel_col
+  dec ax
+  dec ax
+  or.r ax, ax
+  jg .borland_abs0_done
+  mov ax, word rel_col
+  dec ax
+  dec ax
+  not ax
+  inc ax
+.borland_abs0_done:
+  mov word abs_col, ax
+  leave
+  retf
+</func>

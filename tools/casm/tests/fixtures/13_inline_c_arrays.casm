@@ -1,0 +1,52 @@
+; Indexed word arrays share a proven BX index until clobbered/reloaded.
+<mem>
+  <name>overflow_table</name>
+  <addr>0x8E32</addr>
+  <type>int16[20]</type>
+</mem>
+<mem>
+  <name>unit_prod_table</name>
+  <addr>0x8E5A</addr>
+  <type>int16[20]</type>
+</mem>
+<mem>
+  <name>cap_table</name>
+  <addr>0x8E0A</addr>
+  <type>int16[20]</type>
+</mem>
+
+<func>
+  <name>fixture_cargo</name>
+  <addr>0x0000</addr>
+  <size>68</size>
+  <params>cargo_index, production, capacity, current_stock</params>
+  <c>
+    /* @casm loc=ax form=sub-zero */
+    int16_t scratch = 0;
+    // @casm index=reload
+    overflow_table[cargo_index] = scratch;
+    // @casm index=reuse
+    unit_prod_table[cargo_index] = scratch;
+    scratch = capacity;
+    // @casm index=reuse
+    cap_table[cargo_index] = scratch;
+    // @casm cmp=word
+    if (scratch > production) {
+      // @casm add=word
+      scratch = scratch - production;
+      // @casm index=reuse
+      overflow_table[cargo_index] = scratch;
+    }
+    // @casm add=word
+    scratch = current_stock + production;
+    // @casm cmp=word
+    if (scratch < capacity) {
+      // @casm add=word
+      scratch = capacity - current_stock - production;
+      // @casm index=reload
+      unit_prod_table[cargo_index] = scratch;
+    }
+    // @casm ret=frame
+    return;
+  </c>
+</func>

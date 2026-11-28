@@ -1,0 +1,26 @@
+; 04_while — while and do-while loop macros
+<func>
+  <name>count_down</name>
+  <addr>0x1300</addr>
+  <params>n</params>
+    push si
+  <while>
+    <label>main</label>
+    dec word [bp+0x06]
+    <cond>
+      cmp word [bp+0x06], 0
+      jg .loop_main
+    </cond>
+  </while>
+  <do-while>
+    <label>inner</label>
+    nop
+    <cond>
+      cmp word [bp+0x06], 0
+      jg .loop_inner
+    </cond>
+  </do-while>
+    pop si
+    leave
+    retf
+</func>

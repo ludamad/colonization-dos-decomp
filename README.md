@@ -10,16 +10,20 @@ Portable C decompilation and native game-logic test suite for **Sid Meier's Colo
 - `src/resident/seg000.c` .. `seg007.c` — All 8 resident code segments lifted to portable C
 - `src/overlays/portable_casm.h`, `src/overlays/overlay_stubs.h`, `src/defs/viceroy_types.h` — Shared portable types & declarations
 - `tests/` — Native 64-bit game-logic test suites (run with ASan + UBSan against a deterministic synthetic world, or optionally against a local `MEMDUMP.BIN` snapshot)
+- `tools/casm/` — Custom byte-preserving C89-to-16-bit-DOS x86 compiler (`casm.ts`, `v2_compile.ts`, `lib/`, `tags/`, `include/`, and standalone test suite) for generating minimal surgical DOS patches
 - `tools/check_portable_overlays.py` — Automated portability & zero-raw-pointer-cast audit across all 39 C modules
 
 ## Quick Start
 
 ```bash
-# Run static portability audit + compile all 39 C modules + run all ASan/UBSan tests
+# Run static portability audit + compile all 39 C modules + run all ASan/UBSan tests + CASM compiler tests
 make all
 
 # Run only the native game-logic & trade-route test suite (ASan + UBSan)
 make test
+
+# Run the standalone CASM x86-16 compiler test suite (requires Node >= 22.6 and NASM)
+make casm-test
 
 # Compile all 39 modules in parallel
 make -j8 compile-all

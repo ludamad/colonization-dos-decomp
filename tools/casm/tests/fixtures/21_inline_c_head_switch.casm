@@ -1,0 +1,124 @@
+<struct>
+  <name>Record</name>
+  <base>0x2000</base>
+  <size>12</size>
+  <count>32</count>
+  <field>
+    <name>minimum</name>
+    <offset>4</offset>
+    <size>1</size>
+    <type>int8</type>
+  </field>
+  <field>
+    <name>population</name>
+    <offset>5</offset>
+    <size>1</size>
+    <type>int8</type>
+  </field>
+  <field>
+    <name>credit</name>
+    <offset>6</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+  <field>
+    <name>capacity</name>
+    <offset>7</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+</struct>
+<mem>
+  <name>current_record</name>
+  <addr>0x3000</addr>
+  <type>Record*</type>
+</mem>
+<func>
+  <name>fixture_head_switch</name>
+  <addr>0x0000</addr>
+  <seg>0x0000</seg>
+  <params>selector, value</params>
+  <locals>result</locals>
+  <c>
+    result = 1;
+
+    if (Record[value].minimum > current_record->population) {
+      result = 0;
+    }
+
+    result += Record[value].population;
+
+    /* @casm switch=dense form=switch-head branch=near pad=nop */
+    switch (selector) {
+      case 0:
+        if (value == 2) goto count;
+
+        goto next;
+      case 2:
+
+        if (value == 5) goto count;
+
+        goto next;
+      case 3:
+      count:;
+        ++result;
+      case 1:
+      default:;
+    }
+  next:;
+    return result;
+  </c>
+</func>
+<func-stub>
+  <name>contribution</name>
+  <addr>0x0400</addr>
+  <seg>0x0000</seg>
+  <params>value</params>
+</func-stub>
+<func>
+  <name>fixture_value_tail</name>
+  <addr>0x0068</addr>
+  <seg>0x0000</seg>
+  <params>selector, value</params>
+  <save-regs>di</save-regs>
+  <reg-locals>accumulated=di</reg-locals>
+  <c>
+
+    accumulated=0;
+
+    /* @casm switch=dense form=switch-head */
+    switch(selector) {
+      case 0:
+
+        accumulated += Record[value].credit;
+        goto done;
+      case 1:
+
+        accumulated += contribution(value);
+        goto done;
+      case 2:
+
+        accumulated += Record[value].capacity;
+        goto done;
+      default:;
+    }
+  done:;
+    return accumulated;
+  </c>
+</func>
+<func>
+  <name>fixture_address_join</name>
+  <addr>0x00B2</addr>
+  <params>value</params>
+  <locals>result</locals>
+  <c>
+    result=0;
+    if (Record[value].credit >= 13 &&
+        Record[value].credit <= 18) {
+      result=2;
+    }
+
+    result += Record[value].capacity;
+    return result;
+  </c>
+</func>

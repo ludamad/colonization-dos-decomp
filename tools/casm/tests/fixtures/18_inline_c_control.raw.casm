@@ -1,0 +1,40 @@
+<func>
+  <name>fixture_control</name>
+  <addr>0x0000</addr>
+  <params>category, input</params>
+  <locals>result</locals>
+    mov ax,category
+    mov result,ax
+    cmp result,byte 1
+    jne .check_two
+.first:
+    mov ax,input
+    jmp short .join
+.second:
+    mov ax,7
+.join:
+    imul ax,ax,10
+    mov result,ax
+.again:
+    cmp result,byte 0
+    jge .test
+    jmp short .increment
+.check_two:
+    cmp result,byte 2
+    je .second
+    mov ax,0
+    jmp short .join
+.increment:
+    add result,byte 1
+    jmp short .again
+.test:
+    cmp input,byte 0
+    jle .done
+    sub input,byte 1
+    cmp result,byte 20
+    jl .test
+.done:
+    mov ax,result
+    leave
+    retf
+</func>

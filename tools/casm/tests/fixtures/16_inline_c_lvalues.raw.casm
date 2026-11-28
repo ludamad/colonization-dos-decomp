@@ -1,0 +1,76 @@
+<func>
+  <name>fixture_lvalue</name>
+  <addr>0x0000</addr>
+  <params>x, y</params>
+  <locals>total, uint8_t tag</locals>
+  <save-regs>si</save-regs>
+  imul bx, x, 202
+  mov ax, y
+  mov [bx+0x2004], ax
+  imul bx, x, 202
+  mov al, byte y
+  mov [bx+0x2002], al
+  imul bx, x, 202
+  mov al, [bx+0x2002]
+  imul si, x, 202
+  mov dl, [si+0x2002]
+  sub.r dh, dh
+  xor dx, y
+  and dx, 15
+  sub.r ah, ah
+  xor.r ax, dx
+  mov [bx+0x2002], al
+  imul bx, x, 202
+  imul si, x, 202
+  mov al, [si+0x2002]
+  and ax, 15
+  mov dl, byte y
+  sub.r dh, dh
+  shl dx, 4
+  or.r ax, dx
+  mov [bx+0x2002], al
+  mov ax, [0x3000]
+  mov si, x
+  shl si, 1
+  mov.r bx, ax
+  add bx, 154
+  mov ax, [bx+si]
+  mov total, ax
+  mov ax, [0x3000]
+  add ax, 154
+  mov.r bx, ax
+  add.r bx, si
+  mov ax, total
+  sub [bx], ax
+  mov ax, [0x3000]
+  add ax, 32
+  mov.r bx, ax
+  add bx, x
+  mov al, byte y
+  mov [bx], al
+  mov bx, [0x3000]
+  add byte [bx+31], 1
+  imul bx, x, 202
+  mov al, [bx+0x2002]
+  mov [bp-4], al
+  cmp byte [bp-4], 13
+  jb .else
+  cmp byte [bp-4], 18
+  ja .else
+  mov total, 1
+.join:
+  mov ax, x
+  cmp ax, 0
+  jl .done
+  imul bx, ax, 202
+  and byte [bx+0x2002], 15
+  jmp short .done
+.else:
+  mov total, 0
+  jmp short .join
+.done:
+  mov ax, total
+  pop si
+  leave
+  retf
+</func>

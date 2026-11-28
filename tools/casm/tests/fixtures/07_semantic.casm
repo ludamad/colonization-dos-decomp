@@ -1,0 +1,35 @@
+; 07_semantic - semantic child tags emit no bytes and record artifacts
+<func>
+  <name>semantic_scope</name>
+  <addr>0x0000</addr>
+  <params>idx</params>
+  <hl-op>
+    <name>test.semantic.scope</name>
+    <kind>borland-c-function</kind>
+    <compat>byte-exact</compat>
+    <stage>semantic-anchor</stage>
+    <ai-phase>
+      <name>test.phase</name>
+      <kind>unit-orders</kind>
+      <source>run_ai_turn</source>
+      <evidence>fixture</evidence>
+    </ai-phase>
+    <borland-call>
+      <name>test.call</name>
+      <callee>some_helper</callee>
+      <calling>near cdecl16</calling>
+      <cleanup>caller</cleanup>
+      <args>idx</args>
+      <returns>ax</returns>
+    </borland-call>
+    <memory-contract>
+      <name>test.memory</name>
+      <reads>DS:0x3144 unit array</reads>
+      <writes>none</writes>
+    </memory-contract>
+    mov ax, idx
+    inc ax
+  </hl-op>
+    leave
+    retf
+</func>

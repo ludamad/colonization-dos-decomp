@@ -1,0 +1,24 @@
+; demo — custom <inc> / <dec> tags
+<func>
+  <name>count_up_down</name>
+  <addr>0x2000</addr>
+  <params>n</params>
+  <locals>counter</locals>
+  <clear><reg>ax</reg></clear>
+  mov word [bp-0x02], ax
+  <while>
+    <label>up</label>
+    <inc>
+      <var>counter</var>
+    </inc>
+    <cond>
+      mov ax, word [bp-0x02]
+      cmp ax, word [bp+0x06]
+      jl .loop_up
+    </cond>
+  </while>
+  <dec>
+    <var>n</var>
+  </dec>
+  mov ax, word [bp-0x02]
+</func>

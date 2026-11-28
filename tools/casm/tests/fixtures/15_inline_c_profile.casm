@@ -1,0 +1,116 @@
+; Inferred instruction shapes and typed addressing, compared to independent bytes.
+<mem>
+  <name>delta</name>
+  <addr>0x1000</addr>
+  <type>int16[20]</type>
+</mem>
+<mem>
+  <name>capacity</name>
+  <addr>0x1100</addr>
+  <type>int16[20]</type>
+</mem>
+<mem>
+  <name>flags</name>
+  <addr>0x1200</addr>
+  <type>uint8[20]</type>
+</mem>
+<struct>
+  <name>Record</name>
+  <base>0x2000</base>
+  <size>28</size>
+  <count>20</count>
+  <field>
+    <name>other</name>
+    <offset>0x01</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+  <field>
+    <name>flag</name>
+    <offset>0x02</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+  <field>
+    <name>population</name>
+    <offset>0x03</offset>
+    <size>1</size>
+    <type>int8</type>
+  </field>
+  <field>
+    <name>slots</name>
+    <offset>0x04</offset>
+    <size>8</size>
+    <type>uint8[8]</type>
+  </field>
+</struct>
+<mem>
+  <name>current_record</name>
+  <addr>0x3000</addr>
+  <type>Record*</type>
+</mem>
+<func-stub>
+  <name>helper</name>
+  <addr>0x0100</addr>
+  <params>value</params>
+</func-stub>
+<func-stub>
+  <name>coord_helper</name>
+  <addr>0x0200</addr>
+  <params>index, x_coord, y_coord</params>
+</func-stub>
+<func>
+  <name>profile_fixture</name>
+  <addr>0x0000</addr>
+  <params>x, y</params>
+  <locals>result</locals>
+  <save-regs>si</save-regs>
+  <c>
+    int16_t result;
+    result = helper(127);
+    if (result < 128) {
+      result = helper(-129);
+    }
+    if (result == 1 || result == 2) {
+      result = 4;
+    }
+    while (x < y) {
+      ++x;
+    }
+    result = delta[x] - capacity[x];
+    if (delta[x] != 0) {
+      result = 0;
+    }
+    result = current_record->population;
+
+    result = current_record->slots[x];
+
+    result = (int8_t)Record[x].flag >> 4;
+
+    result = Record[x].flag & 15;
+    if ((result & 4) != 0) {
+      result = 1;
+    }
+    if ((uint16_t)result > (uint16_t)y) {
+      result = 3;
+    }
+    result = delta[helper(x)];
+
+    result = coord_helper(x, Record[x].flag, Record[x].other);
+    if (Record[x].flag == (uint8_t)y) {
+      result = 5;
+    }
+    if (flags[x] == (uint8_t)y &&
+        flags[x] != 0) {
+      result = 2;
+    }
+    {
+
+      int16_t value = Record[x].flag;
+      if (value > 4) {
+        result = value;
+      }
+    }
+    return result;
+  </c>
+</func>

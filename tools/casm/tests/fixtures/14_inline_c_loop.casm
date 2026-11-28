@@ -1,0 +1,41 @@
+<struct>
+  <name>BuildingRecord</name>
+  <base>0x8F82</base>
+  <size>12</size>
+  <count>42</count>
+  <field>
+    <name>next_flag</name>
+    <offset>0x04</offset>
+    <size>1</size>
+    <type>int8</type>
+  </field>
+</struct>
+
+<func-stub>
+  <name>get_colony_flag_bit_cur</name>
+  <addr>0x0100</addr>
+  <params>bit</params>
+</func-stub>
+
+<func>
+  <name>fixture_chain_loop</name>
+  <addr>0x0000</addr>
+  <size>59</size>
+  <params>start_bit</params>
+  <locals>count</locals>
+  <c>
+    int16_t count = 0;
+    // @casm cmp=or reuse=ax
+    do {
+      // @casm cmp=or
+      if (get_colony_flag_bit_cur(start_bit) != 0) {
+        ++count;
+      }
+      // @casm stride=shiftadd field=signed-byte
+      start_bit = BuildingRecord[start_bit].next_flag;
+    } while (start_bit >= 0);
+    // @casm ret=frame
+    return count;
+  </c>
+  nop
+</func>

@@ -1,0 +1,30 @@
+; 09_patterns - executable pattern-bearing operations
+<func>
+  <name>pattern_ops</name>
+  <addr>0x0000</addr>
+  <params>unit_type</params>
+  <locals>flag</locals>
+  mov bx, word unit_type
+  <unit-type-prop-read>
+    <addr>0x5232</addr>
+    <dest>al</dest>
+    <field>nation_sprite</field>
+  </unit-type-prop-read>
+  mov bx, word unit_type
+  <unit-type-prop-test>
+    <addr>0x5237</addr>
+    <value>0x00</value>
+    <field>cargo_capacity</field>
+  </unit-type-prop-test>
+  <borland-bool-word>
+    <dest>flag</dest>
+  </borland-bool-word>
+  <vroomm-call>
+    <name>fixture_overlay_call</name>
+    <off>0x03D4</off>
+    <sp-adj>2</sp-adj>
+    push byte 1
+  </vroomm-call>
+  leave
+  retf
+</func>

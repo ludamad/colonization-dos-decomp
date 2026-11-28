@@ -1,0 +1,26 @@
+; Generic non-AX byte local frontend fixture.
+<mem>
+  <name>shared_byte</name>
+  <addr>0x1234</addr>
+  <type>uint8</type>
+</mem>
+<mem>
+  <name>latched_byte</name>
+  <addr>0x5678</addr>
+  <type>uint8</type>
+</mem>
+<func>
+  <name>exchange_and_latch</name>
+  <addr>0x0000</addr>
+  <params></params>
+  <return-type>uint16_t</return-type>
+  <c>
+    // @casm reg=bx
+    uint8_t previous = dos_atomic_exchange8(&shared_byte, 128);
+    // @casm cmp=or
+    if (previous != 0) {
+      latched_byte = previous;
+    }
+    return previous;
+  </c>
+</func>

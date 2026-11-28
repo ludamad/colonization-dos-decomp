@@ -1,0 +1,96 @@
+; Byte-exact inline C exercises. Use declared DS table and real call target.
+<mem>
+  <name>fixture_table</name>
+  <addr>0x02F4</addr>
+  <type>int8[19]</type>
+</mem>
+
+<func>
+  <name>fixture_chain_count</name>
+  <addr>0x0000</addr>
+  <size>4</size>
+  <no-prologue></no-prologue>
+  mov ax, 0x0003
+  retf
+</func>
+
+<func>
+  <name>fixture_tier</name>
+  <addr>0x0004</addr>
+  <size>20</size>
+  <no-prologue></no-prologue>
+  <c>
+    /* @casm loc=ax */
+    int16_t tier = fixture_chain_count(10);
+    if (tier > 2) {
+      tier = 2;
+    }
+    /* @casm form=inc */
+    return tier + 2;
+  </c>
+</func>
+
+<func>
+  <name>fixture_slot</name>
+  <addr>0x0018</addr>
+  <size>32</size>
+  <params>slot</params>
+  <locals>result</locals>
+  <returns>result</returns>
+  <c>
+    int16_t result = -1;
+    // @casm cmp=byte
+    if (slot < 19) {
+      result = fixture_table[slot];
+    }
+    // @casm ret=frame
+    return result;
+  </c>
+  nop
+</func>
+
+<func>
+  <name>fixture_quartile</name>
+  <addr>0x0038</addr>
+  <size>62</size>
+  <params>pct</params>
+  <locals>result</locals>
+  <returns>result</returns>
+  <c>
+    // @casm cmp=byte
+    if (pct < 25) {
+      result = 0;
+      return result;
+    }
+    // @casm cmp=byte
+    if (pct < 50) {
+      result = 1;
+      return result;
+    }
+    // @casm cmp=byte
+    if (pct < 75) {
+      result = 2;
+      return result;
+    }
+    result = 3;
+    return result;
+  </c>
+</func>
+
+<func>
+  <name>fixture_mixed</name>
+  <addr>0x0076</addr>
+  <size>25</size>
+  <params>input</params>
+  <locals>result</locals>
+  <c>
+    result = input;
+  </c>
+  nop
+  <c>
+    // @casm add=imm16
+    result = result + 20;
+    // @casm ret=frame
+    return result;
+  </c>
+</func>

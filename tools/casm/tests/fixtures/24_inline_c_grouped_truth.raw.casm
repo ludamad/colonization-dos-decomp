@@ -1,0 +1,38 @@
+<func>
+  <name>fixture_grouped_truth</name>
+  <addr>0x0000</addr>
+  <params>enabled,armed,override</params>
+    cmp enabled, byte 0
+    jz .try_negated_group
+    cmp armed, byte 0
+    jg .first_true
+    cmp override, byte 0
+    jz .try_negated_group
+.first_true:
+    mov ax, 1
+    leave
+    retf
+.try_negated_group:
+    cmp enabled, byte 0
+    jnz .try_arithmetic
+    cmp armed, byte 0
+    jz .negated_true
+    cmp override, byte 0
+    jnz .try_arithmetic
+.negated_true:
+    mov ax, 2
+    leave
+    retf
+.try_arithmetic:
+    mov ax, enabled
+    add ax, armed
+    cmp ax, override
+    jle .default
+    mov ax, 3
+    leave
+    retf
+.default:
+    mov ax, 0
+    leave
+    retf
+</func>

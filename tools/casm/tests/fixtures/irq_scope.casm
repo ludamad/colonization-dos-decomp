@@ -1,0 +1,18 @@
+; Generic direct DS IRQ scope integration smoke fixture.
+<mem>
+  <name>shared_word</name>
+  <addr>0x1234</addr>
+  <type>uint16</type>
+</mem>
+<func>
+  <name>update_scoped</name>
+  <addr>0x0000</addr>
+  <params></params>
+  <return-type>void</return-type>
+  <c>
+    uint16_t saved = dos_irq_save_disable();
+    shared_word = 0x123;
+    dos_irq_restore(saved);
+    return;
+  </c>
+</func>

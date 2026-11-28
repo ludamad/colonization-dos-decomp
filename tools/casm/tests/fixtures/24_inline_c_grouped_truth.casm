@@ -1,0 +1,17 @@
+<func>
+  <name>fixture_grouped_truth</name>
+  <addr>0x0000</addr>
+  <params>enabled,armed,override</params>
+  <c>
+    if (enabled && ((armed > 0) || override)) {
+      return 1;
+    }
+    if (!(enabled || (armed && override))) {
+      return 2;
+    }
+    if ((enabled + armed) > override) {
+      return 3;
+    }
+    /* @casm form=mov-zero */ return 0;
+  </c>
+</func>

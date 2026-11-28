@@ -1,0 +1,123 @@
+<func>
+  <name>profile_fixture</name>
+  <addr>0x0000</addr>
+  <params>x, y</params>
+  <locals>result</locals>
+  <save-regs>si</save-regs>
+  push byte 127
+  push cs
+  call 0x100
+  add sp, 2
+  mov result, ax
+  cmp result, 128
+  jge .small_done
+  push -129
+  push cs
+  call 0x100
+  add sp, 2
+  mov result, ax
+.small_done:
+  cmp result, 1
+  je .set_four
+  cmp result, 2
+  jne .test_loop
+.set_four:
+  mov result, 4
+.test_loop:
+  mov ax, x
+  cmp ax, y
+  jge .arrays
+  add x, 1
+  jmp short .test_loop
+.arrays:
+  mov bx, x
+  shl bx, 1
+  mov ax, [bx+0x1000]
+  mov dx, [bx+0x1100]
+  mov result, ax
+  sub result, dx
+  mov ax, [bx+0x1000]
+  cmp ax, 0
+  je .read_record
+  mov result, 0
+.read_record:
+  mov bx, [0x3000]
+  mov al, [bx+3]
+  cbw
+  mov result, ax
+  mov ax, [0x3000]
+  mov.r bx, ax
+  add bx, 4
+  add bx, x
+  mov al, [bx]
+  mov ah, 0
+  mov result, ax
+  imul bx, x, 28
+  mov al, [bx+0x2002]
+  sar al, 4
+  cbw
+  mov result, ax
+  imul bx, x, 28
+  mov al, [bx+0x2002]
+  and al, 15
+  mov ah, 0
+  mov result, ax
+  test result, 4
+  je .unsigned_compare
+  mov result, 1
+.unsigned_compare:
+  mov ax, result
+  cmp ax, y
+  jbe .call_index
+  mov result, 3
+.call_index:
+  push x
+  push cs
+  call 0x100
+  add sp, 2
+  mov.r bx, ax
+  shl bx, 1
+  mov ax, [bx+0x1000]
+  mov result, ax
+  imul bx, x, 28
+  mov al, [bx+0x2002]
+  sub.r ah, ah
+  imul bx, x, 28
+  mov dl, [bx+0x2001]
+  sub.r dh, dh
+  push dx
+  push ax
+  push x
+  push cs
+  call 0x200
+  add sp, 6
+  mov result, ax
+  imul bx, x, 28
+  mov al, [bx+0x2002]
+  mov dl, byte y
+  cmp.r al, dl
+  jne .flags_test
+  mov result, 5
+.flags_test:
+  mov bx, x
+  mov al, [bx+0x1200]
+  mov dl, byte y
+  cmp.r al, dl
+  jne .last_test
+  mov bx, x
+  cmp byte [bx+0x1200], 0
+  je .last_test
+  mov result, 2
+.last_test:
+  imul bx, x, 28
+  mov al, [bx+0x2002]
+  sub.r ah, ah
+  cmp ax, 4
+  jle .done
+  mov result, ax
+.done:
+  mov ax, result
+  pop si
+  leave
+  retf
+</func>

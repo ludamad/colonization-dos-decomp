@@ -1,0 +1,33 @@
+; 08_borland_ops - executable Borland idioms
+<struct>
+  <name>Unit</name>
+  <size>28</size>
+  <base>0x3144</base>
+  <field>
+    <name>x</name>
+    <offset>0x00</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+</struct>
+
+<func>
+  <name>borland_ops</name>
+  <addr>0x0000</addr>
+  <params>unit_idx, rel_col</params>
+  <locals>abs_col</locals>
+  <with-struct>
+    <struct>Unit</struct>
+    <index>unit_idx</index>
+    mov al, byte [Unit.x]
+    <zeroext><reg>ax</reg></zeroext>
+    mov word abs_col, ax
+  </with-struct>
+  <borland-abs-word>
+    <src>rel_col</src>
+    <minus>2</minus>
+    <dest>abs_col</dest>
+  </borland-abs-word>
+  leave
+  retf
+</func>

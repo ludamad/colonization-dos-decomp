@@ -1,0 +1,3 @@
+; The nested include reaches 06_hl_op, which is also included directly.
+<include>10_include_nested.casm</include>
+<include>06_hl_op.casm</include>

@@ -1,0 +1,101 @@
+<func>
+  <name>fixture_addresses</name>
+  <addr>0x0000</addr>
+  <params>x,y,index</params>
+  <locals>result,col,row,int16_t slots[2]</locals>
+  <save-regs>si</save-regs>
+  mov result, 0
+  mov word [bp-10], 5
+  mov ax, [0x3000]
+  mov si, index
+  shl si, 1
+  mov dx, [bp+si-10]
+  mov.r si, dx
+  shl si, 1
+  mov.r bx, ax
+  add bx, 154
+  mov ax, [bx+si]
+  cmp ax, result
+  jl .stock_done
+  mov result, 1
+.stock_done:
+  imul ax, x, 5
+  mov.r si, ax
+  add si, y
+  push y
+  push x
+  push cs
+  call 0x400
+  add sp, 4
+  mov [si+0x3100], al
+  imul bx, x, 5
+  add bx, y
+  mov byte [bx+0x3100], 3
+  imul bx, x, 5
+  add bx, y
+  mov byte [bx+0x3200], 4
+  imul ax, x, 202
+  mov.r bx, ax
+  add bx, 0x20ba
+  add bx, y
+  cmp byte [bx], 0
+  jne .known_done
+  imul ax, x, 202
+  mov.r bx, ax
+  add bx, 0x20ba
+  add bx, y
+  mov byte [bx], 1
+  imul ax, x, 202
+  mov.r bx, ax
+  add bx, 0x20be
+  add bx, y
+  mov byte [bx], 0
+.known_done:
+  mov bx, [0x3000]
+  mov al, [bx]
+  sub.r ah, ah
+  add ax, y
+  sub ax, 2
+  mov result, ax
+  mov bx, index
+  mov al, [bx+0x3300]
+  cbw
+  mov col, ax
+  mov ax, x
+  add col, ax
+  mov bx, index
+  mov al, [bx+0x3400]
+  cbw
+  mov row, ax
+  mov ax, y
+  add row, ax
+  push row
+  push col
+  push cs
+  call 0x500
+  add sp, 4
+  mov result, ax
+  mov ax, x
+  or result, ax
+  jne .nonzero
+  mov result, 2
+.nonzero:
+  imul ax, x, 202
+  mov si, index
+  sar si, 3
+  mov.r bx, ax
+  add bx, 0x2020
+  mov al, [bx+si]
+  mov dl, byte index
+  and dl, 7
+  mov.r cl, dl
+  mov bx, 1
+  shl bx, cl
+  mov.r dx, bx
+  sub.r ah, ah
+  and.r ax, dx
+  sub.r ah, ah
+  pop si
+  leave
+  retf
+</func>

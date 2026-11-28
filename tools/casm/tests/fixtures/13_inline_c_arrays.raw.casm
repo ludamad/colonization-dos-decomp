@@ -1,0 +1,32 @@
+; Explicit Borland instruction order for fixture_cargo.
+<func>
+  <name>fixture_cargo</name>
+  <addr>0x0000</addr>
+  <size>68</size>
+  <params>cargo_index, production, capacity, current_stock</params>
+  sub.r ax, ax
+  mov bx, word cargo_index
+  shl bx, 1
+  mov word [bx-word 0x71CE], ax
+  mov word [bx-word 0x71A6], ax
+  mov ax, word capacity
+  mov word [bx-word 0x71F6], ax
+  cmp ax, word production
+  jle .unmet_end
+  sub ax, word production
+  mov word [bx-word 0x71CE], ax
+.unmet_end:
+  mov ax, word current_stock
+  add ax, word production
+  cmp ax, word capacity
+  jge .headroom_end
+  mov ax, word capacity
+  sub ax, word current_stock
+  sub ax, word production
+  mov bx, word cargo_index
+  shl bx, 1
+  mov word [bx-word 0x71A6], ax
+.headroom_end:
+  leave
+  retf
+</func>

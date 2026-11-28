@@ -1,0 +1,12 @@
+{
+  "name": "casm",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "node ./node_modules/@typescript/native-preview/bin/tsgo.js --noEmit"
+  },
+  "devDependencies": {
+    "@typescript/native-preview": "^7.0.0-dev.20260301.1",
+    "@types/node": "^22.0.0"
+  }
+}

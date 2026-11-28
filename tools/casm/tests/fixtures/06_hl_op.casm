@@ -1,0 +1,25 @@
+; 06_hl_op - high-level operation scope emits body unchanged
+<func>
+  <name>hl_op_scope</name>
+  <addr>0x0000</addr>
+  <params>idx</params>
+  <hl-op>
+    <name>test.scope</name>
+    <kind>borland-c-loop</kind>
+    <compat>byte-exact</compat>
+    <compiler>Borland C 16-bit optimized</compiler>
+    <memory-model>small model DS globals</memory-model>
+    <calling>cdecl16far caller cleanup</calling>
+    <original-intent>prove semantic scopes can own unchanged CASM bodies</original-intent>
+    <source-shape>return idx + 1</source-shape>
+    <lowering>preserve raw body lines</lowering>
+    <evidence>tools/casm/tests/fixtures/06_hl_op.casm</evidence>
+    <bot-port>none</bot-port>
+    <byte-span>0x0000..0x0004</byte-span>
+    <stage>metadata-body-unchanged</stage>
+    mov ax, idx
+    inc ax
+  </hl-op>
+    leave
+    retf
+</func>

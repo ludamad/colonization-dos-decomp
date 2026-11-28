@@ -1,0 +1,22 @@
+; 05_arr — arr-read / arr-write scaled-index array access
+<func>
+  <name>arr_ops</name>
+  <addr>0x1400</addr>
+  <params>idx</params>
+    push si
+  <arr-read>
+    <dest>al</dest>
+    <base>0x3150</base>
+    <index>idx</index>
+    <stride>28</stride>
+  </arr-read>
+  <zeroext><reg>ax</reg></zeroext>
+  <arr-write>
+    <base>0x3160</base>
+    <index>idx</index>
+    <stride>28</stride>
+  </arr-write>
+    pop si
+    leave
+    retf
+</func>

@@ -1,0 +1,27 @@
+<func>
+  <name>fixture_switch</name>
+  <addr>0x0000</addr>
+  <seg>0x0000</seg>
+  <params>selector</params>
+  <locals>result</locals>
+  <c>
+    /* @casm switch=dense pad=nop */
+    switch (selector) {
+      case 20:
+        result=3;
+        goto increment;
+      case 22:
+        result=4;
+        goto increment;
+      case 21:
+        result=5;
+      increment:;
+        /* @casm form=inc */ ++result;
+        return result;
+      case 19:
+      case 24:
+      default:
+        /* @casm form=mov-zero */ return 0;
+    }
+  </c>
+</func>

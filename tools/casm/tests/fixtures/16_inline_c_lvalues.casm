@@ -1,0 +1,84 @@
+<struct>
+  <name>Record</name>
+  <base>0x2000</base>
+  <size>202</size>
+  <count>20</count>
+  <field>
+    <name>flags</name>
+    <offset>0x02</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+  <field>
+    <name>value</name>
+    <offset>0x04</offset>
+    <size>2</size>
+    <type>int16</type>
+  </field>
+  <field>
+    <name>population</name>
+    <offset>0x1F</offset>
+    <size>1</size>
+    <type>int8</type>
+  </field>
+  <field>
+    <name>slots</name>
+    <offset>0x20</offset>
+    <size>8</size>
+    <type>uint8[8]</type>
+  </field>
+  <field>
+    <name>stock</name>
+    <offset>0x9A</offset>
+    <size>8</size>
+    <type>int16[4]</type>
+  </field>
+</struct>
+<mem>
+  <name>current_record</name>
+  <addr>0x3000</addr>
+  <type>Record*</type>
+</mem>
+<func>
+  <name>fixture_lvalue</name>
+  <addr>0x0000</addr>
+  <params>x, y</params>
+  <locals>total, uint8_t tag</locals>
+  <save-regs>si</save-regs>
+  <c>
+
+    Record[x].value = y;
+
+    Record[x].flags = y;
+
+    Record[x].flags ^= (Record[x].flags ^ y) & 15;
+
+    Record[x].flags = (Record[x].flags & 15) | ((uint8_t)y << 4);
+
+    int16_t total = current_record->stock[x];
+
+    current_record->stock[x] -= total;
+
+    current_record->slots[x] = y;
+
+    ++current_record->population;
+
+    uint8_t tag = Record[x].flags;
+
+    if (tag >= 13 &&
+        tag <= 18) {
+      total = 1;
+    } else {
+      total = 0;
+    }
+    {
+
+      int16_t idx = x;
+      if (idx >= 0) {
+
+        Record[idx].flags &= 15;
+      }
+    }
+    return total;
+  </c>
+</func>

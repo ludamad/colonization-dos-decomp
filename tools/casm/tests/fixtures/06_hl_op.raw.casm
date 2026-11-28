@@ -1,0 +1,10 @@
+; 06_hl_op.raw - equivalent body without high-level operation scope
+<func>
+  <name>hl_op_scope</name>
+  <addr>0x0000</addr>
+  <params>idx</params>
+    mov ax, idx
+    inc ax
+    leave
+    retf
+</func>

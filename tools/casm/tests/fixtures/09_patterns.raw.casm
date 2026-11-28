@@ -1,0 +1,33 @@
+; 09_patterns - executable pattern-bearing operations raw equivalent
+<func>
+  <name>pattern_ops_raw</name>
+  <addr>0x0000</addr>
+  <params>unit_type</params>
+  <locals>flag</locals>
+  mov bx, word unit_type
+  mov.r ax, bx
+  shl bx, 1
+  add.r bx, ax
+  shl bx, 1
+  add.r bx, ax
+  shl bx, 1
+  mov al, byte [bx+word 0x5232]
+  mov bx, word unit_type
+  mov.r ax, bx
+  shl bx, 1
+  add.r bx, ax
+  shl bx, 1
+  add.r bx, ax
+  shl bx, 1
+  cmp byte [bx+word 0x5237], 0x00
+  mov ax, 0x0001
+  jmp short .borland_bool0_done
+  sub.r ax, ax
+.borland_bool0_done:
+  mov word flag, ax
+  push byte 1
+  call word 0x181F:word 0x03D4
+  add sp, byte 2
+  leave
+  retf
+</func>

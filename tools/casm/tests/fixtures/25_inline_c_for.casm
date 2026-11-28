@@ -1,0 +1,15 @@
+<func>
+  <name>fixture_counted_for</name>
+  <addr>0x0000</addr>
+  <params>limit</params>
+  <locals>i,total</locals>
+  <c>
+    total = 0;
+    for (int16_t i = 0; i < limit; i++) {
+      if (i == 2) continue;
+      if (i == 4) break;
+      total += i;
+    }
+    return total;
+  </c>
+</func>

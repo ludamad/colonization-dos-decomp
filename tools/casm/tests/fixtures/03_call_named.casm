@@ -1,0 +1,37 @@
+; 03_call_named — <call-named> resolves function name across files.
+; Compile together with 01_func.casm so add_ab is in the index.
+<func>
+  <name>named_wrap</name>
+  <addr>0x1200</addr>
+  <params>x, y</params>
+  <locals>result</locals>
+    push si
+  <call-named>
+    <name>add_ab</name>
+    <args>x, y</args>
+    <dest>result</dest>
+  </call-named>
+    mov ax, word [bp-0x02]
+    pop si
+    leave
+    retf
+</func>
+
+; named-arg form — push in document order, auto sp cleanup
+<func>
+  <name>named_wrap_2</name>
+  <addr>0x1300</addr>
+  <params>x, y</params>
+  <locals>result</locals>
+    push si
+  <call-named>
+    <name>add_ab</name>
+    <b>y</b>
+    <a>x</a>
+    <dest>result</dest>
+  </call-named>
+    mov ax, word [bp-0x02]
+    pop si
+    leave
+    retf
+</func>

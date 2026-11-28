@@ -1,0 +1,63 @@
+<struct>
+  <name>Point</name>
+  <size>2</size>
+  <field>
+    <name>x</name>
+    <offset>0x00</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+  <field>
+    <name>y</name>
+    <offset>0x01</offset>
+    <size>1</size>
+    <type>uint8</type>
+  </field>
+</struct>
+<mem>
+  <name>current_point</name>
+  <addr>0x3000</addr>
+  <type>Point*</type>
+</mem>
+<func-stub>
+  <name>point_value</name>
+  <addr>0x0500</addr>
+  <seg>0x0000</seg>
+  <params>x,y</params>
+</func-stub>
+<func>
+  <name>fixture_expression_planning</name>
+  <addr>0x0000</addr>
+  <seg>0x0000</seg>
+  <params>x,y</params>
+  <locals>result,terrain</locals>
+  <c>
+    terrain = (uint8_t)x;
+    // @casm rmw=low
+    terrain &= 63;
+    {
+      // @casm reg=cx
+      int16_t hash = y;
+      hash >>= 2;
+      // @casm mul=shiftadd mul-scratch=dx
+      hash *= 3;
+      // @casm reg=dx eval-reg=direct neg=not-inc
+      int16_t contribution = -x;
+      // @casm narrow=low-reg
+      hash = (uint8_t)(hash + contribution);
+      // @casm narrow=low-reg
+      hash = (uint8_t)(hash - terrain);
+      // @casm narrow=low-reg
+      hash = (uint8_t)(hash + y);
+      // @casm imm=byte
+      hash &= 15;
+      // @casm rmw=low
+      hash ^= 10;
+      // @casm store=reg
+      result = hash;
+    }
+    // @casm arg-add=dec
+    result += point_value((x += current_point->x - 2), (y += current_point->y - 2));
+    return result;
+  </c>
+</func>
