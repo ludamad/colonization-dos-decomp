@@ -11,7 +11,7 @@ endif
 
 COMMON_CFLAGS := -std=c99 -O1 -g -Wall -Wextra \
   -Wno-unused-parameter -Wno-unused-function $(COMP_WARN_FLAGS) \
-  -Isrc/overlays -Itests
+  -Isrc/overlays -Itests -Iautoplayer
 
 SANITIZE_FLAGS ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 TEST_CFLAGS := $(COMMON_CFLAGS) $(SANITIZE_FLAGS)
@@ -20,9 +20,18 @@ OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS)
 ALL_C_MODULES := $(sort $(wildcard src/overlays/ovl_*.c) $(wildcard src/resident/seg*.c))
 ALL_OBJS := $(patsubst src/%.c,out/obj/%.o,$(ALL_C_MODULES))
 
-.PHONY: all compile-all test test-release check-portable casm-test clean
+AUTOPLAYER_SRCS := \
+  autoplayer/autoplayer.c \
+  autoplayer/native_engine.c \
+  tests/trade_route_harness.c \
+  tests/dos_snapshot.c \
+  src/resident/seg001.c \
+  src/overlays/ovl_08.c \
+  src/overlays/ovl_18.c
 
-all: check-portable compile-all test casm-test
+.PHONY: all compile-all autoplayer test test-release check-portable casm-test clean
+
+all: check-portable compile-all autoplayer test casm-test
 
 out/obj/%.o: src/%.c
 	@mkdir -p $(dir $@)
@@ -36,7 +45,16 @@ compile-all: $(ALL_OBJS)
 check-portable:
 	@$(PYTHON) tools/check_portable_overlays.py $(ALL_C_MODULES)
 
-# Build and run all native game-logic & trade-route test suites under ASan + UBSan
+# Build dual-mode autoplayer/fuzzer CLI (native C engine + DOSBox-X pipe mode)
+autoplayer:
+	@mkdir -p out
+	@$(CC) $(TEST_CFLAGS) \
+	  autoplayer/main.c \
+	  $(AUTOPLAYER_SRCS) \
+	  -o out/autoplayer
+	@echo "Built out/autoplayer (supports --mode=native and --mode=pipe)"
+
+# Build and run all native game-logic, trade-route, and autoplayer fuzz suites
 test:
 	@mkdir -p out/tests
 	@$(CC) $(TEST_CFLAGS) \
@@ -57,9 +75,14 @@ test:
 	  src/overlays/ovl_08.c \
 	  src/overlays/ovl_18.c \
 	  -o out/tests/test_trade_routes
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_autoplayer_fuzz.c \
+	  $(AUTOPLAYER_SRCS) \
+	  -o out/tests/test_autoplayer_fuzz
 	@./out/tests/test_memdump_smoke
 	@./out/tests/test_seg001_game_logic
 	@./out/tests/test_trade_routes
+	@./out/tests/test_autoplayer_fuzz
 	@echo "ALL NATIVE TESTS PASSED!"
 
 # Also verify -O2 optimized build (without sanitizers)

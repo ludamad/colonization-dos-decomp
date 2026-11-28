@@ -946,7 +946,21 @@ int16_t draw_fill_offscreen(uint8_t c) { (void)c; return 0; }
 int16_t draw_text_and_wait(uint8_t a, uint8_t b, uint8_t c) { (void)a; (void)b; (void)c; return 0; }
 uint8_t *find_nth_string_in_buf(uint16_t id) { static uint8_t s[16] = "EUROPE"; (void)id; return s; }
 void format_and_print_int(int16_t v) { (void)v; }
-int16_t founding_name_dialog(uint8_t *a, uint8_t *b, uint8_t *c, int16_t d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+int16_t founding_name_dialog(uint8_t *a, uint8_t *b, uint8_t *c, int16_t d) {
+  (void)a; (void)b; (void)d;
+  /* Accept proposed colony name into founding_dialog_name (DS:0x9820). */
+  if (c != 0 && c[0] != 0) {
+    crt_strcpy(founding_dialog_name, c);
+  } else {
+    static const char *fallback_names[8] = {
+      "Fort Orange", "New Haarlem", "Nieuw Brugge", "Sint Maarten",
+      "Fort Nassau", "Curacao", "Suriname", "Aruba"
+    };
+    const char *pick = fallback_names[colony_count & 7U];
+    tr_copy_cstr(founding_dialog_name, pick, sizeof(founding_dialog_name));
+  }
+  return 0;
+}
 int16_t get_colony_owner_status(uint8_t a) { (void)a; return 0; }
 int16_t get_cursor_position(int16_t *x, int16_t *y) { if (x) *x = 0; if (y) *y = 0; return 0; }
 int16_t get_player_field_40(uint8_t n) { (void)n; return 0; }
@@ -956,7 +970,44 @@ int16_t keyboard_buffer_has_key(void) { return 0; }
 void notify_flag_mirror(uint16_t c, int16_t a, int16_t b, int16_t m) { (void)c; (void)a; (void)b; (void)m; }
 void notify_tile_event(int16_t id) { (void)id; }
 void notify_tile_visitor(uint16_t c, int16_t n, int16_t x, int16_t y) { (void)c; (void)n; (void)x; (void)y; }
-int16_t order_create_colony(int16_t n, int16_t x, int16_t y, int16_t u) { (void)n; (void)x; (void)y; (void)u; return 0; }
+int16_t order_create_colony(int16_t n, int16_t x, int16_t y, int16_t u) {
+  /* Faithful bridge for ovl_08.c::found_colony(): creates the Colony record,
+   * stamps plane_b/plane_c, selects current_colony, and consumes the founder. */
+  uint8_t reg;
+  int16_t col;
+  int coastal = 0;
+  int16_t d;
+
+  if (check_bounds_2d((uint8_t)x, (uint8_t)y) == 0) return -1;
+  if (check_tile_is_ocean((uint8_t)x, (uint8_t)y) != 0) return -1;
+  if (get_indian_nation_at_tile((uint8_t)x, (uint8_t)y) >= 0) return -1;
+  if (get_european_at_tile((uint8_t)x, (uint8_t)y) >= 0) return -1;
+  if (colony_count >= DOS_MAX_COLONIES) return -1;
+
+  reg = (uint8_t)(tr_live_snap.plane_c[(uint32_t)y * tr_live_snap.map_w + (uint32_t)x] & 0x0FU);
+  for (d = 0; d < 8; ++d) {
+    int16_t ax = (int16_t)(x + x_offsets[d]);
+    int16_t ay = (int16_t)(y + y_offsets[d]);
+    if (check_bounds_2d((uint8_t)ax, (uint8_t)ay) != 0 &&
+        check_tile_is_ocean((uint8_t)ax, (uint8_t)ay) != 0) {
+      coastal = 1;
+      break;
+    }
+  }
+
+  col = tr_add_colony("New Colony", (uint8_t)n, (uint8_t)x, (uint8_t)y, reg, coastal);
+  if (col < 0) return -1;
+  /* Seed starter colony stocks so newly founded colonies can immediately trade. */
+  tr_set_colony_stock(col, CARGO_SUGAR, 35);
+  tr_set_colony_stock(col, CARGO_FURS,  25);
+  select_colony((uint8_t)col);
+
+  /* Remove the founding colonist from the active unit array (real seg001.c). */
+  if (u >= 0 && u < (int16_t)unit_count) {
+    delete_unit_from_array((uint8_t)u);
+  }
+  return col;
+}
 int16_t order_report_number_words(int16_t a, int16_t b, int16_t c) { (void)a; (void)b; (void)c; return 0; }
 void ovl08_report_number_i32(int16_t a, int32_t b) { (void)a; (void)b; }
 void ovl08_set_route_text_slot(int16_t a, uint8_t *b) { (void)a; (void)b; }

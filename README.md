@@ -9,24 +9,32 @@ Portable C decompilation and native game-logic test suite for **Sid Meier's Colo
 - `src/overlays/ovl_01.c` .. `ovl_31.c` — All 31 VROOMM overlays lifted to portable 64-bit / Borland C89-compatible C
 - `src/resident/seg000.c` .. `seg007.c` — All 8 resident code segments lifted to portable C
 - `src/overlays/portable_casm.h`, `src/overlays/overlay_stubs.h`, `src/defs/viceroy_types.h` — Shared portable types & declarations
-- `tests/` — Native 64-bit game-logic test suites (run with ASan + UBSan against a deterministic synthetic world, or optionally against a local `MEMDUMP.BIN` snapshot)
+- `autoplayer/` — Dual-mode UI-legal autoplayer & seeded fuzzer (`out/autoplayer`):
+  - `--mode=native`: emulates normal keyboard/mouse inputs directly on the decompiled C engine with per-step invariant checking and deterministic replay tapes
+  - `--mode=pipe`: speaks line-based `OBS` / `KEY` / `MOVE` / `CLICK` over stdin/stdout so `scripts/dosbox-autoplayer.sh` can drive live DOSBox-X with the exact same policy
+- `tests/` — Native 64-bit game-logic & multi-seed autoplayer fuzz suites (run with ASan + UBSan against a deterministic synthetic world, or optionally against a local `MEMDUMP.BIN` snapshot)
 - `tools/casm/` — Custom byte-preserving C89-to-16-bit-DOS x86 compiler (`casm.ts`, `v2_compile.ts`, `lib/`, `tags/`, `include/`, and standalone test suite) for generating minimal surgical DOS patches
 - `tools/check_portable_overlays.py` — Automated portability & zero-raw-pointer-cast audit across all 39 C modules
 
 ## Quick Start
 
 ```bash
-# Run static portability audit + compile all 39 C modules + run all ASan/UBSan tests + CASM compiler tests
+# Run static portability audit + compile all 39 C modules + build autoplayer + run all ASan/UBSan tests + CASM tests
 make all
 
-# Run only the native game-logic & trade-route test suite (ASan + UBSan)
+# Run only the native game-logic, trade-route, and multi-seed autoplayer fuzz suites (ASan + UBSan)
 make test
+
+# Run the dual-mode autoplayer/fuzzer CLI directly on the native C recompilation
+make autoplayer
+./out/autoplayer --mode=native --seed=1492 --steps=500 --fuzz=25 --record-tape=/tmp/col.tape
+./out/autoplayer --mode=native --replay-tape=/tmp/col.tape
+
+# Drive a live DOSBox-X session through the exact same autoplayer policy
+bash scripts/dosbox-autoplayer.sh 50 0.35 42 15
 
 # Run the standalone CASM x86-16 compiler test suite (requires Node >= 22.6 and NASM)
 make casm-test
-
-# Compile all 39 modules in parallel
-make -j8 compile-all
 ```
 
 If you have a local 1 MB DOSBox memory capture (`MEMDUMP.BIN`) from a running DOS session, placing it in the repo root (or passing its path as an argument to any test binary) automatically runs all tests against the real captured DOS memory state as well.
