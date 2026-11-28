@@ -14,7 +14,7 @@ int16_t adjacent_owner = -1;
 uint16_t autumn = 0;
 int16_t best_adjacent_x = 0;
 int16_t best_adjacent_y = 0;
-uint8_t colony_ship_type[32];
+uint8_t colony_ship_type[16 * 78]; /* 78-byte stride tribe/nation table (DS:0x5970) */
 uint16_t current_colony_flag_id = 0;
 uint16_t current_colony_id_plus4 = 0;
 uint16_t current_colony_id = 0;
