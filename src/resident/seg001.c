@@ -1962,8 +1962,19 @@ int16_t assign_and_select_best_unit(int16_t chain_head) {
     int16_t found_ship;
     int16_t remaining_head;
 
+    /* NOTE (Original 1994 VICEROY.EXE OOB bug at 0x0528C / 0x053BD):
+     * disband_excess_sea_units() calls assign_and_select_best_unit(tile_head)
+     * without checking tile_head >= 0 when a solo trade-route ship departs an
+     * otherwise empty ocean tile. In DOS, tail == -1 read Unit[-1].x/.y at
+     * DS:0x3128..0x3129 (28 bytes before Unit[0])! Guard against OOB under ASan. */
+    if (chain_head < 0) {
+        return -1;
+    }
     evacuate_units_from_tile(chain_head, 0);
     tail = seg001_find_unit_chain_tail_a(chain_head);
+    if (tail < 0) {
+        return -1;
+    }
     tile_x = (int16_t)Unit[tail].x;
     tile_y = (int16_t)Unit[tail].y;
 
