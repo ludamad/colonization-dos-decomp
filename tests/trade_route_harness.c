@@ -1428,12 +1428,12 @@ static void tr_bind_live_snap(void) {
   ovl03_endgame_active = 1;
   ovl03_independence_pending = 0;
   game_options_low = 0;
-  ovl03_king_nation_byte = 4;
+  ovl03_king_nation_byte = 2;
   ovl03_independence_stat_a = 0;
   ovl03_independence_stat_b = 0;
   ovl03_independence_stat_c = 0;
   display_lookup_primary_index = (int16_t)(active_nation & 3U);
-  display_lookup_secondary_index = 4;
+  display_lookup_secondary_index = 2;
   ovl04_shim_reset(ds);
   tr_colony_ui_open = 0;
   for (i = 0; i < DOS_MAX_COLONIES; ++i) {

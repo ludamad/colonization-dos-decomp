@@ -115,13 +115,16 @@ static void test_liberty_bells_rebel_sentiment_and_spoilage(void) {
 static void test_endgame_independence_victory_and_defeat(void) {
   int16_t ref_reg;
 
-  /* 1. Authentic War of Independence VICTORY via real ovl03_process_endgame_state() */
+  /* 1. Authentic War of Independence VICTORY via real ovl03_process_endgame_state()
+   *    (In Colonization, the King takes over one of the 4 European slots 0..3,
+   *    here slot 2, removing any Spanish colonies in slot 2 first.) */
   tr_reset();
   tr_set_active_nation(3);
   tr_set_player_control(3, 0);
+  ovl03_remove_colony_and_reindex(3); /* clear Spain (slot 2) colony Isabella */
   display_lookup_primary_index = 3;
-  display_lookup_secondary_index = 4;
-  ovl03_king_nation_byte = 4;
+  display_lookup_secondary_index = 2;
+  ovl03_king_nation_byte = 2;
   ovl03_endgame_active = 1;
   ovl03_independence_pending = 0;
 
@@ -130,7 +133,7 @@ static void test_endgame_independence_victory_and_defeat(void) {
   ovl03_independence_stat_a = 6; /* 6 Regulars in Europe */
   ovl03_independence_stat_b = 4; /* 4 Cavalry in Europe */
   ovl03_independence_stat_c = 2; /* 2 Artillery in Europe */
-  ref_reg = tr_spawn_unit(6, 4, 31, 32); /* King's Regular landed on map */
+  ref_reg = tr_spawn_unit(6, 2, 31, 32); /* King's Regular landed on map */
   CHECK(ref_reg >= 0, "spawn REF Regular");
 
   ovl03_process_endgame_state();
@@ -150,9 +153,10 @@ static void test_endgame_independence_victory_and_defeat(void) {
   tr_reset();
   tr_set_active_nation(3);
   tr_set_player_control(3, 0);
+  ovl03_remove_colony_and_reindex(3);
   display_lookup_primary_index = 3;
-  display_lookup_secondary_index = 4;
-  ovl03_king_nation_byte = 4;
+  display_lookup_secondary_index = 2;
+  ovl03_king_nation_byte = 2;
   ovl03_endgame_active = 1;
   game_options_low = 0x01U;
   ovl03_independence_stat_a = 5;
