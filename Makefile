@@ -1,0 +1,70 @@
+# Sid Meier's Colonization (1994 DOS) — Portable C Decompilation & Test Suite
+CC ?= cc
+PYTHON ?= python3
+
+IS_CLANG := $(shell $(CC) --version 2>&1 | grep -qi clang && echo 1 || echo 0)
+ifeq ($(IS_CLANG),1)
+  COMP_WARN_FLAGS := -Wno-incompatible-library-redeclaration
+else
+  COMP_WARN_FLAGS := -Wno-builtin-declaration-mismatch -Wno-implicit-function-declaration
+endif
+
+COMMON_CFLAGS := -std=c99 -O1 -g -Wall -Wextra \
+  -Wno-unused-parameter -Wno-unused-function $(COMP_WARN_FLAGS) \
+  -Isrc/overlays -Itests
+
+SANITIZE_FLAGS ?= -fsanitize=address,undefined -fno-omit-frame-pointer
+TEST_CFLAGS := $(COMMON_CFLAGS) $(SANITIZE_FLAGS)
+OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS)
+
+ALL_C_MODULES := $(sort $(wildcard src/overlays/ovl_*.c) $(wildcard src/resident/seg*.c))
+ALL_OBJS := $(patsubst src/%.c,out/obj/%.o,$(ALL_C_MODULES))
+
+.PHONY: all compile-all test test-release check-portable clean
+
+all: check-portable compile-all test
+
+out/obj/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	@$(CC) $(OBJ_CFLAGS) -c $< -o $@
+
+# Compile all 39 decompiled modules (31 VROOMM overlays + 8 resident segments)
+compile-all: $(ALL_OBJS)
+	@echo "Compiled $(words $(ALL_OBJS))/39 decompiled C modules with $(CC)!"
+
+# Static portability audit (zero raw ptr casts, zero XML/CASM-GAP leftovers, clang compile check)
+check-portable:
+	@$(PYTHON) tools/check_portable_overlays.py $(ALL_C_MODULES)
+
+# Build and run all native game-logic & trade-route test suites under ASan + UBSan
+test:
+	@mkdir -p out/tests
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_memdump_smoke.c \
+	  tests/dos_snapshot.c \
+	  -o out/tests/test_memdump_smoke
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_seg001_game_logic.c \
+	  tests/dos_snapshot.c \
+	  tests/seg001_runtime_shim.c \
+	  src/resident/seg001.c \
+	  -o out/tests/test_seg001_game_logic
+	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_trade_routes.c \
+	  tests/trade_route_harness.c \
+	  tests/dos_snapshot.c \
+	  src/resident/seg001.c \
+	  src/overlays/ovl_08.c \
+	  src/overlays/ovl_18.c \
+	  -o out/tests/test_trade_routes
+	@./out/tests/test_memdump_smoke
+	@./out/tests/test_seg001_game_logic
+	@./out/tests/test_trade_routes
+	@echo "ALL NATIVE TESTS PASSED!"
+
+# Also verify -O2 optimized build (without sanitizers)
+test-release:
+	@$(MAKE) test SANITIZE_FLAGS="-O2"
+
+clean:
+	@rm -rf out

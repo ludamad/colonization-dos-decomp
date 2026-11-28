@@ -1,0 +1,137 @@
+/* Reusable native C test harness for Sid Meier's Colonization trade routes,
+ * cargo holds, ocean travel, and nation census.
+ *
+ * Links the REAL decompiled game modules:
+ *   - src/overlays/ovl_08.c (advance_trade_route, advance_goto_order,
+ *       unload_best_cargo, load_best_colony_cargo, find_ocean_exit,
+ *       depart_for_europe, depart_from_europe, tick_ocean_transit,
+ *       land_returning_ship, land_arrived_ships, process_ocean_travel,
+ *       rebuild_nation_census)
+ *   - src/overlays/ovl_18.c (select_trade_route_record, select_trade_route_stop,
+ *       is_trade_colony_accessible, get/set_stop_cargo_count,
+ *       get/set_stop_cargo_type, set_stop_colony, remove_trade_route_stop,
+ *       remove_route_record_and_reindex_units)
+ *   - src/resident/seg001.c (map bounds, terrain, tile owners, unit chain &
+ *       field15 route/stop nibble accessors)
+ */
+#ifndef COLONIZE_TRADE_ROUTE_HARNESS_H
+#define COLONIZE_TRADE_ROUTE_HARNESS_H
+
+#include "dos_snapshot.h"
+
+/* Unit type IDs (matches DS:0x5234 UnitTypeProps) */
+#define TR_UNIT_FREE_COLONIST 0
+#define TR_UNIT_SOLDIER       1
+#define TR_UNIT_PIONEER       2
+#define TR_UNIT_TREASURE     10
+#define TR_UNIT_WAGON_TRAIN  12
+#define TR_UNIT_CARAVEL      13
+#define TR_UNIT_MERCHANTMAN  14
+#define TR_UNIT_GALLEON      15
+#define TR_UNIT_PRIVATEER    16
+#define TR_UNIT_FRIGATE      17
+#define TR_UNIT_MAN_O_WAR    18
+
+#define TR_DEST_EUROPE       999 /* 0x3E7 */
+#define TR_MAX_ROUTES        12
+
+/* Real decompiled functions from ovl_08.c & ovl_18.c */
+extern int16_t unit_at_route_destination(int16_t unit_index, int16_t colony_index);
+extern void advance_goto_order(int16_t unit_index);
+extern void advance_trade_route(int16_t unit_index, int16_t force_destination);
+extern int16_t unload_best_cargo(int16_t unit_index, int16_t europe);
+extern int16_t load_best_colony_cargo(int16_t unit_index);
+extern int16_t choose_ocean_travel_duration(int16_t unit_index, int16_t destination_x, int16_t destination_y);
+extern void depart_for_europe(void);
+extern void find_ocean_exit(int16_t unit_index);
+extern void depart_from_europe(int16_t unit_index);
+extern void tick_ocean_transit(int16_t source_offset, int16_t target_offset);
+extern int16_t ship_can_enter_ocean_tile(int16_t unit_index, int16_t x, int16_t y);
+extern void land_returning_ship(int16_t unit_index);
+extern void land_arrived_ships(void);
+extern void process_ocean_travel(void);
+extern void rebuild_nation_census(int16_t nation);
+
+extern void select_trade_route_record(int16_t index);
+extern void select_trade_route_stop(int16_t index);
+extern int16_t is_trade_colony_accessible(int16_t colony, int16_t unit);
+extern int16_t get_stop_cargo_count(int16_t load_column);
+extern void set_stop_cargo_count(int16_t load_column, int16_t count);
+extern int16_t get_stop_cargo_type(int16_t cargo_slot);
+extern void set_stop_cargo_type(int16_t cargo_slot, int16_t cargo);
+extern void set_stop_colony(int16_t colony);
+extern void remove_trade_route_stop(int16_t index);
+extern void remove_route_record_and_reindex_units(int16_t removed);
+
+/* Cargo hold helpers (faithful seg002.c implementations) */
+extern int16_t calc_colony_slot_score(uint8_t unit_idx, uint8_t cargo_type, int16_t *out_space);
+
+/* Spy counters & controllable test knobs */
+typedef struct TradeRouteSpies {
+  int colony_unloads;
+  int colony_loads;
+  int europe_sells;
+  int europe_buys;
+  int loop_warnings;
+  int warehouse_prompts;
+  int goto_moves;
+  int europe_departures;
+  int message_boxes;
+  int last_message_box_id;
+  int last_status_mode;
+  /* Test-controlled behavior knobs */
+  int warehouse_prompt_response; /* 2 = confirm unload, 0/1 = cancel */
+  int boycott_override_response; /* 1 = allow override, 0 = deny */
+  int force_goto_dir;            /* -2 = automatic pathfinder, 0..8 = forced dir */
+  int force_random_roll;         /* <0 = deterministic default, >=0 = forced value */
+  uint16_t nation_bit_flags[4];  /* e.g. bit 5 = Ferdinand Magellan */
+} TradeRouteSpies;
+
+extern TradeRouteSpies tr_spies;
+
+/* Lifecycle: resets all state from snapshot (real MEMDUMP.BIN or synthetic) */
+int tr_init_from_snapshot(const char *dump_path);
+void tr_reset(void);
+void tr_reset_spies(void);
+
+/* World & economy fixture builders */
+void tr_set_active_nation(uint8_t nation);
+void tr_set_player_control(uint8_t nation, uint8_t control);
+int16_t tr_add_colony(const char *name, uint8_t nation, uint8_t x, uint8_t y,
+                      uint8_t region, int coastal);
+void tr_set_colony_stock(int16_t colony_idx, int16_t cargo, int16_t amount);
+int16_t tr_get_colony_stock(int16_t colony_idx, int16_t cargo);
+void tr_set_colony_warehouse_tier(int16_t colony_idx, uint8_t tier);
+void tr_set_cargo_price(uint8_t nation, int16_t cargo, uint8_t price);
+void tr_set_boycott(uint8_t nation, int16_t cargo, int boycotted);
+void tr_select_europe_nation(uint8_t nation);
+void tr_set_nation_treasury(uint8_t nation, int32_t gold);
+int32_t tr_get_nation_treasury(uint8_t nation);
+void tr_set_nation_tax_rate(uint8_t nation, uint8_t tax_pct);
+
+/* Unit & cargo builders */
+int16_t tr_spawn_unit(uint8_t type, uint8_t nation, uint8_t x, uint8_t y);
+void tr_give_unit_cargo(int16_t unit_idx, int16_t cargo, int16_t amount);
+int16_t tr_unit_cargo_total(int16_t unit_idx, int16_t cargo);
+int16_t tr_unit_total_all_cargo(int16_t unit_idx);
+
+/* Trade route builders (uses real ovl_18.c mutators!) */
+int16_t tr_create_route(const char *name, uint8_t transport_type);
+int16_t tr_add_stop(int16_t route_idx, int16_t colony_dest,
+                    const int16_t *unloads, int n_unloads,
+                    const int16_t *loads, int n_loads);
+void tr_assign_unit_route(int16_t unit_idx, int16_t route_idx, int16_t stop_idx);
+int16_t tr_get_route_count(void);
+int16_t tr_get_route_stop_count(int16_t route_idx);
+int16_t tr_get_route_stop_dest(int16_t route_idx, int16_t stop_idx);
+
+/* Execution helpers */
+int tr_run_unit_until_stop_changes(int16_t unit_idx, int max_steps);
+
+/* Census inspection accessors */
+uint8_t tr_census_owned_units(uint8_t nation);
+uint8_t tr_census_owned_colonies(uint8_t nation);
+uint8_t tr_census_ship_count(uint8_t nation);
+uint8_t tr_census_ship_capacity(uint8_t nation);
+
+#endif /* COLONIZE_TRADE_ROUTE_HARNESS_H */

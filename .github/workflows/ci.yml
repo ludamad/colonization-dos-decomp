@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  linux-build-and-test:
+    name: Linux (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [ clang, gcc ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang gcc make python3
+
+      - name: Compile all 39 decompiled C modules (${{ matrix.cc }})
+        run: make -j$(nproc) compile-all CC=${{ matrix.cc }}
+
+      - name: Run native game-logic & trade-route tests (ASan + UBSan)
+        run: make test CC=${{ matrix.cc }}
+
+      - name: Run native game-logic & trade-route tests (-O2 release)
+        run: make test-release CC=${{ matrix.cc }}
+
+      - name: Run portable C static & clang object audit (39/39)
+        if: matrix.cc == 'clang'
+        run: make check-portable
+
+  macos-arm64-build-and-test:
+    name: macOS arm64 (Apple Clang)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile all 39 decompiled C modules (arm64)
+        run: make -j$(sysctl -n hw.ncpu) compile-all CC=clang
+
+      - name: Run native game-logic & trade-route tests (ASan + UBSan)
+        run: make test CC=clang
+
+      - name: Run portable C static & clang object audit (39/39)
+        run: make check-portable

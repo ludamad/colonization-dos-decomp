@@ -1,0 +1,11 @@
+out/
+*.o
+*.bin
+*.BIN
+*.exe
+*.EXE
+*.sav
+*.SAV
+.DS_Store
+__pycache__/
+*.pyc
