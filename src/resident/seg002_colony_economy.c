@@ -712,9 +712,19 @@ int16_t get_colony_status_at_rank(uint8_t rank) {
     if (r < population) {
         return (int16_t)current_colony->occupation[r];
     }
+#ifdef __CASM__
     return get_colony_owner_status(
         (uint8_t)find_nth_alive_colony_owner((uint8_t)(r - population))
     );
+#else
+    {
+        int16_t unit_idx = find_nth_alive_colony_owner((uint8_t)(r - population));
+        if (unit_idx < 0) {
+            return 0;
+        }
+        return get_colony_owner_status(unit_idx);
+    }
+#endif
 }
 
 /* [36] 0x06D02: Return resident colonist profession or stationed unit profession for overflow rank. */
@@ -727,6 +737,11 @@ int16_t get_player_field_40(uint8_t player_index) {
     }
     {
         int16_t unit_idx = find_nth_alive_colony_owner((uint8_t)(idx - population));
+#ifndef __CASM__
+        if (unit_idx < 0) {
+            return 0;
+        }
+#endif
         return (int16_t)(int8_t)Unit[unit_idx].profession;
     }
 }
@@ -745,6 +760,11 @@ int16_t set_player_field_40(uint8_t player_index, uint8_t value) {
         current_colony->profession[idx] = (uint8_t)prof;
     } else {
         int16_t unit_idx = find_nth_alive_colony_owner((uint8_t)(idx - population));
+#ifndef __CASM__
+        if (unit_idx < 0) {
+            return 0;
+        }
+#endif
         Unit[unit_idx].profession = (uint8_t)prof;
     }
     return 0;
