@@ -7012,7 +7012,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     /* @casm form=imul */ record_offset = unit_index * 28;
     if (ai_unit_type_by_offset[(uint16_t)record_offset] == 16) goto check_game_options_low_byte_4;
     /* @casm form=imul */ record_offset = tile_entity_index * 28;
+#ifdef __CASM__
     /* @casm branch=near */ if (ai_unit_type_by_offset[(uint16_t)record_offset] != 16) goto advance_direction_index_6;
+#else
+    if (tile_entity_index < 0 || ai_unit_type_by_offset[(uint16_t)record_offset] != 16) goto advance_direction_index_6;
+#endif
   check_game_options_low_byte_4:
     if ((game_options_low_byte & 1) == 0) goto read_unit_index_46;
     if (neighbor_tribe_nation < 4) {
