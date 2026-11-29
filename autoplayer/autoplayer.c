@@ -322,7 +322,7 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
       ap->europe_step = 1;
       return ev_key('u', "europe_sell_cargo");
     }
-    if (obs->treasury >= 600 && obs->military_units < 26 && ap->europe_step <= 1) {
+    if (obs->treasury >= 600 && obs->military_units < 32 && ap->europe_step <= 1) {
       ap->europe_step = 2;
       return ev_key('k', "europe_buy_artillery_or_veteran");
     }
@@ -383,14 +383,14 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
    * ========================================================================== */
 
   /* Phase IV Trigger: Declare Independence once rebel sentiment is high and Forts are garrisoned:
-   *   - 2+ Forts + >= 70% rebels + >= 16 military units
-   *   - OR 2+ Forts + >= 55% rebels + >= 18 military units
-   *   - OR >= 1595 with 1+ Fort, >= 55% rebels, and >= 14 units */
+   *   - 2+ Forts + >= 70% rebels + >= 24 military units
+   *   - OR 2+ Forts + >= 55% rebels + >= 26 military units
+   *   - OR >= 1650 with 1+ Fort, >= 55% rebels, and >= 22 units */
   if (!obs->independence_declared && obs->global_rebel_pct >= 50U &&
       obs->fortified_colonies >= 1U &&
-      ((obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 70U && obs->military_units >= 18U) ||
-       (obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 55U && obs->military_units >= 20U) ||
-       (obs->year >= 1625U && obs->global_rebel_pct >= 55U && obs->military_units >= 16U))) {
+      ((obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 70U && obs->military_units >= 24U) ||
+       (obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 55U && obs->military_units >= 26U) ||
+       (obs->year >= 1650U && obs->global_rebel_pct >= 55U && obs->military_units >= 22U))) {
     return ev_key('i', "declare_independence");
   }
 

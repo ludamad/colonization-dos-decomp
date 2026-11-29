@@ -22,6 +22,9 @@ extern void ov16_maybe_promote_unit(int16_t unit_index, int16_t promotion_adjust
 extern void ov16_combat_hook_noop(void);
 extern void ov16_cash_treasure(int16_t treasure_unit, int16_t nation);
 extern void ov16_resolve_attack(int16_t attacker, int16_t target_x, int16_t target_y, int16_t redraw, int16_t spend_moves);
+#ifndef __CASM__
+int16_t ov16_last_preview_score = 0;
+#endif
 #endif
 #include "../defs/viceroy_types.h"
 #include "../defs/viceroy_enums.h"
@@ -3281,6 +3284,9 @@ check_preview_attack:
       /* @casm form=inc */ ++den;
       accumulator = accumulator / den;
     }
+#ifndef __CASM__
+    ov16_last_preview_score = accumulator;
+#endif
     /* @casm pad=nop */ return;
   }
   /* @casm branch=near */

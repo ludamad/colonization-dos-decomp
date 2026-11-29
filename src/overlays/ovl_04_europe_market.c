@@ -1777,7 +1777,11 @@ calculate_pressure_decay:
       pressure_decay = adjustment;
       if (europe_nation_index != NATION_DUTCH) goto apply_pressure_decay;
       if ((europe_byte_538e & 1) == 0) goto apply_pressure_decay;
+#ifdef __CASM__
       adjustment <<= 1;
+#else
+      adjustment = (int16_t)((uint16_t)adjustment << 1);
+#endif
       pressure_decay = adjustment;
     }
   }

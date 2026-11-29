@@ -16,6 +16,7 @@ COMMON_CFLAGS := -std=c99 -O1 -g -Wall -Wextra \
   -Isrc/overlays -Itests -Iautoplayer
 
 SANITIZE_FLAGS ?= -fsanitize=address,undefined -fno-omit-frame-pointer
+TEST_PROFILE ?= san
 TEST_CFLAGS := $(COMMON_CFLAGS) $(SANITIZE_FLAGS)
 OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS)
 
@@ -46,10 +47,14 @@ CORE_GAME_SRCS := \
   src/overlays/ovl_19_pathfinding.c \
   src/overlays/ovl_20_world_mapgen.c
 
-AUTOPLAYER_SRCS := \
+AUTOPLAYER_EXTRA_SRCS := \
   autoplayer/autoplayer.c \
-  autoplayer/native_engine.c \
-  $(CORE_GAME_SRCS)
+  autoplayer/native_engine.c
+
+AUTOPLAYER_SRCS := $(AUTOPLAYER_EXTRA_SRCS) $(CORE_GAME_SRCS)
+
+CORE_GAME_OBJS := $(patsubst %.c,out/test_obj/$(TEST_PROFILE)/%.o,$(CORE_GAME_SRCS))
+AUTOPLAYER_OBJS := $(patsubst %.c,out/test_obj/$(TEST_PROFILE)/%.o,$(AUTOPLAYER_SRCS))
 
 .PHONY: all compile-all autoplayer test test-release check-portable casm-test clean
 
@@ -58,6 +63,10 @@ all: check-portable compile-all autoplayer test casm-test
 out/obj/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	@$(CC) $(OBJ_CFLAGS) -c $< -o $@
+
+out/test_obj/$(TEST_PROFILE)/%.o: %.c
+	@mkdir -p $(dir $@)
+	@$(CC) $(TEST_CFLAGS) -c $< -o $@
 
 # Compile all 39 decompiled modules (31 VROOMM overlays + 8 resident segments)
 compile-all: $(ALL_OBJS)
@@ -68,58 +77,58 @@ check-portable:
 	@$(PYTHON) tools/check_portable_overlays.py $(ALL_C_MODULES)
 
 # Build dual-mode autoplayer/fuzzer CLI (native C engine + DOSBox-X pipe mode)
-autoplayer:
+autoplayer: $(AUTOPLAYER_OBJS)
 	@mkdir -p out
 	@$(CC) $(TEST_CFLAGS) \
 	  autoplayer/main.c \
-	  $(AUTOPLAYER_SRCS) \
+	  $(AUTOPLAYER_OBJS) \
 	  -o out/autoplayer
 	@echo "Built out/autoplayer (supports --mode=native and --mode=pipe)"
 
 # Build and run all native game-logic, trade-route, and autoplayer fuzz suites
-test:
+test: $(AUTOPLAYER_OBJS)
 	@mkdir -p out/tests
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_memdump_smoke.c \
-	  tests/dos_snapshot.c \
+	  out/test_obj/$(TEST_PROFILE)/tests/dos_snapshot.o \
 	  -o out/tests/test_memdump_smoke
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_seg001_game_logic.c \
-	  tests/dos_snapshot.c \
+	  out/test_obj/$(TEST_PROFILE)/tests/dos_snapshot.o \
 	  tests/seg001_runtime_shim.c \
-	  src/resident/seg001_map_units_combat.c \
+	  out/test_obj/$(TEST_PROFILE)/src/resident/seg001_map_units_combat.o \
 	  -o out/tests/test_seg001_game_logic
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_trade_routes.c \
-	  $(CORE_GAME_SRCS) \
+	  $(CORE_GAME_OBJS) \
 	  -o out/tests/test_trade_routes
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_seg002_colony_economy.c \
-	  $(CORE_GAME_SRCS) \
+	  $(CORE_GAME_OBJS) \
 	  -o out/tests/test_seg002_colony_economy
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_ovl03_colony_turn.c \
-	  $(CORE_GAME_SRCS) \
+	  $(CORE_GAME_OBJS) \
 	  -o out/tests/test_ovl03_colony_turn
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_ovl04_europe_market.c \
-	  $(CORE_GAME_SRCS) \
+	  $(CORE_GAME_OBJS) \
 	  -o out/tests/test_ovl04_europe_market
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_combat_and_independence.c \
-	  $(AUTOPLAYER_SRCS) \
+	  $(AUTOPLAYER_OBJS) \
 	  -o out/tests/test_combat_and_independence
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_ai_and_mapgen.c \
-	  $(CORE_GAME_SRCS) \
+	  $(CORE_GAME_OBJS) \
 	  -o out/tests/test_ai_and_mapgen
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_autoplayer_fuzz.c \
-	  $(AUTOPLAYER_SRCS) \
+	  $(AUTOPLAYER_OBJS) \
 	  -o out/tests/test_autoplayer_fuzz
 	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_full_game_win.c \
-	  $(AUTOPLAYER_SRCS) \
+	  $(AUTOPLAYER_OBJS) \
 	  -o out/tests/test_full_game_win
 	@./out/tests/test_memdump_smoke
 	@./out/tests/test_seg001_game_logic
@@ -135,7 +144,7 @@ test:
 
 # Also verify -O2 optimized build (without sanitizers)
 test-release:
-	@$(MAKE) test SANITIZE_FLAGS="-O2"
+	@$(MAKE) test TEST_PROFILE=rel SANITIZE_FLAGS="-O2"
 
 # Run standalone CASM x86-16 compiler test suite (Node >= 22.6 + NASM)
 casm-test:

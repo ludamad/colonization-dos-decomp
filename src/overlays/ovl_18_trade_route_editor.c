@@ -1273,20 +1273,20 @@ void set_stop_cargo_count(int16_t load_column, int16_t count) {
 int16_t get_stop_cargo_type(int16_t cargo_slot) {
   uint8_t packed;
   uint16_t offset;
+#ifdef __CASM__
   {
     uint8_t far *address = call_route_cargo_address(cargo_slot);
-#ifdef __CASM__
     dos_set_es((uint16_t)((uint32_t)address >> 16));
     offset = (uint16_t)(uint32_t)address;
-#else
-    dos_set_es((uint16_t)((uint32_t)(uintptr_t)address >> 16));
-    offset = (uint16_t)(uint32_t)(uintptr_t)address;
-#endif
   }
   {
     uint8_t cargo_byte = dos_es_load8(offset);
     packed = cargo_byte;
   }
+#else
+  packed = *call_route_cargo_address(cargo_slot);
+  (void)offset;
+#endif
   if (((uint8_t)cargo_slot & 1) != 0) {
     packed = (uint8_t)(packed >> 4);
     goto done;
@@ -1303,15 +1303,11 @@ void set_stop_cargo_type(int16_t cargo_slot, int16_t cargo) {
   uint8_t far *cargo_address; /* Reserved original frame slot. */
   uint8_t packed;
   uint16_t offset;
+#ifdef __CASM__
   {
     uint8_t far *address = call_route_cargo_address(cargo_slot);
-#ifdef __CASM__
     dos_set_es((uint16_t)((uint32_t)address >> 16));
     offset = (uint16_t)(uint32_t)address;
-#else
-    dos_set_es((uint16_t)((uint32_t)(uintptr_t)address >> 16));
-    offset = (uint16_t)(uint32_t)(uintptr_t)address;
-#endif
   }
   {
     uint8_t cargo_byte = dos_es_load8(offset);
@@ -1334,6 +1330,17 @@ done:
     uint8_t loaded_byte = packed;
     dos_es_store8(offset, loaded_byte);
   }
+#else
+  cargo_address = call_route_cargo_address(cargo_slot);
+  packed = *cargo_address;
+  if (((uint8_t)cargo_slot & 1) != 0) {
+    packed = (uint8_t)((packed & ROUTE_CARGO_NIBBLE_MASK) | ((uint8_t)cargo << 4));
+  } else {
+    packed = (uint8_t)((packed & ROUTE_CARGO_HIGH_NIBBLE_MASK) | (uint8_t)(cargo & ROUTE_CARGO_NIBBLE_MASK));
+  }
+  *cargo_address = packed;
+  (void)offset;
+#endif
   return;
 }
 

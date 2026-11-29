@@ -442,10 +442,10 @@ int16_t find_nth_alive_colony_owner(uint8_t target_rank) {
 }
 
 /* [21] 0x0681E: Return (current_colony->population + alive_rank) for unit matching target_rank. */
-int16_t find_colony_by_player_rank(uint8_t target_rank) {
+int16_t find_colony_by_player_rank(int16_t target_rank) {
     int16_t result = -1;
     int16_t alive_rank = -1;
-    int16_t requested = (int16_t)(int8_t)target_rank;
+    int16_t requested = target_rank;
     int16_t cursor = (int16_t)colony_iteration_cursor;
 
     while (cursor >= 0 && result < 0) {

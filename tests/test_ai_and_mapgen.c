@@ -116,6 +116,7 @@ int main(void) {
     /* Run REAL European AI turns for England(0), France(1), Spain(2) */
     for (n = 0; n < 3; ++n) {
       order_active_nation = (int16_t)n;
+      active_nation = (uint8_t)n;
       current_nation = &Nation[n];
       rebuild_nation_census((int16_t)n);
       ovl03_process_active_nation_colonies_and_refits();
@@ -127,6 +128,7 @@ int main(void) {
     /* Run REAL Native AI turns for all 8 Native tribes (ovl_11 + ovl_12) */
     for (n = 0; n < 8; ++n) {
       order_active_nation = (int16_t)(n + 4);
+      active_nation = (uint8_t)(n + 4);
       current_native_id = (int16_t)n;
       current_native_nation = &NativeNation[n];
       rebuild_native_census((int16_t)n);
@@ -140,6 +142,7 @@ int main(void) {
     for (u = 0; u < (int)unit_count; ++u) {
       if ((Unit[u].owner & 0x0FU) >= 4U) {
         order_active_nation = (int16_t)(Unit[u].owner & 0x0FU);
+        active_nation = (uint8_t)(Unit[u].owner & 0x0FU);
         ovl12_move_native_unit((int16_t)u);
       }
     }

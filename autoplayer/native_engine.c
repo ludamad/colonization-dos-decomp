@@ -669,8 +669,10 @@ static void colony_optimize_workers(int16_t col_idx) {
       }
     }
 
-    /* 3. Primary Carpenter (skip if already >= 220 hammers banked waiting on Tools!) */
+    /* 3. Primary Carpenter (skip if already >= 220 hammers banked waiting on Tools,
+     *    or if pop <= 2 with no lumber so the 2nd colonist produces Liberty Bells!) */
     if (assigned_carpenter == 0 &&
+        (pop >= 3 || Colony[col_idx].stock[CARGO_LUMBER] >= 3) &&
         !(Colony[col_idx].hammers >= 220 && Colony[col_idx].stock[CARGO_TOOLS] < 40)) {
       Colony[col_idx].occupation[i] = ASSIGN_CARPENTRY;
       ++assigned_carpenter;
@@ -1003,6 +1005,7 @@ static void end_turn_and_tick(NativeEngine *eng) {
   order_active_nation = (int16_t)eng->player_nation;
   active_nation = eng->player_nation;
   current_nation = &Nation[eng->player_nation];
+  select_europe_nation((int16_t)eng->player_nation);
   display_lookup_primary_index = (int16_t)eng->player_nation;
   ++eng->stats.ocean_ticks;
   {
@@ -1034,6 +1037,7 @@ static void end_turn_and_tick(NativeEngine *eng) {
    *    moves of newly landed REF troops on their landing turn (just like DOS)! */
   for (n = 0; n < 4; ++n) {
     if (n == (int16_t)eng->player_nation) continue;
+    if (Player[n].control == 2) continue; /* withdrawn/eliminated European power (War of Succession) */
     if ((game_options_low & 0x01U) != 0U) {
       /* During War of Independence, only the King's nation (royal_nation) acts */
       if (n != royal_nation) continue;
@@ -1042,6 +1046,7 @@ static void end_turn_and_tick(NativeEngine *eng) {
     order_active_nation = n;
     active_nation = (uint8_t)n;
     current_nation = &Nation[n];
+    select_europe_nation(n);
     /* Reset existing AI/King unit moves for this turn BEFORE REF landings */
     for (i = 0; i < (int16_t)unit_count; ++i) {
       if ((int16_t)(Unit[i].owner & 0x0FU) == n) Unit[i].moves_spent = 0;
@@ -1100,6 +1105,7 @@ static void end_turn_and_tick(NativeEngine *eng) {
   order_active_nation = (int16_t)eng->player_nation;
   active_nation = eng->player_nation;
   current_nation = &Nation[eng->player_nation];
+  select_europe_nation((int16_t)eng->player_nation);
   display_lookup_primary_index = (int16_t)eng->player_nation;
 
   /* 8. Real ovl_08 nation census rebuild + real ovl_03 endgame Victory/Defeat check! */

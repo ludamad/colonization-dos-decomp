@@ -2774,11 +2774,22 @@ scan_colony:
   if (/* @casm form=dir-rm */ *(casm_ds_u8_ptr((uint16_t)(bx_val)) + 0x1a) == al_val) goto assess_nearby_support;
   /* @casm branch=near */ goto next_colony;
 assess_nearby_support:
+#ifdef __CASM__
   nearby_support = (/* @casm form=far order=rtl */ dispatch_measure_nearby_unit_capabilities(casm_ds_i16_ptr((uint16_t)(dx_val = (int16_t)(uintptr_t)&matched_owner)), casm_ds_i16_ptr((uint16_t)(cx_val = (int16_t)(uintptr_t)&center_strength)), &total_strength, other_nation));
+#else
+  matched_owner = -1;
+  center_strength = 0;
+  total_strength = 0;
+  nearby_support = dispatch_measure_nearby_unit_capabilities(&matched_owner, &center_strength, &total_strength, other_nation);
+#endif
   ax_val = other_nation;
   if (matched_owner != ax_val) goto check_other_siege;
   ax_val = nearby_support;
+#ifdef __CASM__
   ax_val <<= 1;
+#else
+  ax_val = (int16_t)((uint16_t)ax_val << 1);
+#endif
   tribute_amount += ax_val;
   if (center_strength == 0) goto adjust_leverage;
   if (total_strength <= 1) goto locate_sieged_colony;
@@ -2876,14 +2887,24 @@ scale_tribute:
   ax_val += 8;
   ax_val *= tribute_amount;
   cx_val = ax_val;
+#ifdef __CASM__
   ax_val <<= 2;
   ax_val += cx_val;
   ax_val <<= 1;
+#else
+  ax_val = (int16_t)((uint16_t)ax_val << 2);
+  ax_val = (int16_t)((uint16_t)ax_val + (uint16_t)cx_val);
+  ax_val = (int16_t)((uint16_t)ax_val << 1);
+#endif
   cx_val = 100;
   ax_val = ax_val / cx_val;
   tribute_amount = ax_val;
   if (grudge_flag == 0) goto scale_first_contact_tribute;
+#ifdef __CASM__
   tribute_amount <<= 1;
+#else
+  tribute_amount = (int16_t)((uint16_t)tribute_amount << 1);
+#endif
   /* @casm branch=short pad=nop */ goto cap_tribute;
 scale_first_contact_tribute:
   if (last_contact_turn >= 0) goto check_early_turn_tribute;
@@ -3509,7 +3530,12 @@ evaluate_peace_response:
   goto check_treaty_status;
 check_peace_leverage:
   /* @casm branch=near */ if (grudge_flag != 0) goto check_current_treaty;
+#ifdef __CASM__
   ax_val = (/* @casm order=rtl */ clamp_value(((/* @casm form=dec */ (player_leverage - 2)) << 1), 0, (int16_t)(/* @casm order=rtl */ crt_signed_long_divide(*(int32_t *)((uint8_t *)&Nation[0].gold + (si_val = (bx_val = ((other_nation * DIPLOMACY_NATION_STRIDE))))), 100))));
+#else
+  si_val = (bx_val = (int16_t)(other_nation * DIPLOMACY_NATION_STRIDE));
+  ax_val = clamp_value((int16_t)((uint16_t)(int16_t)(player_leverage - 2) << 1), 0, (int16_t)crt_signed_long_divide(((casm_u_i32 *)(void *)((uint8_t *)&Nation[0].gold + si_val))->v, 100));
+#endif
   ax_val = ax_val * 100;
   relation_delta = ax_val;
   if (/* @casm form=or */ ax_val == 0) goto check_current_treaty;
@@ -4390,8 +4416,12 @@ int16_t handle_scout_colony_visit(int16_t unit_index) {
   if (owner >= 4) goto default_choice;
   table_offset = owner * PLAYER_STRIDE;
   if (/* @casm form=dir-rm */ ovl15_player_control_by_offset[table_offset] != 0) goto default_choice;
+#ifdef __CASM__
   /* @casm form=lea */ text_offset = (uint16_t)(uintptr_t)(record + 2);
   ovl_23_thunk_0416(0, (uint8_t far *)casm_ds_u8_ptr((uint16_t)(text_offset)));
+#else
+  ovl_23_thunk_0416(0, record + 2);
+#endif
   dialog_result = scout_dialog_result(casm_ptr_to_ds16(dialog_key_scoutcolony_1a64), 3);
   /* @casm branch=short pad=nop */ goto check_choice;
 default_choice:

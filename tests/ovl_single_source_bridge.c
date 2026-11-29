@@ -16,17 +16,17 @@ static const void *g_ptr_handles[MAX_NATIVE_PTR_HANDLES];
 static uint16_t g_ptr_handle_next = 0;
 
 uint8_t *casm_native_ds_ptr(uint16_t off) {
-  if (off >= 0x3144u && off < 0x3144u + sizeof(struct Unit) * DOS_MAX_UNITS)
+  if (off >= 0x3144u && off < 0x5230u)
     return ((uint8_t *)(void *)Unit) + (off - 0x3144u);
   if (off >= 0x5230u && off < 0x5230u + sizeof(struct UnitTypeProps) * 23u)
     return ((uint8_t *)(void *)UnitTypeProps) + (off - 0x5230u);
-  if (off >= 0x540Eu && off < 0x540Eu + sizeof(struct Player) * 4u)
+  if (off >= 0x540Eu && off < 0x54ECu && off < 0x540Eu + sizeof(struct Player) * 4u)
     return ((uint8_t *)(void *)Player) + (off - 0x540Eu);
-  if (off >= 0x54ECu && off < 0x54ECu + sizeof(struct Tribe) * DOS_MAX_TRIBES)
+  if (off >= 0x54ECu && off < 0x5AD6u)
     return ((uint8_t *)(void *)Tribe) + (off - 0x54ECu);
-  if (off >= 0x5AD6u && off < 0x5AD6u + sizeof(struct NativeNation) * 8u)
+  if (off >= 0x5AD6u && off < 0x5D46u)
     return ((uint8_t *)(void *)NativeNation) + (off - 0x5AD6u);
-  if (off >= 0x5D46u && off < 0x5D46u + sizeof(struct Colony) * DOS_MAX_COLONIES)
+  if (off >= 0x5D46u && off < 0x8808u)
     return ((uint8_t *)(void *)Colony) + (off - 0x5D46u);
   if (off >= 0x8808u && off < 0x8808u + sizeof(struct Nation) * 4u)
     return ((uint8_t *)(void *)Nation) + (off - 0x8808u);
@@ -186,7 +186,7 @@ void dos_ds_store16(uint16_t off, uint16_t value) {
 }
 
 void ovl_single_source_bridge_reset(void) {
-  memset(g_dos_ds, 0, sizeof(g_dos_ds));
+  /* Preserve g_dos_ds populated from snap->ds in tr_bind_live_snap()! */
   memset(g_ovl20_scratch, 0, sizeof(g_ovl20_scratch));
   memset(g_ptr_handles, 0, sizeof(g_ptr_handles));
   g_ptr_handle_next = 0;
@@ -353,12 +353,11 @@ void ovl20_far_memset_words(uint16_t off, uint16_t seg, uint16_t val, uint16_t c
   }
 }
 
-void ovl03_update_nation_treasury32(int16_t nation, uint16_t lo, int16_t hi) {
-  int32_t delta = (int32_t)(((uint32_t)(uint16_t)hi << 16) | lo);
-  if (nation >= 0 && nation < 4) Nation[nation].gold += delta;
+void ovl03_update_nation_treasury32(uint16_t nation, int32_t delta) {
+  if (nation < 4u) Nation[nation].gold += delta;
 }
-void ai_update_nation_treasury(int16_t nation, uint16_t lo, int16_t hi) {
-  ovl03_update_nation_treasury32(nation, lo, hi);
+void ai_update_nation_treasury(int16_t nation, int32_t delta) {
+  if (nation >= 0 && nation < 4) Nation[nation].gold += delta;
 }
 void eu23_treasury(int16_t nation, int32_t delta) {
   if (nation >= 0 && nation < 4) Nation[nation].gold += delta;
@@ -397,8 +396,8 @@ int16_t validate_range(uint8_t x, uint8_t y) {
   return (x < map_size_x && y < map_size_y) ? 1 : 0;
 }
 
-int16_t get_unit_list_head(uint8_t unit_index) {
-  int16_t cur = (int16_t)unit_index, guard = 0;
+int16_t get_unit_list_head(int16_t unit_index) {
+  int16_t cur = unit_index, guard = 0;
   while (cur >= 0 && cur < (int16_t)unit_count && guard++ < DOS_MAX_UNITS) {
     int16_t prev = Unit[cur].prev_unit_idx;
     if (prev < 0 || prev >= (int16_t)unit_count) break;
@@ -407,13 +406,13 @@ int16_t get_unit_list_head(uint8_t unit_index) {
   return cur;
 }
 
-int16_t get_unit_prev_idx(uint8_t unit_index) {
-  if (unit_index >= unit_count) return -1;
+int16_t get_unit_prev_idx(int16_t unit_index) {
+  if (unit_index < 0 || unit_index >= (int16_t)unit_count) return -1;
   return Unit[unit_index].prev_unit_idx;
 }
 
 extern int16_t delete_unit_from_array(int16_t arg_0);
-int16_t remove_unit(uint8_t unit_index) { return delete_unit_from_array((int16_t)unit_index); }
+int16_t remove_unit(int16_t unit_index) { return delete_unit_from_array(unit_index); }
 int16_t route_region_at(int16_t x, int16_t y) { return (int16_t)(screen_read_c(x, y) & 0x0Fu); }
 uint16_t route_name_count(uint8_t *s) { return s ? (uint16_t)strlen((const char *)s) : 0; }
 int16_t ov16_create_unit_kind(int16_t type, int16_t nation, int16_t x, int16_t y) { return create_unit(type, nation, x, y); }
@@ -421,44 +420,34 @@ int16_t euC_cp_create_unit(int16_t type, int16_t nation, int16_t x, int16_t y) {
 int16_t euD_assign_or_detach_unit(int16_t u, int16_t x, int16_t y) { (void)u; (void)x; (void)y; return 0; }
 int16_t euD_move_and_continue_unit(int16_t u, int16_t x, int16_t y) { return move_unit_to_tile(u, x, y); }
 int16_t euD_promote_unit_in_stack(int16_t u) { (void)u; return 0; }
-int16_t ai_turn_unit_is_busy(int16_t u) { (void)u; return 0; }
+extern int16_t seg001_reg_ax, seg001_reg_dx, seg001_reg_bx, seg001_reg_cx;
+extern int16_t check_unit_is_vulnerable(void);
+extern int16_t find_nearest_unit_of_nation(void);
+extern int16_t ov16_last_preview_score;
+extern void ov16_resolve_attack(int16_t attacker, int16_t target_x, int16_t target_y, int16_t redraw, int16_t spend_moves);
+int16_t ai_turn_unit_is_busy(int16_t u) { seg001_reg_ax = u; return check_unit_is_vulnerable(); }
 int32_t calc_related(int32_t dividend, int32_t divisor) { return divisor == 0 ? 0 : (dividend / divisor); }
 void defense_helper_1896E(uint8_t *m, int16_t x, int16_t y, int16_t z) { (void)m; (void)x; (void)y; (void)z; }
-int16_t resolve_attack_planner_result(int16_t a, int16_t b) { (void)a; (void)b; return 0; }
-int16_t find_nearest_unit_for_planner(int16_t a, int16_t b, int16_t c, int16_t d) { (void)a; (void)b; (void)c; (void)d; return -1; }
-uint16_t order_report_owner_word = 0;
+int16_t resolve_attack_planner_result(int16_t u, int16_t x, int16_t y, int16_t redraw, int16_t spend_moves) {
+  ov16_last_preview_score = 0;
+  ov16_resolve_attack(u, x, y, redraw, spend_moves);
+  return ov16_last_preview_score;
+}
+int16_t find_nearest_unit_for_planner(int16_t nation, int16_t u, int16_t x, int16_t y) {
+  seg001_reg_ax = nation; seg001_reg_dx = u; seg001_reg_bx = x; seg001_reg_cx = y;
+  return find_nearest_unit_of_nation();
+}
+int16_t order_report_owner_word(int16_t slot, int16_t owner_value) { (void)slot; (void)owner_value; return 0; }
 int16_t scout_dialog_result = 0;
 
+extern void ovl06_sorted_insert_words(uint16_t count, int16_t *scores, uint8_t *indices);
 void sorted_insert_words(uint16_t count, uint16_t keys_off, uint16_t keys_seg, uint16_t idx_off, uint16_t idx_seg) {
   int16_t *keys = (int16_t *)(void *)resolve_seg_off(keys_seg, keys_off);
-  int16_t *idxs = (int16_t *)(void *)resolve_seg_off(idx_seg, idx_off);
-  uint16_t i;
-  int16_t j;
-  for (i = 0; i < count; ++i) idxs[i] = (int16_t)i;
-  for (i = 1; i < count; ++i) {
-    int16_t cur = idxs[i];
-    int16_t kv = keys[cur];
-    j = (int16_t)i - 1;
-    while (j >= 0 && keys[idxs[j]] < kv) {
-      idxs[j + 1] = idxs[j];
-      --j;
-    }
-    idxs[j + 1] = cur;
-  }
+  uint8_t *data = resolve_seg_off(idx_seg, idx_off);
+  ovl06_sorted_insert_words(count, keys, data);
 }
 void ov06_sorted_insert_words(int16_t count, int16_t *keys, uint8_t *idxs) {
-  int16_t i, j;
-  for (i = 0; i < count; ++i) idxs[i] = (uint8_t)i;
-  for (i = 1; i < count; ++i) {
-    uint8_t cur = idxs[i];
-    int16_t kv = keys[cur];
-    j = i - 1;
-    while (j >= 0 && keys[idxs[j]] < kv) {
-      idxs[j + 1] = idxs[j];
-      --j;
-    }
-    idxs[j + 1] = cur;
-  }
+  if (count > 0) ovl06_sorted_insert_words((uint16_t)count, keys, idxs);
 }
 void euC_td_sort(int16_t count, uint16_t keys_off, uint16_t keys_seg, uint16_t idx_off, uint16_t idx_seg) {
   sorted_insert_words(count, keys_off, keys_seg, idx_off, idx_seg);
@@ -535,8 +524,8 @@ int16_t ov16_run_cargo_dialog(uint16_t dlg_off, uint16_t dlg_seg) {
   (void)dlg_off; (void)dlg_seg;
   return g_ov16_choice_count > 0 ? g_ov16_choices[0] : 0;
 }
-void ov16_sort_cargo_holds(int16_t count, uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
-  sorted_insert_words(count, a, b, c, d);
+void ov16_sort_cargo_holds(int16_t count, int16_t *keys, uint8_t *data) {
+  if (count > 0) ovl06_sorted_insert_words((uint16_t)count, keys, data);
 }
 int16_t euTax_run(void *dlg) { (void)dlg; ovl_bridge_stats.king_dialogs++; return ovl_bridge_stats.king_dialog_response; }
 int16_t euTax_notice(uint16_t a, uint16_t b, uint16_t c) { (void)a; (void)b; (void)c; ovl_bridge_stats.king_dialogs++; return ovl_bridge_stats.king_dialog_response; }
@@ -790,8 +779,9 @@ void ovl_03_thunk_1254__far_191F_0254(int16_t colony) {
 void ovl_03_thunk_1950__far_191F_0950(int16_t colony) {
   ovl03_process_colony_turn((int16_t)colony);
 }
+extern int16_t order_create_colony(int16_t n, int16_t x, int16_t y, int16_t u);
 int16_t ovl_03_thunk_19B2__far_191F_09B2(int16_t nation, int16_t tile_x, int16_t tile_y, int16_t founder_rank) {
-  return (int16_t)ovl03_found_colony((int16_t)nation, (int16_t)tile_x, (int16_t)tile_y, (int16_t)founder_rank);
+  return (int16_t)order_create_colony((int16_t)nation, (int16_t)tile_x, (int16_t)tile_y, (int16_t)founder_rank);
 }
 void ovl_04_thunk_1A2E__far_191F_0A2E(int16_t arg_06, int16_t arg_08) {
   calculate_europe_trade_value((int16_t)arg_06, (int16_t)arg_08);
@@ -874,8 +864,9 @@ void ovl_18_thunk_1A3C__far_191F_0A3C(uint8_t arg_0) {
 void ovl_18_thunk_1A4A__far_191F_0A4A(uint8_t arg_0) {
   select_trade_route_stop((int16_t)arg_0);
 }
+extern int16_t order_choose_goto_direction(int16_t unit_index);
 int16_t ovl_19_thunk_2210__far_1A1F_0210(int16_t unit_index) {
-  return (int16_t)ovl19_compute_unit_movement_step((int16_t)unit_index);
+  return (int16_t)order_choose_goto_direction((int16_t)unit_index);
 }
 int16_t ovl_19_thunk_259C__far_1A1F_059C(int16_t delta_x, int16_t delta_y) {
   return (int16_t)ovl19_direction_from_delta((int16_t)delta_x, (int16_t)delta_y);
@@ -912,9 +903,11 @@ void call_write_route_cargo(int16_t cargo_slot, int16_t cargo) { set_stop_cargo_
 int16_t check_key_pressed(void) {  return 0; }
 int16_t check_rect_contains_07E8(int16_t x, int16_t y, int16_t w, int16_t h) {  (void)x; (void)y; (void)w; (void)h; return 0; }
 void disable_route_choice_words(uint16_t offset, uint16_t segment, int16_t choice, int16_t disabled) {  (void)offset; (void)segment; (void)choice; (void)disabled; }
-int16_t dispatch_ai_constant_one(int16_t candidate_index) {  (void)candidate_index; return 0; }
+extern uint16_t ovl_13_constant_one(void);
+extern int16_t purchase_ai_unit(int16_t candidate_index);
+int16_t dispatch_ai_constant_one(int16_t candidate_index) { (void)candidate_index; return (int16_t)ovl_13_constant_one(); }
 int16_t dispatch_great_message(int16_t field, uint16_t suffix_offset, int16_t line_index) {  (void)field; (void)suffix_offset; (void)line_index; return 0; }
-int16_t dispatch_purchase_ai_unit(int16_t candidate_index, int16_t chance) {  (void)candidate_index; (void)chance; return 0; }
+int16_t dispatch_purchase_ai_unit(int16_t candidate_index, int16_t chance) { (void)chance; return purchase_ai_unit(candidate_index); }
 int16_t draw_hline_clipped(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, uint16_t arg_4, uint16_t arg_5, uint16_t arg_6, uint16_t arg_7) {  (void)arg_0; (void)arg_1; (void)arg_2; (void)arg_3; (void)arg_4; (void)arg_5; (void)arg_6; (void)arg_7; return 0; }
 void draw_route_centered(uint8_t far * text, int16_t x, int16_t width, int16_t y, int16_t color) {  (void)text; (void)x; (void)width; (void)y; (void)color; }
 void draw_route_filled_rect(uint8_t color, uint16_t width, uint16_t height, uint16_t offset, uint16_t segment) {  (void)color; (void)width; (void)height; (void)offset; (void)segment; }
@@ -1029,12 +1022,16 @@ void ovl20_write_pixel_daxb(int16_t y, int16_t x, uint16_t pixel, uint16_t heigh
 int16_t ovl24_seek_record(void) {  return 0; }
 int16_t ovl30_draw_tile_label(void) {  return 0; }
 int16_t ovl_02_thunk_154C__far_191F_054C(int16_t arg_06, int16_t arg_08) {  (void)arg_06; (void)arg_08; return 0; }
-int16_t ovl_02_thunk_1594__far_191F_0594(int16_t arg_06, int16_t arg_08, int16_t arg_0a) {  (void)arg_06; (void)arg_08; (void)arg_0a; return 0; }
+extern int16_t ovl_02_thunk_1594(int16_t unit_id, int16_t cargo_id, int16_t ask_qty);
+int16_t ovl_02_thunk_1594__far_191F_0594(int16_t arg_06, int16_t arg_08, int16_t arg_0a) {
+  return ovl_02_thunk_1594(arg_06, arg_08, arg_0a);
+}
 int16_t ovl_02_thunk_15E8__far_191F_05E8(void) {  return 0; }
 int16_t ovl_02_thunk_17B0__far_191F_07B0(int16_t arg_06, int16_t arg_08, int16_t arg_0a) {  (void)arg_06; (void)arg_08; (void)arg_0a; return 0; }
 int16_t ovl_02_thunk_17D4__far_191F_07D4(int16_t message_index) {  (void)message_index; return 0; }
 void ovl_06_thunk_209A(void) {  }
-void ovl_12_thunk_1248__far_191F_0248(int16_t tribe_index) {  (void)tribe_index; }
+extern void ovl12_remove_village(int16_t tribe_index);
+void ovl_12_thunk_1248__far_191F_0248(int16_t tribe_index) { ovl12_remove_village(tribe_index); }
 int16_t ovl_12_thunk_216C(int16_t unit_index, int16_t arg_2, int16_t arg_3) {  (void)unit_index; (void)arg_2; (void)arg_3; return 0; }
 void ovl_12_thunk_23A4(int16_t unit_index, int16_t arg_2, int16_t arg_3) {  (void)unit_index; (void)arg_2; (void)arg_3; }
 void ovl_12_thunk_23B0(int16_t native_nation_index) {  (void)native_nation_index; }
@@ -1050,7 +1047,10 @@ int16_t ovl_12_thunk_241C(int16_t unit_index, int16_t nation_index, int16_t arg_
 int16_t ovl_12_thunk_2428(int16_t unit_index, int16_t nation_index, int16_t arg_3, int16_t arg_4) {  (void)unit_index; (void)nation_index; (void)arg_3; (void)arg_4; return 0; }
 void ovl_12_thunk_2434__far_1A1F_0434(void) {  }
 void ovl_12_thunk_244C(int16_t unit_index, int16_t arg_2, int16_t nation_index, int16_t arg_4) {  (void)unit_index; (void)arg_2; (void)nation_index; (void)arg_4; }
-int16_t ovl_15_thunk_25FC(int16_t nation, int16_t other_nation, int16_t unit_index, int16_t direction_offset, int16_t mode) {  (void)nation; (void)other_nation; (void)unit_index; (void)direction_offset; (void)mode; return 0; }
+extern int16_t handle_diplomatic_encounter(int16_t nation, int16_t other_nation, int16_t unit_index, int16_t direction_offset, int16_t mode);
+int16_t ovl_15_thunk_25FC(int16_t nation, int16_t other_nation, int16_t unit_index, int16_t direction_offset, int16_t mode) {
+  return handle_diplomatic_encounter(nation, other_nation, unit_index, direction_offset, mode);
+}
 void ovl_16_thunk_26EC__far_1A1F_06EC(int16_t unused_type) {  (void)unused_type; }
 void ovl_17_thunk_2704__far_1A1F_0704(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7, uint8_t arg_8, uint8_t arg_9, uint8_t arg_10, uint8_t arg_11, uint8_t arg_12) {  (void)arg_0; (void)arg_1; (void)arg_2; (void)arg_3; (void)arg_4; (void)arg_5; (void)arg_6; (void)arg_7; (void)arg_8; (void)arg_9; (void)arg_10; (void)arg_11; (void)arg_12; }
 int16_t ovl_18_thunk_271C(uint8_t * key) {  (void)key; return 0; }

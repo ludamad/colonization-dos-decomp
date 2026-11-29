@@ -1365,10 +1365,16 @@ int16_t score_ai_table_entry(int16_t nation, int16_t other_nation, int16_t check
   /* @casm form=imul */ record_offset = unit_index * 28;
   value = (int8_t)(ai_unit_colony_id_by_offset[(uint16_t)record_offset]);
   record_offset = value;
+#ifdef __CASM__
   record_offset <<= 3;
   record_offset += value;
   record_offset += nation;
   record_offset <<= 1;
+#else
+  record_offset = (int16_t)((uint16_t)record_offset << 3);
+  record_offset = (int16_t)((uint16_t)record_offset + (uint16_t)value + (uint16_t)nation);
+  record_offset = (int16_t)((uint16_t)record_offset << 1);
+#endif
   if (*(int16_t *)&ai_table_score_by_offset[(uint16_t)record_offset] < 128) goto check_hostility_match;
   hostility_match = 1;
 check_hostility_match:
@@ -4530,7 +4536,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     }
     /* @casm form=imul */ record_offset = unit_index * 28;
     if (ai_unit_type_by_offset[(uint16_t)record_offset] == 0) {
+#ifdef __CASM__
       candidate_score <<= 1;
+#else
+      candidate_score = (int16_t)((uint16_t)candidate_score << 1);
+#endif
     }
     /* @casm loc=cl */ uint8_t byte_880 = (uint8_t)((uint8_t)((uint8_t)(mission_category)));
     value = tile_score_total;
@@ -5011,7 +5021,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     value = 1;
     value -= auxiliary;
     auxiliary = value;
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     value += auxiliary;
     candidate_score += value;
     /* @casm pad=nop */ goto check_goods_amount_2;
@@ -5556,7 +5570,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     value = (int8_t)((((struct Colony *)casm_ds_u8_ptr((uint16_t)(record_offset))))->population);
     value -= tier_step_or_weight;
     value = -value;
+#ifdef __CASM__
     value <<= 1;
+#else
+    value = (int16_t)((uint16_t)value << 1);
+#endif
     candidate_score += value;
     table_offset = display_lookup_primary_index;
     table_offset <<= 4;
@@ -5778,7 +5796,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     record_offset = table_index;
     auxiliary = (uint8_t)((ai_mission_cargo_prices[record_offset + table_offset]));
     { /* @casm wide=dx:ax */ int32_t product_8 = (int32_t)value * auxiliary; value = (int16_t)product_8; secondary = (int16_t)(product_8 >> 16); }
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     candidate_score += value;
   read_selected_colony_offset_6: ;
     /* @casm loc=al */ uint8_t byte_2130 = (uint8_t)((uint8_t)((uint8_t)(table_index)));
@@ -5986,6 +6008,7 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     { /* @casm wide=dx:ax */ int32_t product_9 = (int32_t)value * (int16_t)(ai_last_cargo_amount); value = (int16_t)product_9; secondary = (int16_t)(product_9 >> 16); }
     /* @casm wide=dx:ax */ int32_t first_delta = (int32_t)value;
     table_offset = selected_player_offset;
+#ifdef __CASM__
     (*(int32_t *)(casm_ds_u8_ptr((uint16_t)(table_offset)) + 0x2a)) += first_delta;
     record_offset <<= 2;
     table_offset += record_offset;
@@ -5993,6 +6016,15 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     value = nibble_table_base;
     /* @casm wide=dx:ax */ int32_t second_delta = (int32_t)value;
     (*(int32_t *)(casm_ds_u8_ptr((uint16_t)(table_offset)) + 0xbc)) += second_delta;
+#else
+    ((casm_u_i32 *)(void *)(casm_ds_u8_ptr((uint16_t)(table_offset)) + 0x2a))->v += first_delta;
+    record_offset <<= 2;
+    table_offset += record_offset;
+    ((casm_u_i32 *)(void *)(casm_ds_u8_ptr((uint16_t)(table_offset)) + 0x7c))->v += first_delta;
+    value = nibble_table_base;
+    int32_t second_delta = (int32_t)value;
+    ((casm_u_i32 *)(void *)(casm_ds_u8_ptr((uint16_t)(table_offset)) + 0xbc))->v += second_delta;
+#endif
   read_unit_index_27:
     /* @casm form=imul */ record_offset = unit_index * 28;
     if (ai_unit_holds_occupied_by_offset[(uint16_t)record_offset] != 0) goto read_sorted_list_reindex_2;
@@ -6283,7 +6315,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     loot_value = value;
     /* @casm form=sub-zero */ secondary = 0;
     record_offset = selected_player_offset;
+#ifdef __CASM__
     (*(int32_t *)(casm_ds_u8_ptr((uint16_t)(record_offset)) + 0x2a)) += (int32_t)casm_make32((uint16_t)secondary, (uint16_t)value);
+#else
+    ((casm_u_i32 *)(void *)(casm_ds_u8_ptr((uint16_t)(record_offset)) + 0x2a))->v += (int32_t)casm_make32((uint16_t)secondary, (uint16_t)value);
+#endif
     if ((game_options_low_byte & 1) != 0) goto delete_unit_from_array_2;
     value = get_type_value_b_cached(nation);
     draw_related_18628(0, value);
@@ -6390,16 +6426,25 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     record_offset = selected_tribe_offset;
     value = /* @casm form=imm16 */ ((uint8_t)((uint8_t)((uint8_t)((((struct Tribe *)casm_ds_u8_ptr((uint16_t)(record_offset))))->state))) & 4);
     tribe_state_flag = value;
+#ifdef __CASM__
     value = (uint16_t)(uintptr_t)&query_output_word;
     dos_stack_push16(value);
     dos_stack_push16(direction_index);
     int16_t arg_36_0 = (int16_t)dos_stack_pop16();
     int16_t arg_36_1 = (int16_t)dos_stack_pop16();
     value = (/* @casm stage=after-push */ ovl_11_thunk_0316(arg_36_0, casm_ds_i16_ptr((uint16_t)(arg_36_1))));
+#else
+    query_output_word = 0;
+    value = ovl_11_thunk_0316(direction_index, &query_output_word);
+#endif
     route_query_result = value;
     if (/* @casm form=or */ value >= 0) {
       value = query_output_word;
+#ifdef __CASM__
       value <<= 5;
+#else
+      value = (int16_t)((uint16_t)value << 5);
+#endif
       tribe_trade_weight += value;
     }
     value = (/* @casm order=rtl */ get_2d_table_word(current_colony_id, nation));
@@ -6497,11 +6542,19 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
   read_colony_x_coords:
     record_offset = value;
     value = (int8_t)(colony_x_coords[(uint16_t)record_offset]);
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     value += unit_x;
     candidate_x = value;
     value = (int8_t)(colony_y_coords[(uint16_t)record_offset]);
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     value += unit_y;
   set_candidate_y:
     candidate_y = value;
@@ -6519,10 +6572,18 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     if (/* @casm form=or */ value >= 0) goto check_mission_scoring_flag_24;
     record_offset = direction_index;
     value = (int8_t)(colony_y_coords[(uint16_t)record_offset]);
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     auxiliary = value;
     value = (int8_t)(colony_x_coords[(uint16_t)record_offset]);
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     if (value < auxiliary) {
       value = auxiliary;
     }
@@ -6883,7 +6944,11 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     }
     value = (/* @casm order=rtl */ colony_flag_byte_get(nation, neighbor_tribe_nation));
     if (((uint8_t)value & 2) != 0) {
+#ifdef __CASM__
       candidate_score <<= 1;
+#else
+      candidate_score = (int16_t)((uint16_t)candidate_score << 1);
+#endif
     }
     table_offset = nation;
     table_offset <<= 4;
@@ -7239,11 +7304,19 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
   read_direction_index_5:
     record_offset = direction_index;
     value = (int8_t)(y_offsets[(uint16_t)record_offset]);
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     value += unit_y;
     candidate_y = value;
     value = (int8_t)(x_offsets[(uint16_t)record_offset]);
+#ifdef __CASM__
     value <<= 2;
+#else
+    value = (int16_t)((uint16_t)value << 2);
+#endif
     value += unit_x;
     candidate_x = value;
     value >>= 2;
@@ -7643,7 +7716,11 @@ int16_t purchase_ai_unit(int16_t candidate_index) {
   {
     /* @casm wide=dx:ax */ int32_t full_price = (int32_t)value;
     /* @casm loc=bx */ uint8_t *player = casm_ds_u8_ptr((uint16_t)(selected_player_offset));
+#ifdef __CASM__
     if (full_price <= *(int32_t *)(player + 42)) goto create_purchased_unit;
+#else
+    if (full_price <= ((casm_u_i32 *)(void *)(player + 42))->v) goto create_purchased_unit;
+#endif
     goto return_purchased;
   }
 create_purchased_unit:
@@ -7679,7 +7756,11 @@ deduct_price:
   {
     /* @casm wide=dx:ax */ int32_t full_price = (int32_t)value;
     /* @casm loc=bx */ uint8_t *player = casm_ds_u8_ptr((uint16_t)(selected_player_offset));
+#ifdef __CASM__
     *(int32_t *)(player + 42) -= full_price;
+#else
+    ((casm_u_i32 *)(void *)(player + 42))->v -= full_price;
+#endif
   }
   purchased = 1;
 return_purchased:
@@ -8419,7 +8500,11 @@ check_unit_removed_flag:
     auxiliary = value;
     value = (uint16_t)(uint8_t)30 * ai_nation_colonists[record_offset];
     value -= turn;
+#ifdef __CASM__
     value <<= 1;
+#else
+    value = (int16_t)((uint16_t)value << 1);
+#endif
     if (/* @casm form=or */ value < 0) {
       /* @casm form=sub-zero */ value = 0;
     }

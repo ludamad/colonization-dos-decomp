@@ -280,7 +280,6 @@ extern void sort_route_cargo(int16_t count, int16_t *scores, uint8_t *slots);
 void ovl04_update_nation_treasury(int16_t nation, int32_t delta) {
   if (nation >= 0 && nation < 4) {
     ovl04_nations[nation].gold += delta;
-    ovl03_update_nation_treasury((uint16_t)nation, delta);
   }
 }
 
@@ -295,6 +294,7 @@ int32_t ovl04_get_colony_treasury(int16_t nation) {
 
 void europe_load_cargo(int16_t unit, int16_t commodity, int16_t quantity) {
   distribute_cargo_to_unit(unit, (uint8_t)commodity, (uint8_t)quantity);
+  ++tr_spies.europe_buys;
 }
 
 void ovl04_distribute_cargo_to_unit(int16_t unit_idx, int16_t commodity, int16_t amount) {

@@ -513,7 +513,7 @@ extern uint8_t selected_colony_stock_bytes[];
 /* @casm-mem addr=0x02B6 */
 extern uint8_t assignment_input_cargo_bytes[];
 #else
-#define assignment_input_cargo_bytes (((uint8_t *)(void *)(((uint8_t *)(void *)occupation_building_chain_slot))))
+#define assignment_input_cargo_bytes (((uint8_t *)(void *)(g_dos_ds + 0x02B6)))
 #endif
 #ifdef __CASM__
 /* @casm-mem addr=0x0865 */
@@ -1019,10 +1019,16 @@ evaluate_native_threat:
   {
       int16_t field_value = (int8_t)Unit[unit_index].colony_id;
       int16_t record_offset = field_value;
+#ifdef __CASM__
       record_offset <<= 3;
       record_offset += field_value;
       record_offset += colony_nation;
       record_offset <<= 1;
+#else
+      record_offset = (int16_t)((uint16_t)record_offset << 3);
+      record_offset = (int16_t)((uint16_t)record_offset + (uint16_t)field_value + (uint16_t)colony_nation);
+      record_offset = (int16_t)((uint16_t)record_offset << 1);
+#endif
       if ((int16_t)*(uint16_t *)(tribe_credit_bytes + (uint16_t)(record_offset)) >= 128) goto adjust_threat_for_village;
       threat_score = 0;
   }
@@ -3342,7 +3348,11 @@ boost_valuable_output:
 calculate_weighted_output_score:
   {
       int16_t score = candidate_score;
+#ifdef __CASM__
       score <<= 3;
+#else
+      score = (int16_t)((uint16_t)score << 3);
+#endif
       score += 5;
       {
         int32_t product = (int32_t)score * score_weight;
@@ -3693,7 +3703,11 @@ count_trained_worker:
   /* @casm form=inc */ ++trained_worker_count;
   {
       int16_t lro = profession;
+#ifdef __CASM__
       lro <<= 3;
+#else
+      lro = (int16_t)((uint16_t)lro << 3);
+#endif
       acc = *(uint16_t *)(profession_teaching_category_bytes + (uint16_t)(lro));
   }
   {
@@ -3819,7 +3833,11 @@ check_factory_population:
 check_nation_ship_count:
   {
       int16_t loaded_record_offset = colony_nation;
+#ifdef __CASM__
       loaded_record_offset <<= 4;
+#else
+      loaded_record_offset = (int16_t)((uint16_t)loaded_record_offset << 4);
+#endif
       uint16_t a = (uint8_t)muskets_price_bytes[loaded_record_offset];
       {
         /* @casm loc=cl init=uninit */ uint8_t d = (uint8_t)difficulty;
@@ -3866,7 +3884,11 @@ try_fortification:
 check_transport_construction:
   {
       int16_t loaded_record_offset = colony_nation;
+#ifdef __CASM__
       loaded_record_offset <<= 4;
+#else
+      loaded_record_offset = (int16_t)((uint16_t)loaded_record_offset << 4);
+#endif
       if (muskets_price_bytes[loaded_record_offset] < 4) goto check_storage_upgrade;
       struct Colony *colony = current_colony;
       if ((int8_t)colony->population < 4) goto check_storage_upgrade;

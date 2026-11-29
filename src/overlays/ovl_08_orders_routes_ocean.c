@@ -71,8 +71,6 @@ extern uint8_t census_colony_population_clamped[];
 #ifdef __CASM__
 /* @casm-mem addr=0x9410 */
 extern uint8_t census_colonist_count[];
-#else
-#define census_colonist_count (((uint8_t *)(void *)(((uint8_t *)(void *)census_colony_population_clamped) + 0x4)))
 #endif
 #ifdef __CASM__
 /* @casm-mem addr=0x9180 */
@@ -83,8 +81,6 @@ extern uint8_t census_land_defense[];
 #ifdef __CASM__
 /* @casm-mem addr=0x9414 */
 extern uint8_t census_ship_capacity[];
-#else
-#define census_ship_capacity (((uint8_t *)(void *)(((uint8_t *)(void *)census_colonist_count) + 0x4)))
 #endif
 #ifdef __CASM__
 /* @casm-mem addr=0x9418 */
@@ -358,13 +354,8 @@ extern int16_t order_cargo_trade_restricted(int16_t cargo);
 extern uint16_t is_commodity_boycotted(int16_t commodity);
 #define order_cargo_trade_restricted is_commodity_boycotted
 #endif
-#ifdef __CASM__
 /* @casm-stub addr=0x191F:0x0C06 cc=far-caller */
 extern int16_t order_cargo_trade_override(int16_t cargo);
-#else
-extern int16_t request_boycott_relief(int16_t commodity);
-#define order_cargo_trade_override request_boycott_relief
-#endif
 /* @casm-stub addr=0x181F:0x09AE cc=far-caller */
 extern int16_t order_report_number_words(int16_t slot, int16_t low_word, int16_t high_word);
 
@@ -988,13 +979,8 @@ extern int16_t founding_turn_by_offset[];
 #else
 #define founding_turn_by_offset (((int16_t *)(void *)(((uint8_t *)(void *)Nation) + 0x46)))
 #endif
-#ifdef __CASM__
 /* @casm-stub addr=0x191F:0x0120 cc=far-callee reg-args=bx,ax,dx */
 extern int16_t founding_name_dialog(uint8_t *section, uint8_t *key, uint8_t *name, int16_t limit);
-#else
-extern int16_t run_dialog_with_override_impl(uint8_t *file, uint8_t *value, uint8_t *section, uint16_t extra);
-#define founding_name_dialog run_dialog_with_override_impl
-#endif
 /* Validate the founding tile, name the settlement, and consume its founder. */
 /* @casm-func addr=0x076E seg=0x0000 size=515 cc=far-caller save-regs=si locals="int16_t colony, uint8_t name[80], int16_t terrain, int16_t founding_flag, int16_t dialog_flags, int16_t unused_frame_5a, int16_t tile_x, int16_t tile_y, int16_t founding_status, int16_t placement_flag, uint8_t far *terrain_ptr" label=ovl_08_thunk_11FA */
 void found_colony(int16_t unit_index) {
@@ -2608,10 +2594,17 @@ check_cash_unit:
     {
       int32_t delta = net;
       uint16_t nation_off = (uint16_t)(order_active_nation * NATION_RECORD_STRIDE);
+#ifdef __CASM__
       *(int32_t *)(ovl08_nation_treasury_total_by_offset + nation_off) += delta;
       *(int32_t *)(ovl08_nation_revenue_total_by_offset + nation_off) += delta;
       delta = tax;
       *(int32_t *)(ovl08_nation_tax_total_by_offset + nation_off) += delta;
+#else
+      ((casm_u_i32 *)(void *)(ovl08_nation_treasury_total_by_offset + nation_off))->v += delta;
+      ((casm_u_i32 *)(void *)(ovl08_nation_revenue_total_by_offset + nation_off))->v += delta;
+      delta = tax;
+      ((casm_u_i32 *)(void *)(ovl08_nation_tax_total_by_offset + nation_off))->v += delta;
+#endif
     }
     request_music_track(36);
     value = advance_turn_inner_18842(&cash_loot_status_key, 2);

@@ -256,13 +256,13 @@ uint8_t seg001_dialog_key_scored[7] = "SCORED";
 uint8_t seg001_dialog_key_timechange[11] = "TIMECHANGE";
 int16_t seg001_turn_father_count = 0;
 uint16_t seg001_screen_a_base_offset = 0;
-uint16_t seg001_screen_a_segment = 0;
+uint16_t seg001_screen_a_segment = 1;
 uint16_t seg001_screen_b_base_offset = 0;
-uint16_t seg001_screen_b_segment = 0;
+uint16_t seg001_screen_b_segment = 2;
 uint16_t seg001_screen_c_base_offset = 0;
-uint16_t seg001_screen_c_segment = 0;
+uint16_t seg001_screen_c_segment = 3;
 uint16_t seg001_screen_d_base_offset = 0;
-uint16_t seg001_screen_d_segment = 0;
+uint16_t seg001_screen_d_segment = 4;
 uint8_t *seg001_map_layer_a = 0;
 uint8_t *seg001_map_layer_b = 0;
 uint8_t *seg001_map_layer_c = 0;
@@ -991,11 +991,11 @@ int16_t link_tile_in_bounds(int16_t x, int16_t y) {
 
 int16_t unit_order_status_message(uint8_t *key, int16_t mode) {
   tr_spies.last_status_mode = (int)mode;
-  if (key == &route_loop_status_key) {
+  if (key == &route_loop_status_key || key == (g_dos_ds + 0x1476U)) {
     ++tr_spies.loop_warnings;
     return 0;
   }
-  if (key == warehouse_full_key) {
+  if (key == warehouse_full_key || key == (g_dos_ds + 0x1480U)) {
     ++tr_spies.warehouse_prompts;
     return (int16_t)tr_spies.warehouse_prompt_response;
   }
@@ -1079,8 +1079,7 @@ int16_t advance_turn_inner_18842(uint8_t *a, int16_t b) {
   if (a == ovl06_intervention_announce_key) {
     ++ovl_bridge_stats.foreign_interventions;
   }
-  (void)b;
-  return 0;
+  return unit_order_status_message(a, b);
 }
 void advance_turn_inner_18B9E(uint16_t a, uint32_t b) { (void)a; (void)b; }
 void append_int_to_buf(uint8_t *b, int16_t v) { (void)b; (void)v; }
@@ -1113,6 +1112,7 @@ int16_t founding_name_dialog(uint8_t *a, uint8_t *b, uint8_t *c, int16_t d) {
     const char *pick = fallback_names[colony_count & 7U];
     tr_copy_cstr(founding_dialog_name, pick, sizeof(founding_dialog_name));
   }
+  crt_strcpy(g_dos_ds + 0x9820U, founding_dialog_name);
   return 0;
 }
 int16_t get_cursor_position(int16_t *x, int16_t *y) { if (x) *x = 0; if (y) *y = 0; return 0; }
@@ -1346,7 +1346,10 @@ static void tr_bind_live_snap(void) {
   tr_zero(nation_array, sizeof(nation_array));
   tr_zero(Player, sizeof(struct Player) * 4U);
   dos_snapshot_hydrate_globals(&tr_live_snap);
-  memcpy(g_dos_ds, ds, 65536U);
+  {
+    uint32_t k;
+    for (k = 0; k < 65536UL; ++k) g_dos_ds[k] = ds[k];
+  }
   seg001_map_layer_a = tr_live_snap.plane_a;
   seg001_map_layer_b = tr_live_snap.plane_b;
   seg001_map_layer_c = tr_live_snap.plane_c;
@@ -1843,7 +1846,7 @@ int tr_run_unit_until_stop_changes(int16_t unit_idx, int max_steps) {
   return -1;
 }
 
-uint8_t tr_census_owned_units(uint8_t nation) { return census_owned_units[nation & 3U]; }
+uint8_t tr_census_owned_units(uint8_t nation) { return g_dos_ds[0x8CFCU + (nation & 3U)]; }
 uint8_t tr_census_owned_colonies(uint8_t nation) { return census_owned_colonies[nation & 3U]; }
 uint8_t tr_census_ship_count(uint8_t nation) { return census_ship_count[nation & 3U]; }
 uint8_t tr_census_ship_capacity(uint8_t nation) { return census_ship_capacity[nation & 3U]; }

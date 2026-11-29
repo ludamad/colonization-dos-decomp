@@ -2839,10 +2839,17 @@ select_ranked_target:
     retry = 0;
     int16_t idx = cnt;
     idx -= rank;
+#ifdef __CASM__
     int16_t col_i = (int16_t)(uint16_t)(candidates - 1)[(uint16_t)idx];
     colony_index = col_i;
     select_colony(col_i);
     int16_t def_v = (defenses - 1)[(uint16_t)idx];
+#else
+    int16_t col_i = (int16_t)(uint16_t)candidates[(uint16_t)(idx - 1)];
+    colony_index = col_i;
+    select_colony(col_i);
+    int16_t def_v = defenses[(uint16_t)(idx - 1)];
+#endif
     defense = def_v;
     if (def_v < 1) {
       def_v = 1;
