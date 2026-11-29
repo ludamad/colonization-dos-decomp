@@ -181,3 +181,21 @@ out/libviceroy_diff.$(DIFF_EXT): $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_che
 out/diff_step: $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/diff_step_main.c tools/diff_check/viceroy_diff_bridge.h tests/trade_route_harness.h
 	@mkdir -p out
 	$(CC) $(COMMON_CFLAGS) -O0 $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/diff_step_main.c -o $@
+
+# Full 37-module native executable (seg000..seg005 + ovl_01..ovl_31) linked
+# onto 1 MiB virtual DOS RAM + SDL2 DOS Hardware HAL.
+.PHONY: native39
+native39: out/colonize_native39
+out/colonize_native39: tools/gen_native39.py src/platform/dos_hal/dos_hal.h src/platform/dos_hal/dos_hal_core.c src/platform/dos_hal/dos_native39_main.c src/platform/dos_sdl/dos_sdl_hw.c src/platform/dos_sdl/dos_sdl_assets.c src/platform/dos_sdl/dos_sdl_audio.c
+	python3 tools/gen_native39.py --compile
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_ds_layout.S -o out/native39/gen_ds_layout.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_dispatch.S -o out/native39/gen_thunk_dispatch.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_adapters.c -o out/native39/gen_thunk_adapters.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_host_globals.c -o out/native39/gen_host_globals.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_unmapped_stubs.c -o out/native39/gen_unmapped_stubs.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_hal_core.c -o out/native39/dos_hal_core.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_native39_main.c -o out/native39/dos_native39_main.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_hw.c -o out/native39/dos_sdl_hw.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_assets.c -o out/native39/dos_sdl_assets.o
+	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_audio.c -o out/native39/dos_sdl_audio.o
+	$(CC) -g out/native39/obj/*.o out/native39/gen_ds_layout.o out/native39/gen_thunk_dispatch.o out/native39/gen_thunk_adapters.o out/native39/gen_host_globals.o out/native39/gen_unmapped_stubs.o out/native39/dos_hal_core.o out/native39/dos_native39_main.o out/native39/dos_sdl_hw.o out/native39/dos_sdl_assets.o out/native39/dos_sdl_audio.o $(SDL_LIBS) -lm -o $@

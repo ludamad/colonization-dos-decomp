@@ -69,6 +69,7 @@ extern int16_t seg001_combat_native_context;
 extern int16_t seg001_combat_target_colony;
 extern int16_t seg001_combat_deferred_terrain_cost;
 extern uint8_t seg001_selected_colony_is_owned;
+extern uint8_t view_nation;
 extern struct CombatTerrainCost seg001_combat_terrain_cost[29];
 extern uint8_t colony_ship_type[];
 static DosSnapshot snap;
@@ -94,7 +95,7 @@ static uint8_t *const buffers[] = {snap.plane_a,snap.plane_b,snap.plane_c,snap.p
  X(seg001_firepower_side_flags,0x8D00,4) X(seg001_firepower_base_by_side,0x8D06,4) \
  X(wagon_train_limit_by_nation,0x9298,4) X(seg002_wagon_train_count_by_nation,0x9258,76)
 #define SCALARS(X) \
- X(active_nation,0x5394,1) X(year,0x538A,2) X(turn,0x538E,2) \
+ X(active_nation,0x5394,1) X(view_nation,0x5396,1) X(year,0x538A,2) X(turn,0x538E,2) \
  X(seg001_combat_native_context,0x1B04,2) X(seg001_combat_target_colony,0x1B06,2) \
  X(seg001_combat_deferred_terrain_cost,0x8D04,2) X(seg001_selected_colony_is_owned,0xA897,1) \
  X(tribe_count,0x539A,2) X(unit_count,0x539C,2) \

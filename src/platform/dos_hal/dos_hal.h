@@ -1,0 +1,46 @@
+/* 1 MiB Virtual DOS RAM + SDL2 Hardware Abstraction Layer for running the
+ * 37 real decompiled 1994 modules (seg000..seg005 + ovl_01..ovl_31) natively.
+ *
+ * Reuses src/platform/dos_sdl/{dos_sdl_assets.c,dos_sdl_audio.c} for SDL2
+ * VGA Mode 13h presentation, keyboard/mouse input, case-insensitive file I/O,
+ * and GSOUND.COL / COLDIG.BIN audio synthesis.
+ */
+#ifndef DOS_HAL_H
+#define DOS_HAL_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "../dos_sdl/dos_sdl.h"
+
+#define DOS_HAL_RAM_SIZE      0x100000u
+#define DOS_HAL_LOAD_SEG      0x0824u
+#define DOS_HAL_DS_SEG        0x237Eu
+#define DOS_HAL_DS_BASE       (DOS_HAL_DS_SEG << 4)
+#define DOS_HAL_VGA_BASE      0xA0000u
+#define DOS_HAL_HEAP_START    0x3400u   /* Conventional RAM MCB arena start */
+#define DOS_HAL_HEAP_END      0x9F00u   /* 428 KiB free conventional RAM */
+
+/* Provided by out/native39/gen_ds_layout.S */
+extern uint8_t g_dos_ram[DOS_HAL_RAM_SIZE];
+extern uint8_t g_dos_ds[65536];
+
+/* Provided by out/native39/gen_host_globals.c */
+extern void dos_hal_hydrate_host_structs(void);
+
+/* Lifecycle & image loaders */
+int  dos_hal_init(const char *data_dir, const DosSdlConfig *cfg);
+void dos_hal_shutdown(void);
+int  dos_hal_load_viceroy_dgroup(const char *data_dir);
+int  dos_hal_load_memdump(const char *memdump_path);
+
+/* Present g_dos_ram[0xA0000..0xAFA00] to SDL2 window or save PPM */
+void dos_hal_present_vga(void);
+int  dos_hal_save_ppm(const char *path);
+
+/* Helper: load VICEROY.PAL into VGA DAC (0x3C8/0x3C9) */
+int  dos_hal_load_palette_file(const char *filename);
+
+/* Helper: sync DS pointer slots (current_colony, map_layers, sprite_sheet, fonts) from g_dos_ds */
+void dos_hal_sync_ptr_slots_from_ds(void);
+
+#endif /* DOS_HAL_H */
