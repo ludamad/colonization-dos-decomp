@@ -1,7 +1,11 @@
-/* Mechanically extracted readable C89 source for ovl_24.c.
- * Verified 100% byte-identical against VICEROY.EXE via CASM v2. */
+/* Standalone polymorphic C99 source for ovl_24.c (text resource file parser).
+ * Verified 100% byte-identical against VICEROY.EXE via CASM v2 and clean on 64-bit Clang. */
 
+#ifdef __CASM__
+#include "overlay_stubs.casm"
+#else
 #include "overlay_stubs.h"
+#endif
 #include "../defs/casm_idioms.h"
 #include "../defs/viceroy_enums.h"
 #include "../defs/viceroy_types.h"
@@ -187,17 +191,13 @@ uint8_t ovl24_read_binary_token(void) {
   accumulator[1] = 0;
   (/* @casm form=far */ ovl24_next_token_trampoline());
   /* @casm loc=si */ uint8_t *cursor = ovl24_token_buffer;
-test_digit:
-  if (*cursor == ASCII_DIGIT_ZERO) goto accumulate;
-  if (*cursor != ASCII_DIGIT_ONE) goto done;
-accumulate:
-  accumulator[1] <<= 1;
-  if (*cursor != ASCII_DIGIT_ONE) goto advance;
-  /* @casm form=inc */ ++accumulator[1];
-advance:
-  /* @casm form=inc */ cursor++;
-  /* @casm branch=short */ goto test_digit;
-done:
+  while (*cursor == ASCII_DIGIT_ZERO || *cursor == ASCII_DIGIT_ONE) {
+    accumulator[1] <<= 1;
+    if (*cursor == ASCII_DIGIT_ONE) {
+      /* @casm form=inc */ ++accumulator[1];
+    }
+    /* @casm form=inc */ cursor++;
+  }
   return accumulator[1];
 }
 
@@ -218,3 +218,11 @@ finished:
   (/* @casm form=far */ ovl24_close_trampoline());
   return count;
 }
+
+#ifdef __CASM__
+/* @casm-thunk target=0x191f:0x091c label=loc_023E */
+/* @casm-thunk target=0x191f:0x0928 label=loc_0243 */
+/* @casm-thunk target=0x191f:0x0fb8 label=loc_0248 */
+/* @casm-thunk target=0x191f:0x0fc4 label=loc_024D */
+/* @casm-pad bytes=14 byte=0x00 */
+#endif

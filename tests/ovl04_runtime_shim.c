@@ -7,48 +7,6 @@
 /* ============================================================================
  * 1. Exact Ovl04 DS struct layouts (mirrors src/overlays/ovl_04.c)
  * ============================================================================ */
-struct Ovl04NationState {
-  uint8_t flags;
-  int8_t tax_rate;
-  uint8_t recruit[3];
-  uint8_t king_fund_count;
-  uint8_t recruit_count;
-  uint8_t father_flag_bytes[5];
-  uint16_t liberty_bells_total;
-  uint16_t liberty_bells_last_turn;
-  int16_t last_tax_delta;
-  int16_t current_father;
-  uint8_t field_14;
-  uint8_t field_15;
-  int16_t field_16;
-  uint8_t field_18;
-  uint8_t field_19;
-  uint8_t field_1a;
-  uint8_t field_1b[3];
-  uint16_t artillery_purchased;
-  uint16_t boycott_bitmap;
-  int32_t royal_tax_collected;
-  int32_t net_trade_proceeds;
-  int32_t gold;
-  int16_t crosses;
-  int16_t crosses_needed;
-  uint8_t sea_entry_x;
-  uint8_t sea_entry_y;
-  uint8_t field_34[12];
-  uint8_t field_40[4];
-  uint8_t recruit_lfsr_state;
-  uint8_t recruit_lfsr_offset;
-  int16_t field_46;
-  uint8_t field_48;
-  uint8_t field_49;
-  int16_t field_4a;
-  int8_t market_price[16];
-  int16_t price_pressure[16];
-  int32_t trade_value[16];
-  int32_t trade_volume_total[16];
-  int32_t trade_volume_recent[16];
-};
-
 struct Ovl04CommodityMarket {
   int8_t start_price_min;
   int8_t start_price_max;
@@ -87,8 +45,8 @@ struct Ovl04UnitTypeEntry {
 /* ============================================================================
  * 2. Authentic Colonization Europe Market Tables (DS:0x96FC, DS:0x978D, DS:0x8EA2)
  * ============================================================================ */
-struct Ovl04NationState ovl04_nations[4];
-struct Ovl04NationState *europe_nation_record = &ovl04_nations[0];
+#define ovl04_nations Nation
+#define europe_nation_record current_nation
 int16_t europe_nation_index = 0;
 
 /* DS:0x96FC — 16 commodities (Food..Muskets): start min/max, clamp min/max,
@@ -139,20 +97,16 @@ struct Ovl04UnitTypeEntry ovl04_unit_types[24];
  * 3. Ovl04 DS globals & string tables
  * ============================================================================ */
 int16_t europe_word_table_53ea[16];
-int16_t europe_word_table_53c8[4];
 int16_t europe_word_table_838c[4];
 int16_t europe_difficulty_palette_ids[5];
 int16_t europe_word_table_8d42[4];
 int16_t ovl04_nation_adjective_ids[4];
-int16_t europe_word_table_941c[4];
 int16_t europe_word_table_97c0[16];
 int16_t europe_word_table_9800[2];
 int16_t europe_unit_type_text_ids[24];
 int16_t europe_menu_string_ids[3];
 int16_t ovl04_drag_hint_text_ids[32];
-uint8_t ovl04_cached_sell_prices[4][16];
-uint8_t ovl04_nation_tax_weight[4];
-uint8_t ovl04_nation_strength[4];
+#define ovl04_cached_sell_prices cargo_price_bytes
 uint8_t ovl04_nation_trade_matrix[4][16];
 
 static uint8_t ovl04_font_header_buf[16] = { 8, 8, 8, 8 };
@@ -207,17 +161,12 @@ int16_t europe_word_2ed2 = 0;
 int16_t europe_word_2ed4 = 0;
 int16_t europe_word_2f5e = 0;
 uint8_t europe_byte_5380 = 0;
-uint8_t europe_byte_5382 = 0;
-uint8_t europe_byte_5383 = 0;
 uint8_t europe_byte_5384 = 0;
 uint8_t europe_byte_5387 = 0;
 uint8_t europe_byte_538e = 0;
-uint8_t europe_byte_53a6 = 0;
 uint8_t europe_byte_53a7 = 0;
 uint8_t europe_byte_53a8 = 0;
 int16_t europe_word_53c2 = 1;
-int16_t europe_word_53d0 = 0;
-int16_t ovl04_word_53d2 = 4;
 int16_t europe_word_839e = 0;
 int16_t europe_word_83a0 = 0;
 int16_t europe_word_83a2 = 0;
@@ -345,15 +294,15 @@ int32_t ovl04_get_colony_treasury(int16_t nation) {
 }
 
 void europe_load_cargo(int16_t unit, int16_t commodity, int16_t quantity) {
-  distribute_cargo_to_unit((uint8_t)unit, (uint8_t)commodity, (uint8_t)quantity);
+  distribute_cargo_to_unit(unit, (uint8_t)commodity, (uint8_t)quantity);
 }
 
 void ovl04_distribute_cargo_to_unit(int16_t unit_idx, int16_t commodity, int16_t amount) {
-  distribute_cargo_to_unit((uint8_t)unit_idx, (uint8_t)commodity, (uint8_t)amount);
+  distribute_cargo_to_unit(unit_idx, (uint8_t)commodity, (uint8_t)amount);
 }
 
 int16_t ovl04_calc_colony_slot_score(int16_t unit_idx, int16_t commodity, int16_t *out_capacity) {
-  return calc_colony_slot_score((uint8_t)unit_idx, (uint8_t)commodity, out_capacity);
+  return calc_colony_slot_score(unit_idx, (uint8_t)commodity, out_capacity);
 }
 
 int16_t ovl04_find_scored_unit_by_id(int16_t unit_idx, int16_t commodity) {
@@ -361,15 +310,15 @@ int16_t ovl04_find_scored_unit_by_id(int16_t unit_idx, int16_t commodity) {
 }
 
 int16_t ovl04_sorted_list_reindex(int16_t unit_idx, int16_t slot) {
-  return sorted_list_reindex((uint8_t)unit_idx, (uint8_t)slot);
+  return sorted_list_reindex(unit_idx, (uint8_t)slot);
 }
 
 int16_t ovl04_get_sorted_pos(int16_t unit_idx, int16_t slot) {
-  return get_sorted_pos((uint8_t)unit_idx, (uint8_t)slot);
+  return get_sorted_pos(unit_idx, (uint8_t)slot);
 }
 
 int16_t ovl04_get_nibble(int16_t unit_idx, int16_t slot) {
-  return get_nibble((uint8_t)unit_idx, (uint8_t)slot);
+  return get_nibble(unit_idx, (uint8_t)slot);
 }
 
 int16_t ovl04_create_unit(int16_t unit_type, int16_t nation, int16_t x, int16_t y) {
@@ -377,32 +326,32 @@ int16_t ovl04_create_unit(int16_t unit_type, int16_t nation, int16_t x, int16_t 
 }
 
 void ovl04_move_unit_to_tile(int16_t unit_idx, int16_t x, int16_t y) {
-  move_unit_to_tile((uint8_t)unit_idx, (uint8_t)x, (uint8_t)y);
+  move_unit_to_tile(unit_idx, (uint8_t)x, (uint8_t)y);
 }
 
 void ovl04_move_and_continue_unit(int16_t unit_idx, int16_t x, int16_t y) {
-  move_and_continue_unit((uint8_t)unit_idx, (uint8_t)x, (uint8_t)y);
+  move_and_continue_unit(unit_idx, (uint8_t)x, (uint8_t)y);
 }
 
 void ovl04_disband_excess_sea_units(int16_t unit_idx) {
-  disband_excess_sea_units((uint8_t)unit_idx);
+  disband_excess_sea_units(unit_idx);
 }
 
 int16_t ovl04_find_unit_list_tail(int16_t unit_idx) {
-  return find_unit_chain_tail_a((uint8_t)unit_idx);
+  return find_unit_chain_tail_a(unit_idx);
 }
 
 int16_t ovl04_get_unit_prev_idx(int16_t unit_idx) {
-  return get_unit_next_link((uint8_t)unit_idx);
+  return get_unit_next_link(unit_idx);
 }
 
 void ovl04_relink_unit_to_chain_head(int16_t unit_idx) {
-  relink_unit_to_chain_head((uint8_t)unit_idx);
+  relink_unit_to_chain_head(unit_idx);
 }
 
 void ovl04_place_unit_at_own_coords(int16_t unit_idx) {
   if (unit_idx >= 0 && unit_idx < (int16_t)unit_count) {
-    link_unit_at_tile((uint8_t)unit_idx, Unit[unit_idx].x, Unit[unit_idx].y);
+    link_unit_at_tile(unit_idx, Unit[unit_idx].x, Unit[unit_idx].y);
   }
 }
 
@@ -411,7 +360,7 @@ int16_t ovl04_get_unit_cargo_sprite(int16_t unit_idx) {
 }
 
 int16_t ovl04_get_unit_type_capability(int16_t unit_idx, int16_t query) {
-  return get_unit_type_capability((uint8_t)unit_idx, (enum UnitChainQuery)query);
+  return get_unit_type_capability(unit_idx, (enum UnitChainQuery)query);
 }
 
 int16_t ovl04_get_nation_bit_flag(int16_t nation, int16_t bit_idx) {
@@ -557,7 +506,7 @@ void wait_for_mouse_release(uint16_t b) { (void)b; }
 void ovl04_shim_reset(const uint8_t *ds) {
   int n, c, i;
   uint8_t *p = (uint8_t *)ovl04_nations;
-  for (i = 0; i < (int)sizeof(ovl04_nations); ++i) p[i] = 0;
+  for (i = 0; i < (int)(sizeof(struct Nation) * 4U); ++i) p[i] = 0;
 
   for (n = 0; n < 4; ++n) {
     ovl04_nations[n].tax_rate = 0;
@@ -583,6 +532,13 @@ void ovl04_shim_reset(const uint8_t *ds) {
     ovl04_unit_types[i].cargo_weight = ds[base + 8U];
   }
   for (c = 0; c < 16; ++c) europe_word_table_53ea[c] = 1000;
+  for (n = 0; n < 4; ++n) {
+    for (c = 0; c < 16; ++c) ovl04_nation_trade_matrix[n][c] = 0;
+  }
+  ovl04_random_seed_83a6 = 1;
+  europe_word_1f5e = -1;
+  europe_word_53c2 = 1;
+  europe_word_0fc8 = 12;
   europe_word_0892 = 0; /* headless */
   select_europe_nation((int16_t)(active_nation & 3U));
 }

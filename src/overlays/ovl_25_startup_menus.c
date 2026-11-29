@@ -1,7 +1,12 @@
-/* Readable standalone C89 source for ovl_25.c (menus, startup config, map I/O).
- * Verified 100% byte-identical against VICEROY.EXE via CASM v2. */
+/* Overlay 25: startup menus, command-line/configuration setup and map I/O.
+ * C99 source preserving the original Borland 8086 instruction layout.
+ * CASM annotations and remaining jumps preserve exact instruction encodings. */
 
+#ifdef __CASM__
+#include "overlay_stubs.casm"
+#else
 #include "overlay_stubs.h"
+#endif
 #include "../defs/casm_idioms.h"
 #include "../defs/viceroy_enums.h"
 #include "../defs/viceroy_types.h"
@@ -66,6 +71,10 @@ enum Ovl25Const {
   OVL25_CTYPE_LOWER_MASK = 2,
   OVL25_ASCII_CASE_DELTA = 32,
   OVL25_STARTUP_MODE = 3,
+  OVL25_KEY_ARROW_GAP = 3,
+  OVL25_KEY_TAB_TO_ENTER = 4,
+  OVL25_DISK_WORD_BYTES = 2,
+  OVL25_MAP_DIMENSION_BYTES = 4,
   OVL25_MAP_VERSION_CURRENT = 4,
   OVL25_MAP_DEFAULT_W = 120,
   OVL25_MAP_DEFAULT_H = 75,
@@ -144,42 +153,40 @@ extern int16_t ov25_validate_area_trampoline(void);
 extern int16_t ov25_validate_area_local(void);
 /* @casm-stub addr=0x1691 seg=0x0000 cc=far-caller reg-args=ax */
 extern int16_t ov25_allocate_map_layers_trampoline(int16_t force_full_size);
-/* @casm-stub addr=0x1A1F:0x0C38 cc=far-caller */
-extern void ov25_startup_main(void);
 /* @casm-stub addr=0x1A1F:0x0C50 cc=far-caller reg-args=ax */
 extern uint8_t ov25_slot_type_from_word(uint16_t slot_word);
 /* @casm-stub addr=0x1A1F:0x0C5A cc=far-callee */
 extern void ov25_extract_directory(uint8_t __far *source, uint8_t __far *destination);
 /* @casm-stub addr=0x1A1F:0x0C9C cc=far-callee reg-args=ax,dx,bx */
-extern int32_t ov25_write_layer_words(uint16_t area_low, uint16_t area_high, struct CrtStream *stream, uint16_t count_low, uint16_t count_high, uint16_t buffer_offset, uint16_t buffer_segment);
+extern int32_t ov25_write_layer_words(uint16_t area_low, uint16_t area_high, struct CrtStream *stream,
+    uint16_t count_low, uint16_t count_high, uint16_t buffer_offset, uint16_t buffer_segment);
 /* @casm-stub addr=0x1A1F:0x0CAA cc=far-callee */
 extern void ov25_build_map_path(uint8_t __far *filename, uint8_t __far *directory, uint8_t __far *output);
 /* @casm-stub addr=0x1A1F:0x0CB4 cc=far-callee reg-args=ax,dx,bx */
-extern int32_t ov25_read_layer_words(uint16_t area_low, uint16_t area_high, struct CrtStream *stream, uint16_t count_low, uint16_t count_high, uint16_t buffer_offset, uint16_t buffer_segment);
+extern int32_t ov25_read_layer_words(uint16_t area_low, uint16_t area_high, struct CrtStream *stream,
+    uint16_t count_low, uint16_t count_high, uint16_t buffer_offset, uint16_t buffer_segment);
 /* @casm-stub addr=0x181F:0x00CE cc=far-callee reg-args=ax,bx,dx */
-extern void ov25_draw_rect_outline(int16_t left, int16_t right, int16_t top, uint8_t color, int16_t bottom, uint16_t height, uint16_t stride, uint16_t offset, uint16_t segment);
+extern void ov25_draw_rect_outline(int16_t left, int16_t right, int16_t top, uint8_t color, int16_t bottom,
+    uint16_t height, uint16_t stride, uint16_t offset, uint16_t segment);
 /* @casm-stub addr=0x181F:0x00E2 cc=far-callee reg-args=ax,dx,bx */
 extern void ov25_restore_clip(int16_t x, int16_t y, int16_t left, int16_t height, int16_t width, int16_t top);
 /* @casm-stub addr=0x181F:0x0100 cc=far-caller */
 extern void ov25_center_text(uint8_t __far *text, int16_t x, int16_t width, int16_t y, uint16_t color);
-/* @casm-stub addr=0x181F:0x011E cc=far-caller */
-extern void ov25_find_menu_text(uint8_t *buffer);
-/* @casm-stub addr=0x181F:0x0128 cc=far-caller */
-extern void ov25_finish_menu_text(uint8_t *buffer);
 /* @casm-stub addr=0x181F:0x016E cc=far-caller */
 extern void ov25_append_unit_type_format(uint8_t *buffer, uint16_t format_id);
 /* @casm-stub addr=0x181F:0x01C8 cc=far-caller */
-extern void ov25_center_dialog(uint8_t __far *text, int16_t x, int16_t width, int16_t y, uint16_t foreground, uint16_t background);
-/* @casm-stub addr=0x181F:0x029A cc=far-caller reg-args=dx,ax */
-extern uint32_t ov25_allocate_layer_words(uint16_t size_high, uint16_t size_low);
-/* @casm-stub addr=0x181F:0x03F4 cc=far-callee */
-extern void ov25_upload_palette_words(uint16_t offset, uint16_t segment);
+extern void ov25_center_dialog(uint8_t __far *text, int16_t x, int16_t width, int16_t y, uint16_t foreground,
+    uint16_t background);
 /* @casm-stub addr=0x181F:0x03F4 cc=far-callee */
 extern void ov25_upload_palette_far(uint8_t __far *palette);
 /* @casm-stub addr=0x181F:0x0444 cc=far-callee reg-args=ax,dx,bx */
-extern uint16_t ov25_blit_card_words(int16_t x, int16_t y, int16_t width, uint16_t height, uint16_t destination_height, uint16_t destination_stride, uint16_t destination_offset, uint16_t destination_segment, uint16_t source_height, uint16_t source_stride, uint16_t source_offset, uint16_t source_segment);
+extern uint16_t ov25_blit_card_words(int16_t x, int16_t y, int16_t width, uint16_t height,
+    uint16_t destination_height, uint16_t destination_stride, uint16_t destination_offset,
+    uint16_t destination_segment, uint16_t source_height, uint16_t source_stride, uint16_t source_offset,
+    uint16_t source_segment);
 /* @casm-stub addr=0x181F:0x044E cc=far-caller */
-extern int16_t ov25_load_menu_asset(uint8_t *name, uint16_t height, uint16_t stride, uint16_t offset, uint16_t segment, int16_t option, uint8_t __far *palette);
+extern int16_t ov25_load_menu_asset(uint8_t *name, uint16_t height, uint16_t stride, uint16_t offset,
+    uint16_t segment, int16_t option, uint8_t __far *palette);
 /* @casm-stub addr=0x181F:0x045C cc=far-caller reg-args=ax,dx */
 extern void ov25_wait_for_mouse_release(int16_t mode, int16_t active);
 /* @casm-stub addr=0x181F:0x0466 cc=far-caller reg-args=ax */
@@ -260,6 +267,8 @@ extern uint8_t ov25_map_filename[];
 extern uint16_t ov25_map_error;
 /* @casm-mem addr=0x015A */
 extern uint16_t ov25_large_map;
+/* The same DS storage has typed far-pointer and two-word handle views.
+ * The latter preserves the original 16-bit ABI on wider C99 hosts. */
 /* @casm-mem addr=0x015C */
 extern uint8_t __far *ov25_terrain_storage;
 /* @casm-mem addr=0x0160 */
@@ -322,6 +331,7 @@ extern struct Ov25MapDimensions ov25_dimensions;
 extern uint16_t ov25_layer_width;
 /* @casm-mem addr=0x8552 */
 extern uint16_t ov25_layer_height;
+/* Map area is read as a long and passed to file routines as two ABI words. */
 /* @casm-mem addr=0x85A4 */
 extern int32_t ov25_area;
 /* @casm-mem addr=0x85A4 */
@@ -337,40 +347,52 @@ extern int16_t ov25_custom_choices[4];
 /* @casm-mem addr=0x201E */
 extern uint16_t ov25_multi_nations;
 
-static inline void ov25_restore_default_palette(void) {
-  ov25_upload_palette_words(0xFC00U, 0xA000U);
+/* Domain names for shared resident entry points; no duplicate declarations. */
+static inline void ov25_startup_main(void) {
+  ovl_26_thunk_2C38__far_1A1F_0C38();
 }
 
+static inline void ov25_find_menu_text(uint8_t *buffer) {
+  ovl_dispatch_5E(buffer);
+}
+
+static inline void ov25_finish_menu_text(uint8_t *buffer) {
+  ovl_dispatch_60(buffer);
+}
+
+static inline uint32_t ov25_allocate_layer_words(uint16_t size_high, uint16_t size_low) {
+  return set_pen_color_sub(size_high, size_low);
+}
+
+static inline void ov25_restore_default_palette(void) {
+  /* Default palette is stored at VGA segment A000, offset FC00. */
+  ov25_upload_palette_far(casm_far_ptr_from_u32(0xA000FC00UL));
+}
+
+/* Convert a column and row to the card origin; the bottom row shifts up one pixel. */
 /* @casm-func addr=0x0000 seg=0x0000 size=44 label=ovl_25_thunk_2B82 */
 void ov25_customization_card_origin(int16_t column, int16_t row, int16_t *x, int16_t *y) {
-  /* @casm frame=bp */
-  /* @casm loc=ax form=imul */ int16_t origin = column * OVL25_CUSTOM_CARD_DX;
+  int16_t origin = column * OVL25_CUSTOM_CARD_DX;
   origin += OVL25_CUSTOM_CARD_X0;
-  {
-    /* @casm loc=bx */ int16_t *x_output = x;
-    *x_output = origin;
+  *x = origin;
+  if (row > 1) {
+    origin = -1;
+    goto row_offset_ready;
   }
-  if (row <= 1) goto row_offset_zero;
-  origin = -1;
-  goto row_offset_ready;
-row_offset_zero:
   /* @casm form=sub-zero */ origin = 0;
 row_offset_ready:
   {
-    /* @casm loc=cx form=imul */ int16_t row_pixels = row * OVL25_CUSTOM_CARD_DY;
+    /* @casm loc=cx */ int16_t row_pixels = row * OVL25_CUSTOM_CARD_DY;
     origin += row_pixels;
     origin += OVL25_CUSTOM_CARD_Y0;
   }
-  {
-    /* @casm loc=bx */ int16_t *y_output = y;
-    *y_output = origin;
-  }
+  *y = origin;
   return;
 }
 
+/* Restore the card artwork and draw the highlighted option over the selected card. */
 /* @casm-func addr=0x002C seg=0x0000 size=376 save-regs=si locals="uint8_t text[80], int16_t text_y, int16_t x, int16_t y, uint8_t color" label=ovl_25_thunk_2B9E */
 void ov25_draw_customization_card(int16_t column, int16_t row) {
-  /* @casm frame=enter save=si */
   uint8_t text[80];
   int16_t text_y;
   int16_t x;
@@ -379,65 +401,71 @@ void ov25_draw_customization_card(int16_t column, int16_t row) {
 
   {
     /* @casm loc=cx */ int16_t *xp = &x;
-    (/* @casm form=far order=rtl */ ov25_customization_card_origin_trampoline(column, row, xp, &y));
+    (/* @casm order=rtl */ ov25_customization_card_origin_trampoline(column, row, xp, &y));
   }
-  ov25_blit_card_words(x, y, OVL25_CUSTOM_CARD_W, OVL25_CUSTOM_CARD_H, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment);
+  ov25_blit_card_words(x, y, OVL25_CUSTOM_CARD_W, OVL25_CUSTOM_CARD_H, ov25_screen.height, ov25_screen.stride,
+      ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset,
+      ov25_artwork.segment);
   color = OVL25_COLOR_NORMAL;
   {
-    /* @casm loc=ax */ int16_t cur = ov25_menu_cursor;
-    /* @casm form=dir-rm */ if (column != cur) goto check_selected;
+    int16_t cur = ov25_menu_cursor;
+    if (column == cur) {
+      color = OVL25_COLOR_ACTIVE;
+    }
   }
-  color = OVL25_COLOR_ACTIVE;
-
-check_selected:
   {
-    /* @casm loc=ax */ int16_t cur_row = row;
-    /* @casm loc=bx */ uint16_t col_off = (uint16_t)column;
+    int16_t cur_row = row;
+    uint16_t col_off = (uint16_t)column;
     col_off <<= 1;
-    /* @casm form=dir-rm */ if (*(int16_t *)((uint8_t *)ov25_custom_choices + col_off) == cur_row) goto draw_selected;
-    /* @casm branch=near */ goto restore_clip;
-  draw_selected:
+    /* @casm form=dir-rm */ if (*(int16_t *)((uint8_t *)ov25_custom_choices + col_off) != cur_row) {
+      /* @casm branch=near */ goto restore_clip;
+    }
     {
-      /* @casm loc=dx */ uint16_t tmp_col = col_off;
-      /* @casm loc=bx */ int16_t rx_base = x;
+      uint16_t tmp_col = col_off;
+      int16_t rx_base = x;
       /* @casm loc=ax */ int16_t rx = rx_base;
-      /* @casm form=imm8 */ rx_base += OVL25_CUSTOM_CARD_LAST_X;
+      rx_base += OVL25_CUSTOM_CARD_LAST_X;
       /* @casm loc=si */ uint16_t saved_col = tmp_col;
       /* @casm loc=cl */ uint8_t c_byte = color;
-      /* @casm loc=cx form=imm8 */ int16_t bottom_y = y + OVL25_CUSTOM_CARD_LAST_Y;
-      (/* @casm order=rtl */ ov25_draw_rect_outline(rx, rx_base, y, c_byte, bottom_y, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment));
+      /* @casm loc=cx */ int16_t bottom_y = y + OVL25_CUSTOM_CARD_LAST_Y;
+      (/* @casm order=rtl */ ov25_draw_rect_outline(rx, rx_base, y, c_byte, bottom_y, ov25_screen.height,
+          ov25_screen.stride, ov25_screen.offset, ov25_screen.segment));
       {
-        /* @casm loc=ax form=sub-zero */ int16_t ty = *ov25_normal_font;
+        int16_t ty = *ov25_normal_font;
         ty -= y;
         ty = -ty;
         ty += OVL25_CUSTOM_TITLE_Y_OFF;
         text_y = ty;
       }
       text[0] = ASCII_NUL;
-      (/* @casm order=rtl */ ov25_append_unit_type_format(text, *(uint16_t *)((uint8_t *)ov25_custom_title_ids + saved_col)));
-      (/* @casm order=rtl */ crt_strcat(text, ov25_colon_customization));
-      (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_CUSTOM_CARD_W, text_y, OVL25_COLOR_SHADOW));
+      (/* @casm order=rtl */ ov25_append_unit_type_format(text,
+          *(uint16_t *)((uint8_t *)ov25_custom_title_ids + saved_col)));
+      crt_strcat(text, ov25_colon_customization);
+      (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_CUSTOM_CARD_W, text_y,
+          OVL25_COLOR_SHADOW));
       {
-        /* @casm loc=ax form=sub-zero */ uint16_t color_word = color;
-        /* @casm loc=si */ uint16_t saved_color = color_word;
+        uint16_t color_word = color;
+        uint16_t saved_color = color_word;
         /* @casm loc=cx */ uint8_t *p = text;
-        (/* @casm order=rtl */ ov25_center_text(dos_make_far_ptr(dos_get_ss(), (uint16_t)p), x, OVL25_CUSTOM_CARD_W, text_y, color_word));
+        (/* @casm order=rtl */ ov25_center_text(casm_stack_far_ptr(p), x, OVL25_CUSTOM_CARD_W, text_y, color_word));
         {
-          /* @casm loc=ax */ int16_t ty2 = y;
+          int16_t ty2 = y;
           ty2 += OVL25_CUSTOM_CHOICE_Y_OFF;
           text_y = ty2;
         }
         text[0] = ASCII_NUL;
         {
-          /* @casm loc=bx */ uint16_t idx = (uint16_t)column;
-          /* @casm loc=ax */ uint16_t col_copy = idx;
+          uint16_t idx = (uint16_t)column;
+          uint16_t col_copy = idx;
           idx <<= 1;
           idx += col_copy;
           idx += (uint16_t)row;
           idx <<= 1;
-          (/* @casm order=rtl */ ov25_append_unit_type_format(text, *(uint16_t *)((uint8_t *)ov25_custom_choice_ids + idx)));
+          (/* @casm order=rtl */ ov25_append_unit_type_format(text,
+              *(uint16_t *)((uint8_t *)ov25_custom_choice_ids + idx)));
         }
-        (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_CUSTOM_CARD_W, text_y, OVL25_COLOR_SHADOW));
+        (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_CUSTOM_CARD_W, text_y,
+            OVL25_COLOR_SHADOW));
         ov25_center_text(text, x, OVL25_CUSTOM_CARD_W, text_y, saved_color);
       }
     }
@@ -447,9 +475,9 @@ restore_clip:
   return;
 }
 
+/* Draw the heading, confirmation prompt, and all customization cards. */
 /* @casm-func addr=0x01A4 seg=0x0000 size=204 locals="uint8_t text[80], int16_t column, int16_t row" label=ovl_25_thunk_2BBA */
 void ov25_draw_customization_menu(void) {
-  /* @casm frame=enter */
   uint8_t text[80];
   int16_t column;
   int16_t row;
@@ -463,28 +491,29 @@ void ov25_draw_customization_menu(void) {
   ov25_append_unit_type_format(text, ov25_prompt_id);
   ov25_finish_menu_text(text);
   ov25_center_text(text, 0, VGA_SCREEN_WIDTH, OVL25_CUSTOM_PROMPT_Y, OVL25_COLOR_HEADING_FG);
-  ov25_restore_clip(0, OVL25_CUSTOM_PROMPT_CLIP_Y, 0, OVL25_CUSTOM_PROMPT_CLIP_H, VGA_SCREEN_WIDTH, OVL25_CUSTOM_PROMPT_CLIP_Y);
+  ov25_restore_clip(0, OVL25_CUSTOM_PROMPT_CLIP_Y, 0, OVL25_CUSTOM_PROMPT_CLIP_H, VGA_SCREEN_WIDTH,
+      OVL25_CUSTOM_PROMPT_CLIP_Y);
   column = 0;
-  /* @casm branch=short */ goto check_column;
+  goto check_column;
 next_row:
   /* @casm form=inc */ ++row;
 check_row:
-  if (row >= OVL25_CUSTOM_ROWS) goto next_column;
-  (/* @casm form=far */ ov25_draw_customization_card_trampoline(column, row));
-  /* @casm branch=short */ goto next_row;
-next_column:
+  if (row < OVL25_CUSTOM_ROWS) {
+    ov25_draw_customization_card_trampoline(column, row);
+    goto next_row;
+  }
   /* @casm form=inc */ ++column;
 check_column:
-  if (column >= OVL25_CUSTOM_COLS) goto done;
-  row = 0;
-  /* @casm branch=short */ goto check_row;
-done:
+  if (column < OVL25_CUSTOM_COLS) {
+    row = 0;
+    goto check_row;
+  }
   return;
 }
 
+/* Keyboard/mouse customization selector. Returns 0 on acceptance, 1 on cancel or missing art. */
 /* @casm-func addr=0x0270 seg=0x0000 size=607 locals="int16_t previous_choice, int16_t cancelled, int16_t running, int16_t previous_column, int16_t card_x, int16_t column, int16_t card_y, int16_t row, uint8_t palette[768], int16_t key" label=ovl_25_thunk_2BE4 */
 int16_t ov25_choose_customization(void) {
-  /* @casm frame=enter */
   int16_t previous_choice;
   int16_t cancelled;
   int16_t running;
@@ -497,15 +526,18 @@ int16_t ov25_choose_customization(void) {
   int16_t key;
 
   cancelled = 1;
-  if (/* @casm form=or */ (/* @casm order=rtl */ ov25_load_menu_asset(ov25_customize_asset, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment, (ov25_menu_cursor = 0), (uint8_t __far *)palette)) == 0) goto graphics_menu;
-  /* @casm branch=near */ goto cleanup;
-
-graphics_menu:
+  if (/* @casm form=or */ (/* @casm order=rtl */ ov25_load_menu_asset(ov25_customize_asset, ov25_artwork.height,
+      ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment, (ov25_menu_cursor = 0),
+      (uint8_t __far *)palette)) != 0) {
+    /* @casm branch=near */ goto cleanup;
+  }
   draw_to_display_02632();
   ov25_upload_palette_far((uint8_t __far *)palette);
-  ov25_blit_card_words(0, 0, VGA_SCREEN_WIDTH, VGA_SCREEN_HEIGHT, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment);
+  ov25_blit_card_words(0, 0, VGA_SCREEN_WIDTH, VGA_SCREEN_HEIGHT, ov25_screen.height, ov25_screen.stride,
+      ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset,
+      ov25_artwork.segment);
   ov25_restore_clip(0, 0, 0, VGA_SCREEN_HEIGHT, VGA_SCREEN_WIDTH, 0);
-  (/* @casm form=far */ ov25_draw_customization_menu_trampoline());
+  ov25_draw_customization_menu_trampoline();
   set_music_driver();
   running = 1;
 
@@ -514,34 +546,34 @@ input_loop:
   previous_choice = ov25_menu_cursor;
   if (/* @casm form=or */ check_key_pressed() == 0) goto check_mouse;
   {
-    /* @casm loc=ax */ int16_t pressed = read_key();
+    int16_t pressed = read_key();
     key = pressed;
     /* @casm branch=near */ if (pressed == KEY_SPACE) goto next_row;
     /* @casm branch=near */ if (pressed > KEY_SPACE) goto extended_key;
     /* @casm branch=near */ if (pressed == KEY_ESCAPE) goto cleanup;
     if ((uint16_t)pressed > KEY_ESCAPE) goto check_mouse;
     {
-      /* @casm loc=al */ uint8_t low_key = (uint8_t)pressed;
+      uint8_t low_key = (uint8_t)pressed;
       low_key -= KEY_BACKSPACE;
       if (low_key == 0) goto prev_column;
       /* @casm form=dec */ low_key--;
       if (low_key == 0) goto next_column;
-      low_key -= 4;
+      low_key -= OVL25_KEY_TAB_TO_ENTER;
       if (low_key != 0) goto check_mouse;
       running = 0;
     }
   check_mouse:
-    if (mouse_input_changed != 0) goto check_event;
-    /* @casm branch=near */ goto wait_release;
-  check_event:
-    if (mouse_any_event != 0) goto begin_columns;
-    /* @casm branch=near */ goto wait_release;
-  begin_columns:
+    if (mouse_input_changed == 0) {
+      /* @casm branch=near */ goto wait_release;
+    }
+    if (mouse_any_event == 0) {
+      /* @casm branch=near */ goto wait_release;
+    }
     column = 0;
-    /* @casm branch=near */ goto check_column;
+    goto check_column;
   prev_column:
     {
-      /* @casm loc=ax */ int16_t col = ov25_menu_cursor;
+      int16_t col = ov25_menu_cursor;
       col += OVL25_CUSTOM_COL_WRAP;
     apply_column:
       {
@@ -549,24 +581,26 @@ input_loop:
         /* @casm loc=dx */ int16_t rem = col % divisor;
         ov25_menu_cursor = rem;
       }
-      (/* @casm form=shared-call order=rtl */ ov25_draw_customization_card_trampoline(previous_choice, ov25_custom_choices[previous_choice]));
+      (/* @casm form=shared-call order=rtl */ ov25_draw_customization_card_trampoline(previous_choice,
+          ov25_custom_choices[previous_choice]));
     draw_current_card:
       {
-        /* @casm loc=bx */ uint16_t cur_off = (uint16_t)ov25_menu_cursor;
+        uint16_t cur_off = (uint16_t)ov25_menu_cursor;
         cur_off <<= 1;
-        (/* @casm order=rtl */ ov25_draw_customization_card_trampoline(ov25_menu_cursor, *(int16_t *)((uint8_t *)ov25_custom_choices + cur_off)));
+        (/* @casm order=rtl */ ov25_draw_customization_card_trampoline(ov25_menu_cursor,
+            *(int16_t *)((uint8_t *)ov25_custom_choices + cur_off)));
       }
-      /* @casm branch=short */ goto check_mouse;
+      goto check_mouse;
     next_column:
       col = ov25_menu_cursor;
       /* @casm form=inc */ col++;
-      /* @casm branch=short */ goto apply_column;
+      goto apply_column;
     }
   prev_row:
     {
-      /* @casm loc=bx */ uint16_t idx = (uint16_t)ov25_menu_cursor;
+      uint16_t idx = (uint16_t)ov25_menu_cursor;
       idx <<= 1;
-      /* @casm loc=ax */ int16_t cur = *(int16_t *)((uint8_t *)ov25_custom_choices + idx);
+      int16_t cur = *(int16_t *)((uint8_t *)ov25_custom_choices + idx);
       previous_choice = cur;
       /* @casm form=inc */ cur++;
       /* @casm form=inc */ cur++;
@@ -576,43 +610,45 @@ input_loop:
         /* @casm loc=dx */ int16_t rem = cur % divisor;
         *(int16_t *)((uint8_t *)ov25_custom_choices + idx) = rem;
       }
-      (/* @casm form=shared-call order=rtl */ ov25_draw_customization_card_trampoline(ov25_menu_cursor, previous_choice));
-      /* @casm branch=short */ goto draw_current_card;
+      (/* @casm form=shared-call */ ov25_draw_customization_card_trampoline(ov25_menu_cursor, previous_choice));
+      goto draw_current_card;
     next_row:
       idx = (uint16_t)ov25_menu_cursor;
       idx <<= 1;
       cur = *(int16_t *)((uint8_t *)ov25_custom_choices + idx);
       previous_choice = cur;
       /* @casm form=inc */ cur++;
-      /* @casm branch=short */ goto apply_row;
+      goto apply_row;
     }
   extended_key:
+    /* Borland used a decrement/subtract chain for the BIOS arrow codes. */
     pressed -= KEY_UP;
     if (pressed == 0) goto prev_row;
-    pressed -= 3;
+    pressed -= OVL25_KEY_ARROW_GAP;
     if (pressed == 0) goto prev_column;
     /* @casm form=dec */ pressed--;
     /* @casm form=dec */ pressed--;
     if (pressed == 0) goto next_column;
-    pressed -= 3;
+    pressed -= OVL25_KEY_ARROW_GAP;
     if (pressed == 0) goto next_row;
-    /* @casm branch=near */ goto check_mouse;
+    goto check_mouse;
   }
 
 next_row_hit:
   /* @casm form=inc */ row++;
 check_row:
-  if (row < OVL25_CUSTOM_ROWS) goto test_card;
-  /* @casm branch=near */ goto next_column_hit;
-test_card:
+  if (row >= OVL25_CUSTOM_ROWS) {
+    /* @casm branch=near */ goto next_column_hit;
+  }
   {
     /* @casm loc=cx */ int16_t *xp = &card_x;
-    (/* @casm form=far order=rtl */ ov25_customization_card_origin_trampoline(column, row, xp, &card_y));
+    (/* @casm order=rtl */ ov25_customization_card_origin_trampoline(column, row, xp, &card_y));
   }
-  if (/* @casm form=or */ check_rect_contains_07E8(card_x, card_y, OVL25_CUSTOM_CARD_W, OVL25_CUSTOM_CARD_H) == 0) goto next_row_hit;
+  if (/* @casm form=or */ check_rect_contains_07E8(card_x, card_y, OVL25_CUSTOM_CARD_W,
+      OVL25_CUSTOM_CARD_H) == 0) goto next_row_hit;
   {
-    /* @casm loc=ax */ int16_t new_row = row;
-    /* @casm loc=bx */ uint16_t col_off = (uint16_t)column;
+    int16_t new_row = row;
+    uint16_t col_off = (uint16_t)column;
     col_off <<= 1;
     /* @casm form=dir-rm */ if (*(int16_t *)((uint8_t *)ov25_custom_choices + col_off) == new_row) goto next_row_hit;
     /* @casm loc=cx */ int16_t saved = *(int16_t *)((uint8_t *)ov25_custom_choices + col_off);
@@ -624,25 +660,26 @@ test_card:
     *(int16_t *)((uint8_t *)ov25_custom_choices + col_off) = new_row;
     ov25_draw_customization_card_trampoline(saved, previous_choice);
   }
-  (/* @casm order=rtl */ ov25_draw_customization_card_trampoline(previous_column, ov25_custom_choices[previous_column]));
+  (/* @casm order=rtl */ ov25_draw_customization_card_trampoline(previous_column,
+      ov25_custom_choices[previous_column]));
   ov25_draw_customization_card_trampoline(column, row);
-  /* @casm branch=near */ goto next_row_hit;
+  goto next_row_hit;
 next_column_hit:
   /* @casm form=inc */ column++;
 check_column:
-  if (column >= OVL25_CUSTOM_COLS) goto check_cancel_area;
+  if (column >= OVL25_CUSTOM_COLS) goto check_accept_area;
   row = 0;
-  /* @casm branch=near pad=nop */ goto check_row;
+  /* @casm pad=nop */ goto check_row;
 
-check_cancel_area:
-  if (mouse_click_event == 0) goto wait_release;
-  if (mouse_y < OVL25_CUSTOM_ACCEPT_Y) goto wait_release;
-  running = 0;
+check_accept_area:
+  if (mouse_click_event != 0 && mouse_y >= OVL25_CUSTOM_ACCEPT_Y) {
+    running = 0;
+  }
 wait_release:
   (/* @casm form=sub-zero */ ov25_wait_for_mouse_release(0, running));
-  if (running == 0) goto accept;
-  /* @casm branch=near */ goto input_loop;
-accept:
+  if (running != 0) {
+    /* @casm branch=near */ goto input_loop;
+  }
   cancelled = 0;
 cleanup:
   draw_to_display_02632();
@@ -651,47 +688,41 @@ cleanup:
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Difficulty cards occupy five positions of a three-column grid (first cell is the heading). */
 /* @casm-func addr=0x04D0 seg=0x0000 size=66 save-regs=si locals="uint8_t pad_06[6]" label=ovl_25_thunk_2B90 */
 void ov25_difficulty_card_origin(int16_t choice, int16_t *x, int16_t *y) {
-  /* @casm frame=enter save=si */
-  /* @casm loc=ax */ int16_t card = choice;
+  int16_t card = choice;
   /* @casm form=inc */ card++;
   {
-    /* @casm loc=cx */ int16_t columns = OVL25_DIFF_GRID_COLS;
-    /* @casm loc=bx */ int16_t dividend = card;
+    int16_t columns = OVL25_DIFF_GRID_COLS;
+    int16_t dividend = card;
     card = card / columns;
     /* @casm loc=dx */ int16_t row_copy = card;
     card = dividend;
     dividend = row_copy;
     {
       /* @casm loc=dx */ int16_t column = card % columns;
-      /* @casm form=imul */ card = column * OVL25_DIFF_CARD_DX;
+      card = column * OVL25_DIFF_CARD_DX;
     }
     card += OVL25_DIFF_CARD_X0;
-    {
-      /* @casm loc=si */ int16_t *output = x;
-      *output = card;
+    *x = card;
+    if (dividend > 1) {
+      card = -1;
+      /* @casm pad=nop */ goto row_origin;
     }
-    if (dividend <= 1) goto no_adjustment;
-    card = -1;
-    /* @casm branch=short pad=nop */ goto row_origin;
-no_adjustment:
     card -= card;
 row_origin:
-    /* @casm form=imul */ columns = dividend * OVL25_DIFF_CARD_DY;
+    columns = dividend * OVL25_DIFF_CARD_DY;
     card += columns;
   }
   card += OVL25_DIFF_CARD_Y0;
-  {
-    /* @casm loc=bx */ int16_t *output = y;
-    *output = card;
-  }
+  *y = card;
   return;
 }
 
+/* Draw the difficulty artwork, with a colored description for the selected level. */
 /* @casm-func addr=0x0512 seg=0x0000 size=402 save-regs=di,si locals="uint8_t text[80], int16_t text_y, int16_t x, int16_t y, uint8_t color" label=ovl_25_thunk_2BAC */
 void ov25_draw_difficulty_card(int16_t choice) {
-  /* @casm frame=enter save=di,si */
   uint8_t text[80];
   int16_t text_y;
   int16_t x;
@@ -700,11 +731,13 @@ void ov25_draw_difficulty_card(int16_t choice) {
 
   {
     /* @casm loc=cx */ int16_t *xp = &x;
-    (/* @casm form=far order=rtl */ ov25_difficulty_card_origin_trampoline(choice, xp, &y));
+    (/* @casm order=rtl */ ov25_difficulty_card_origin_trampoline(choice, xp, &y));
   }
-  ov25_blit_card_words(x, y, OVL25_DIFF_CARD_W, OVL25_DIFF_CARD_H, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment);
+  ov25_blit_card_words(x, y, OVL25_DIFF_CARD_W, OVL25_DIFF_CARD_H, ov25_screen.height, ov25_screen.stride,
+      ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset,
+      ov25_artwork.segment);
   {
-    /* @casm loc=ax */ int16_t sel = choice;
+    int16_t sel = choice;
     if (/* @casm form=or */ sel == 0) goto color_discoverer;
     /* @casm form=dec */ --sel;
     if (sel == 0) goto color_explorer;
@@ -712,37 +745,38 @@ void ov25_draw_difficulty_card(int16_t choice) {
     if (sel == 0) goto color_conquistador;
     /* @casm form=dec */ --sel;
     if (sel == 0) goto color_governor;
-    /* @casm branch=short */ goto color_viceroy;
+    goto color_viceroy;
   }
 color_discoverer:
   color = OVL25_COLOR_NORMAL;
-  /* @casm branch=short */ goto check_selected;
+  goto check_selected;
 color_explorer:
   color = OVL25_COLOR_EXPLORER;
-  /* @casm branch=short */ goto check_selected;
+  goto check_selected;
 color_conquistador:
   color = OVL25_COLOR_ACTIVE;
-  /* @casm branch=short */ goto check_selected;
+  goto check_selected;
 color_governor:
   color = OVL25_COLOR_GOVERNOR;
-  /* @casm branch=short */ goto check_selected;
+  goto check_selected;
 color_viceroy:
   color = OVL25_COLOR_VICEROY;
 
 check_selected:
   {
-    /* @casm loc=ax form=sub-zero */ int16_t cur = difficulty;
+    int16_t cur = difficulty;
     if (cur == choice) goto draw_selected;
     /* @casm branch=near */ goto restore_clip;
   }
 draw_selected:
   {
-    /* @casm loc=ax */ int16_t rx = x;
-    /* @casm loc=bx form=imm8 */ int16_t r2 = rx + OVL25_DIFF_CARD_LAST_X;
-    (/* @casm order=rtl */ ov25_draw_rect_outline(rx, r2, y, color, y + OVL25_DIFF_CARD_LAST_Y, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment));
+    int16_t rx = x;
+    int16_t r2 = rx + OVL25_DIFF_CARD_LAST_X;
+    ov25_draw_rect_outline(rx, r2, y, color, y + OVL25_DIFF_CARD_LAST_Y, ov25_screen.height, ov25_screen.stride,
+        ov25_screen.offset, ov25_screen.segment);
   }
   {
-    /* @casm loc=ax form=sub-zero */ int16_t ty = *ov25_normal_font;
+    int16_t ty = *ov25_normal_font;
     ty -= y;
     ty = -ty;
     ty += OVL25_DIFF_TITLE_Y_OFF;
@@ -750,26 +784,30 @@ draw_selected:
   }
   text[0] = ASCII_NUL;
   {
-    /* @casm loc=bx */ uint16_t idx = (uint16_t)choice;
+    uint16_t idx = (uint16_t)choice;
     idx <<= 1;
-    /* @casm loc=si */ uint16_t saved_idx = idx;
-    (/* @casm order=rtl */ ov25_append_unit_type_format(text, *(uint16_t *)((uint8_t *)ov25_difficulty_title_ids + idx)));
+    uint16_t saved_idx = idx;
+    (/* @casm order=rtl */ ov25_append_unit_type_format(text,
+        *(uint16_t *)((uint8_t *)ov25_difficulty_title_ids + idx)));
     crt_strupr(text);
-    (/* @casm order=rtl */ crt_strcat(text, ov25_colon_difficulty));
-    (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_DIFF_CARD_W, text_y, OVL25_COLOR_SHADOW));
+    crt_strcat(text, ov25_colon_difficulty);
+    (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_DIFF_CARD_W, text_y,
+        OVL25_COLOR_SHADOW));
     {
-      /* @casm loc=ax form=sub-zero */ uint16_t color_word = color;
-      /* @casm loc=di */ uint16_t saved_color = color_word;
+      uint16_t color_word = color;
+      uint16_t saved_color = color_word;
       /* @casm loc=cx */ uint8_t *p = text;
-      (/* @casm order=rtl */ ov25_center_text(dos_make_far_ptr(dos_get_ss(), (uint16_t)p), x, OVL25_DIFF_CARD_W, text_y, color_word));
+      (/* @casm order=rtl */ ov25_center_text(casm_stack_far_ptr(p), x, OVL25_DIFF_CARD_W, text_y, color_word));
       {
-        /* @casm loc=ax */ int16_t ty2 = y;
+        int16_t ty2 = y;
         ty2 += OVL25_DIFF_DESC_Y_OFF;
         text_y = ty2;
       }
       text[0] = ASCII_NUL;
-      (/* @casm order=rtl */ ov25_append_unit_type_format(text, *(uint16_t *)((uint8_t *)ov25_difficulty_description_ids + saved_idx)));
-      (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_DIFF_CARD_W, text_y, OVL25_COLOR_SHADOW));
+      (/* @casm order=rtl */ ov25_append_unit_type_format(text,
+          *(uint16_t *)((uint8_t *)ov25_difficulty_description_ids + saved_idx)));
+      (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_DIFF_CARD_W, text_y,
+          OVL25_COLOR_SHADOW));
       ov25_center_text(text, x, OVL25_DIFF_CARD_W, text_y, saved_color);
     }
   }
@@ -778,6 +816,7 @@ restore_clip:
   return;
 }
 
+/* Render the difficulty heading, prompt and cards. */
 /* @casm-func addr=0x06A4 seg=0x0000 size=236 locals="int16_t heading_width, uint8_t text[80], int16_t choice, int16_t heading_x, uint8_t pad_58[2], int16_t heading_y, uint8_t pad_5c[2], int16_t subtitle_y, int16_t next_y, uint8_t font_color" label=ovl_25_thunk_2BF2 */
 void ov25_draw_difficulty_menu(void) {
   int16_t heading_width;
@@ -788,19 +827,19 @@ void ov25_draw_difficulty_menu(void) {
   int16_t subtitle_y;
   int16_t next_y;
   uint8_t font_color;
-  /* @casm loc=al */ uint8_t font_h = *ov25_dialog_font;
+  uint8_t font_h = *ov25_dialog_font;
   /* @casm loc=cl form=wide-copy */ uint8_t font_h_copy = font_h;
-  /* @casm loc=ax */ int16_t top_y = (int16_t)(uint8_t)(font_h >> 1);
-  /* @casm form=imm16 */ top_y -= OVL25_DIFF_HEADING_MID_Y;
+  int16_t top_y = (int16_t)(uint8_t)(font_h >> 1);
+  top_y -= OVL25_DIFF_HEADING_MID_Y;
   top_y = -top_y;
   heading_y = top_y;
-  /* @casm loc=cx */ int16_t line_h = font_h_copy;
+  int16_t line_h = font_h_copy;
   /* @casm loc=dx */ int16_t saved_top = top_y;
   top_y += line_h;
-  /* @casm form=imm16 */ top_y += OVL25_DIFF_LINE_GAP;
+  top_y += OVL25_DIFF_LINE_GAP;
   subtitle_y = top_y;
   line_h += top_y;
-  /* @casm form=imm8 */ line_h += OVL25_DIFF_LINE_GAP;
+  line_h += OVL25_DIFF_LINE_GAP;
   next_y = line_h;
   font_color = OVL25_COLOR_HEADING_FG;
   (/* @casm order=rtl */ ov25_center_dialog(
@@ -810,24 +849,25 @@ void ov25_draw_difficulty_menu(void) {
       saved_top,
       OVL25_COLOR_HEADING_FG,
       OVL25_COLOR_HEADING_BG));
-  (/* @casm order=rtl */ ov25_center_dialog(find_nth_string_in_buf(ov25_difficulty_heading_ids[1]), OVL25_DIFF_CARD_X0, OVL25_DIFF_CARD_W, subtitle_y, OVL25_COLOR_HEADING_FG, OVL25_COLOR_HEADING_BG));
+  (/* @casm order=rtl */ ov25_center_dialog(find_nth_string_in_buf(ov25_difficulty_heading_ids[1]),
+      OVL25_DIFF_CARD_X0, OVL25_DIFF_CARD_W, subtitle_y, OVL25_COLOR_HEADING_FG, OVL25_COLOR_HEADING_BG));
   text[0] = ASCII_NUL;
   ov25_find_menu_text(text);
   ov25_append_unit_type_format(text, ov25_prompt_id);
   ov25_finish_menu_text(text);
-  (/* @casm order=rtl */ ov25_center_text(text, OVL25_DIFF_CARD_X0, OVL25_DIFF_CARD_W, OVL25_DIFF_PROMPT_Y, OVL25_COLOR_HEADING_FG));
+  ov25_center_text(text, OVL25_DIFF_CARD_X0, OVL25_DIFF_CARD_W, OVL25_DIFF_PROMPT_Y, OVL25_COLOR_HEADING_FG);
   ov25_restore_clip(0, 0, 0, OVL25_DIFF_ACCEPT_H, OVL25_DIFF_ACCEPT_W, 0);
   choice = 0;
-draw_next_card:
-  (/* @casm form=far */ ov25_draw_difficulty_card_trampoline(choice));
-  /* @casm form=inc */ ++choice;
-  if (choice < DIFFICULTY_COUNT) goto draw_next_card;
+  do {
+    ov25_draw_difficulty_card_trampoline(choice);
+    /* @casm form=inc */ ++choice;
+  } while (choice < DIFFICULTY_COUNT);
   return;
 }
 
+/* Select a difficulty; fall back to the text menu if the graphic asset cannot be loaded. */
 /* @casm-func addr=0x0790 seg=0x0000 size=514 locals="int16_t response, int16_t old_choice, int16_t result, int16_t running, uint8_t pad_0a[2], int16_t card_x, int16_t choice, int16_t card_y, uint8_t palette[768], int16_t key" label=ovl_25_thunk_2B66 */
 int16_t ov25_choose_difficulty(void) {
-  /* @casm frame=enter */
   int16_t response;
   int16_t old_choice;
   int16_t result;
@@ -839,30 +879,34 @@ int16_t ov25_choose_difficulty(void) {
   int16_t key;
 
   result = 1;
-  if (/* @casm form=or */ (/* @casm order=rtl */ ov25_load_menu_asset(ov25_difficulty_asset, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment, (ov25_menu_cursor = 0), (uint8_t __far *)palette)) == 0) goto graphics_menu;
+  if (/* @casm form=or */ (/* @casm order=rtl */ ov25_load_menu_asset(ov25_difficulty_asset, ov25_artwork.height,
+      ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment, (ov25_menu_cursor = 0),
+      (uint8_t __far *)palette)) == 0) goto graphics_menu;
   {
-    /* @casm loc=bx form=lea */ uint8_t *section = ov25_game_dialog;
-    /* @casm loc=ax form=lea */ uint8_t *key_name = ov25_difficulty_dialog;
-    /* @casm loc=dx form=sub-zero */ uint16_t variant = 0;
-    /* @casm loc=ax */ int16_t picked = ov25_text_menu(section, key_name, variant);
+    /* @casm form=lea */ uint8_t *section = ov25_game_dialog;
+    /* @casm form=lea */ uint8_t *key_name = ov25_difficulty_dialog;
+    /* @casm form=sub-zero */ uint16_t variant = 0;
+    int16_t picked = ov25_text_menu(section, key_name, variant);
     response = picked;
     if (/* @casm form=or */ picked > 0) goto apply_text_choice;
     /* @casm branch=near */ goto cleanup;
   }
 apply_text_choice:
   {
-    /* @casm loc=al */ uint8_t picked_byte = (uint8_t)response;
+    uint8_t picked_byte = (uint8_t)response;
     /* @casm form=dec */ picked_byte--;
     difficulty = picked_byte;
-    /* @casm branch=near */ goto accept;
+    goto accept;
   }
 
 graphics_menu:
   draw_to_display_02632();
   ov25_upload_palette_far((uint8_t __far *)palette);
-  ov25_blit_card_words(0, 0, VGA_SCREEN_WIDTH, VGA_SCREEN_HEIGHT, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment);
+  ov25_blit_card_words(0, 0, VGA_SCREEN_WIDTH, VGA_SCREEN_HEIGHT, ov25_screen.height, ov25_screen.stride,
+      ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset,
+      ov25_artwork.segment);
   ov25_restore_clip(0, 0, 0, VGA_SCREEN_HEIGHT, VGA_SCREEN_WIDTH, 0);
-  (/* @casm form=far */ ov25_draw_difficulty_menu_trampoline());
+  ov25_draw_difficulty_menu_trampoline();
   set_music_driver();
   running = 1;
 
@@ -871,34 +915,34 @@ input_loop:
   old_choice = ov25_menu_cursor;
   if (/* @casm form=or */ check_key_pressed() == 0) goto check_mouse;
   {
-    /* @casm loc=ax */ int16_t pressed = read_key();
+    int16_t pressed = read_key();
     key = pressed;
     if (pressed == KEY_SPACE) goto next_choice;
     if (pressed > KEY_SPACE) goto extended_key;
     /* @casm branch=near */ if (pressed == KEY_ESCAPE) goto cleanup;
     if ((uint16_t)pressed > KEY_ESCAPE) goto check_mouse;
     {
-      /* @casm loc=al */ uint8_t low_key = (uint8_t)pressed;
+      uint8_t low_key = (uint8_t)pressed;
       low_key -= KEY_BACKSPACE;
       if (low_key == 0) goto prev_choice;
       /* @casm form=dec */ low_key--;
       if (low_key == 0) goto next_choice;
-      low_key -= 4;
+      low_key -= OVL25_KEY_TAB_TO_ENTER;
       if (low_key != 0) goto check_mouse;
       running = 0;
     }
   check_mouse:
-    if (mouse_input_changed != 0) goto check_event;
-    /* @casm branch=near */ goto wait_release;
-  check_event:
-    if (mouse_any_event != 0) goto begin_cards;
-    /* @casm branch=near */ goto wait_release;
-  begin_cards:
+    if (mouse_input_changed == 0) {
+      /* @casm branch=near */ goto wait_release;
+    }
+    if (mouse_any_event == 0) {
+      /* @casm branch=near */ goto wait_release;
+    }
     choice = 0;
-    /* @casm branch=short */ goto check_card;
+    goto check_card;
   prev_choice:
     {
-      /* @casm loc=ax */ int16_t cur = difficulty;
+      int16_t cur = difficulty;
       old_choice = cur;
       cur += OVL25_DIFF_WRAP;
     apply_delta:
@@ -908,24 +952,25 @@ input_loop:
         /* @casm loc=dl */ uint8_t rem_byte = (uint8_t)rem;
         difficulty = rem_byte;
       }
-      (/* @casm form=far */ ov25_draw_difficulty_card_trampoline(old_choice));
-      (/* @casm form=far */ ov25_draw_difficulty_card_trampoline((int16_t)difficulty));
-      /* @casm branch=short */ goto check_mouse;
+      ov25_draw_difficulty_card_trampoline(old_choice);
+      ov25_draw_difficulty_card_trampoline((int16_t)difficulty);
+      goto check_mouse;
     next_choice:
       cur = difficulty;
       old_choice = cur;
       /* @casm form=inc */ cur++;
-      /* @casm branch=short pad=nop */ goto apply_delta;
+      /* @casm pad=nop */ goto apply_delta;
     }
   extended_key:
+    /* Borland used a decrement/subtract chain for the BIOS arrow codes. */
     pressed -= KEY_UP;
     if (pressed == 0) goto prev_choice;
-    pressed -= 3;
+    pressed -= OVL25_KEY_ARROW_GAP;
     if (pressed == 0) goto prev_choice;
     /* @casm form=dec */ pressed--;
     /* @casm form=dec */ pressed--;
     if (pressed == 0) goto next_choice;
-    pressed -= 3;
+    pressed -= OVL25_KEY_ARROW_GAP;
     if (pressed == 0) goto next_choice;
     /* @casm pad=nop */ goto check_mouse;
   }
@@ -933,26 +978,25 @@ input_loop:
 next_card:
   /* @casm form=inc */ choice++;
 check_card:
-  if (choice >= DIFFICULTY_COUNT) goto check_cancel_area;
-  {
-    /* @casm loc=cx */ int16_t *xp = &card_x;
-    (/* @casm form=far order=rtl */ ov25_difficulty_card_origin_trampoline(choice, xp, &card_y));
+  if (choice < DIFFICULTY_COUNT) {
+    {
+      /* @casm loc=cx */ int16_t *xp = &card_x;
+      (/* @casm order=rtl */ ov25_difficulty_card_origin_trampoline(choice, xp, &card_y));
+    }
+    if (/* @casm form=or */ check_rect_contains_07E8(card_x, card_y, OVL25_DIFF_CARD_W,
+        OVL25_DIFF_CARD_H) == 0) goto next_card;
+    {
+      int16_t prev = difficulty;
+      old_choice = prev;
+    }
+    difficulty = (uint8_t)choice;
+    ov25_draw_difficulty_card_trampoline(old_choice);
+    ov25_draw_difficulty_card_trampoline((int16_t)difficulty);
+    goto next_card;
   }
-  if (/* @casm form=or */ check_rect_contains_07E8(card_x, card_y, OVL25_DIFF_CARD_W, OVL25_DIFF_CARD_H) == 0) goto next_card;
-  {
-    /* @casm loc=ax form=sub-zero */ int16_t prev = difficulty;
-    old_choice = prev;
+  if (mouse_click_event != 0 && mouse_y < OVL25_DIFF_ACCEPT_H && mouse_x < OVL25_DIFF_ACCEPT_W) {
+    running = 0;
   }
-  difficulty = (uint8_t)choice;
-  (/* @casm form=far */ ov25_draw_difficulty_card_trampoline(old_choice));
-  (/* @casm form=far */ ov25_draw_difficulty_card_trampoline((int16_t)difficulty));
-  /* @casm branch=short */ goto next_card;
-
-check_cancel_area:
-  if (mouse_click_event == 0) goto wait_release;
-  if (mouse_y >= OVL25_DIFF_ACCEPT_H) goto wait_release;
-  if (mouse_x >= OVL25_DIFF_ACCEPT_W) goto wait_release;
-  running = 0;
 wait_release:
   (/* @casm form=sub-zero */ ov25_wait_for_mouse_release(0, running));
   if (running == 0) goto accept;
@@ -965,103 +1009,102 @@ cleanup:
   return result;
 }
 
+/* Map the nation index to the two-column card grid. */
 /* @casm-func addr=0x0992 seg=0x0000 size=51 save-regs=si locals="uint8_t pad_04[4]" label=ovl_25_thunk_2BC8 */
 void ov25_nation_card_origin(int16_t choice, int16_t *x, int16_t *y) {
-  /* @casm frame=enter save=si */
-  /* @casm wide=dx:ax */ int32_t signed_card = (int32_t)choice;
-  /* @casm loc=ax */ int16_t card = (int16_t)signed_card;
+  int32_t signed_card = (int32_t)choice;
+  int16_t card = (int16_t)signed_card;
   card -= (int16_t)(signed_card >> 16);
   card >>= 1;
   {
-    /* @casm loc=cx */ int16_t columns = OVL25_NATION_GRID_COLS;
+    int16_t columns = OVL25_NATION_GRID_COLS;
     /* @casm loc=dx */ int16_t row = card;
     card = choice;
-    /* @casm loc=bx */ int16_t saved_row = row;
+    int16_t saved_row = row;
     {
       /* @casm loc=dx */ int16_t column = card % columns;
-      /* @casm form=imul */ card = column * OVL25_NATION_CARD_DX;
+      card = column * OVL25_NATION_CARD_DX;
     }
     card += OVL25_NATION_CARD_X0;
-    {
-      /* @casm loc=si */ int16_t *output = x;
-      *output = card;
-    }
-    /* @casm form=imul */ card = saved_row * OVL25_NATION_CARD_DY;
+    *x = card;
+    card = saved_row * OVL25_NATION_CARD_DY;
   }
   card += OVL25_NATION_CARD_Y0;
-  {
-    /* @casm loc=bx */ int16_t *output = y;
-    *output = card;
-  }
+  *y = card;
   return;
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Redraw a nation card and, if selected, its outline and description. */
 /* @casm-func addr=0x09C6 seg=0x0000 size=376 save-regs=di,si locals="uint8_t text[80], int16_t text_y, int16_t x, int16_t y, uint8_t color" label=ovl_25_thunk_2BD6 */
 void ov25_draw_nation_card(int16_t choice) {
-  /* @casm frame=enter save=di,si */
   uint8_t text[80];
   int16_t text_y;
   int16_t x;
   int16_t y;
   uint8_t color;
 
-  if (choice >= 0) goto check_upper;
-  /* @casm branch=near */ goto done;
-check_upper:
-  if (choice <= OVL25_NATION_MAX_IDX) goto draw_card;
-  /* @casm branch=near */ goto done;
-
-draw_card:
+  if (choice < 0) {
+    /* @casm branch=near */ goto done;
+  }
+  if (choice > OVL25_NATION_MAX_IDX) {
+    /* @casm branch=near */ goto done;
+  }
   {
     /* @casm loc=cx */ int16_t *xp = &x;
-    (/* @casm form=far order=rtl */ ov25_nation_card_origin_trampoline(choice, xp, &y));
+    (/* @casm order=rtl */ ov25_nation_card_origin_trampoline(choice, xp, &y));
   }
-  ov25_blit_card_words(x, y, OVL25_NATION_CARD_W, OVL25_NATION_CARD_H, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment);
+  ov25_blit_card_words(x, y, OVL25_NATION_CARD_W, OVL25_NATION_CARD_H, ov25_screen.height, ov25_screen.stride,
+      ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset,
+      ov25_artwork.segment);
   {
-    /* @casm loc=bx */ uint16_t nation_idx = (uint16_t)choice;
-    /* @casm loc=al */ uint8_t nation_color = ov25_nation_colors[nation_idx];
+    uint16_t nation_idx = (uint16_t)choice;
+    uint8_t nation_color = ov25_nation_colors[nation_idx];
     color = nation_color;
-    /* @casm form=dir-rm */ if (display_lookup_primary_index == nation_idx) goto draw_selected;
-    /* @casm branch=near */ goto restore_clip;
-  draw_selected:
+    /* @casm form=dir-rm */ if (display_lookup_primary_index != nation_idx) {
+      /* @casm branch=near */ goto restore_clip;
+    }
     {
-      /* @casm loc=ax */ int16_t rx = x;
-      /* @casm loc=bx form=imm8 */ int16_t r2 = rx + OVL25_NATION_CARD_LAST_X;
-      /* @casm loc=cx form=imm8 */ int16_t bottom_y = y + OVL25_NATION_CARD_LAST_Y;
-      (/* @casm order=rtl */ ov25_draw_rect_outline(rx, r2, y, nation_color, bottom_y, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment));
+      int16_t rx = x;
+      int16_t r2 = rx + OVL25_NATION_CARD_LAST_X;
+      /* @casm loc=cx */ int16_t bottom_y = y + OVL25_NATION_CARD_LAST_Y;
+      (/* @casm order=rtl */ ov25_draw_rect_outline(rx, r2, y, nation_color, bottom_y, ov25_screen.height,
+          ov25_screen.stride, ov25_screen.offset, ov25_screen.segment));
     }
   }
   {
-    /* @casm loc=ax */ int16_t ty = y;
+    int16_t ty = y;
     /* @casm form=inc */ ++ty;
     /* @casm form=inc */ ++ty;
     text_y = ty;
   }
   text[0] = ASCII_NUL;
   {
-    /* @casm loc=bx */ uint16_t idx = (uint16_t)choice;
+    uint16_t idx = (uint16_t)choice;
     idx <<= 1;
-    /* @casm loc=si */ uint16_t saved_idx = idx;
+    uint16_t saved_idx = idx;
     (/* @casm order=rtl */ ov25_append_unit_type_format(text, *(uint16_t *)((uint8_t *)ov25_nation_title_ids + idx)));
     crt_strupr(text);
-    (/* @casm order=rtl */ crt_strcat(text, ov25_colon_nation));
-    (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_NATION_CARD_W, text_y, OVL25_COLOR_SHADOW));
+    crt_strcat(text, ov25_colon_nation);
+    (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_NATION_CARD_W, text_y,
+        OVL25_COLOR_SHADOW));
     {
-      /* @casm loc=ax form=sub-zero */ uint16_t color_word = color;
-      /* @casm loc=di */ uint16_t saved_color = color_word;
+      uint16_t color_word = color;
+      uint16_t saved_color = color_word;
       /* @casm loc=cx */ uint8_t *p = text;
-      (/* @casm order=rtl */ ov25_center_text(dos_make_far_ptr(dos_get_ss(), (uint16_t)p), x, OVL25_NATION_CARD_W, text_y, color_word));
+      (/* @casm order=rtl */ ov25_center_text(casm_stack_far_ptr(p), x, OVL25_NATION_CARD_W, text_y, color_word));
       {
-        /* @casm loc=ax form=sub-zero */ int16_t ty2 = *ov25_normal_font;
+        int16_t ty2 = *ov25_normal_font;
         ty2 -= y;
         ty2 = -ty2;
         ty2 += OVL25_NATION_DESC_Y_OFF;
         text_y = ty2;
       }
       text[0] = ASCII_NUL;
-      (/* @casm order=rtl */ ov25_append_unit_type_format(text, *(uint16_t *)((uint8_t *)ov25_nation_description_ids + saved_idx)));
-      (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_NATION_CARD_W, text_y, OVL25_COLOR_SHADOW));
+      (/* @casm order=rtl */ ov25_append_unit_type_format(text,
+          *(uint16_t *)((uint8_t *)ov25_nation_description_ids + saved_idx)));
+      (/* @casm order=rtl */ ov25_center_text(text, (/* @casm form=inc */ (x + 1)), OVL25_NATION_CARD_W, text_y,
+          OVL25_COLOR_SHADOW));
       ov25_center_text(text, x, OVL25_NATION_CARD_W, text_y, saved_color);
     }
   }
@@ -1071,6 +1114,7 @@ done:
   return;
 }
 
+/* Draw the nation selection heading, confirmation prompt and cards. */
 /* @casm-func addr=0x0B3E seg=0x0000 size=236 locals="int16_t heading_width, uint8_t text[80], int16_t choice, int16_t heading_x, uint8_t pad_58[2], int16_t heading_y, uint8_t pad_5c[2], int16_t subtitle_y, int16_t next_y, uint8_t font_color" label=ovl_25_thunk_2B58 */
 void ov25_draw_nation_menu(void) {
   int16_t heading_width;
@@ -1081,19 +1125,19 @@ void ov25_draw_nation_menu(void) {
   int16_t subtitle_y;
   int16_t next_y;
   uint8_t font_color;
-  /* @casm loc=al */ uint8_t font_h = *ov25_dialog_font;
+  uint8_t font_h = *ov25_dialog_font;
   /* @casm loc=cl form=wide-copy */ uint8_t font_h_copy = font_h;
-  /* @casm loc=ax */ int16_t top_y = (int16_t)(uint8_t)(font_h >> 1);
-  /* @casm form=imm16 */ top_y -= OVL25_NATION_HEADING_MID_Y;
+  int16_t top_y = (int16_t)(uint8_t)(font_h >> 1);
+  top_y -= OVL25_NATION_HEADING_MID_Y;
   top_y = -top_y;
   heading_y = top_y;
-  /* @casm loc=cx */ int16_t line_h = font_h_copy;
+  int16_t line_h = font_h_copy;
   /* @casm loc=dx */ int16_t saved_top = top_y;
   top_y += line_h;
-  /* @casm form=imm16 */ top_y += OVL25_DIFF_LINE_GAP;
+  top_y += OVL25_DIFF_LINE_GAP;
   subtitle_y = top_y;
   line_h += top_y;
-  /* @casm form=imm8 */ line_h += OVL25_DIFF_LINE_GAP;
+  line_h += OVL25_DIFF_LINE_GAP;
   next_y = line_h;
   font_color = OVL25_COLOR_HEADING_FG;
   (/* @casm order=rtl */ ov25_center_dialog(
@@ -1103,24 +1147,25 @@ void ov25_draw_nation_menu(void) {
       saved_top,
       OVL25_COLOR_HEADING_FG,
       OVL25_COLOR_HEADING_BG));
-  (/* @casm order=rtl */ ov25_center_dialog(find_nth_string_in_buf(ov25_nation_heading_ids[1]), 0, OVL25_NATION_CARD_X0, subtitle_y, OVL25_COLOR_HEADING_FG, OVL25_COLOR_HEADING_BG));
+  (/* @casm order=rtl */ ov25_center_dialog(find_nth_string_in_buf(ov25_nation_heading_ids[1]), 0,
+      OVL25_NATION_CARD_X0, subtitle_y, OVL25_COLOR_HEADING_FG, OVL25_COLOR_HEADING_BG));
   text[0] = ASCII_NUL;
   ov25_find_menu_text(text);
   ov25_append_unit_type_format(text, ov25_prompt_id);
   ov25_finish_menu_text(text);
-  (/* @casm order=rtl */ ov25_center_text(text, 0, OVL25_NATION_CARD_X0, OVL25_NATION_PROMPT_Y, OVL25_COLOR_HEADING_FG));
+  ov25_center_text(text, 0, OVL25_NATION_CARD_X0, OVL25_NATION_PROMPT_Y, OVL25_COLOR_HEADING_FG);
   ov25_restore_clip(0, 0, 0, VGA_SCREEN_HEIGHT, OVL25_NATION_CARD_X0, 0);
   choice = 0;
-draw_next_card:
-  (/* @casm form=far */ ov25_draw_nation_card_trampoline(choice));
-  /* @casm form=inc */ ++choice;
-  if (choice < EUROPEAN_NATION_COUNT) goto draw_next_card;
+  do {
+    ov25_draw_nation_card_trampoline(choice);
+    /* @casm form=inc */ ++choice;
+  } while (choice < EUROPEAN_NATION_COUNT);
   return;
 }
 
+/* Select the player nation using the artwork or the text-menu fallback. */
 /* @casm-func addr=0x0C2A seg=0x0000 size=546 locals="int16_t response, int16_t choice, int16_t old_choice, int16_t result, int16_t running, uint8_t pad_0c[2], int16_t card_x, int16_t delta, int16_t card_y, uint8_t palette[768], int16_t key" label=ovl_25_thunk_2B74 */
 int16_t ov25_choose_nation(void) {
-  /* @casm frame=enter */
   int16_t response;
   int16_t choice;
   int16_t old_choice;
@@ -1133,32 +1178,36 @@ int16_t ov25_choose_nation(void) {
   int16_t key;
 
   result = 1;
-  if (/* @casm form=or */ (/* @casm order=rtl */ ov25_load_menu_asset(ov25_nations_asset, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment, (ov25_menu_cursor = 0), (uint8_t __far *)palette)) == 0) goto graphics_menu;
+  if (/* @casm form=or */ (/* @casm order=rtl */ ov25_load_menu_asset(ov25_nations_asset, ov25_artwork.height,
+      ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment, (ov25_menu_cursor = 0),
+      (uint8_t __far *)palette)) == 0) goto graphics_menu;
   ov25_nation_count_setting = EUROPEAN_NATION_COUNT;
   {
-    /* @casm loc=bx form=lea */ uint8_t *section = ov25_game_dialog;
-    /* @casm loc=ax form=lea */ uint8_t *key_name = ov25_nation_dialog;
-    /* @casm loc=dx form=sub-zero */ uint16_t variant = 0;
-    /* @casm loc=ax */ int16_t picked = ov25_text_menu(section, key_name, variant);
+    /* @casm form=lea */ uint8_t *section = ov25_game_dialog;
+    /* @casm form=lea */ uint8_t *key_name = ov25_nation_dialog;
+    /* @casm form=sub-zero */ uint16_t variant = 0;
+    int16_t picked = ov25_text_menu(section, key_name, variant);
     response = picked;
     if (/* @casm form=or */ picked > 0) goto apply_text_choice;
     /* @casm branch=near */ goto cleanup;
   }
 apply_text_choice:
   {
-    /* @casm loc=al */ uint8_t picked_byte = (uint8_t)response;
+    uint8_t picked_byte = (uint8_t)response;
     /* @casm form=dec */ picked_byte--;
-    /* @casm loc=ax form=sub-zero */ uint16_t picked_word = picked_byte;
+    uint16_t picked_word = picked_byte;
     display_lookup_primary_index = picked_word;
-    /* @casm branch=near */ goto accept;
+    goto accept;
   }
 
 graphics_menu:
   draw_to_display_02632();
   ov25_upload_palette_far((uint8_t __far *)palette);
-  ov25_blit_card_words(0, 0, VGA_SCREEN_WIDTH, VGA_SCREEN_HEIGHT, ov25_screen.height, ov25_screen.stride, ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset, ov25_artwork.segment);
+  ov25_blit_card_words(0, 0, VGA_SCREEN_WIDTH, VGA_SCREEN_HEIGHT, ov25_screen.height, ov25_screen.stride,
+      ov25_screen.offset, ov25_screen.segment, ov25_artwork.height, ov25_artwork.stride, ov25_artwork.offset,
+      ov25_artwork.segment);
   ov25_restore_clip(0, 0, 0, VGA_SCREEN_HEIGHT, VGA_SCREEN_WIDTH, 0);
-  (/* @casm form=far */ ov25_nation_menu_trampoline());
+  ov25_nation_menu_trampoline();
   set_music_driver();
   running = 1;
 
@@ -1167,35 +1216,35 @@ input_loop:
   old_choice = ov25_menu_cursor;
   if (/* @casm form=or */ check_key_pressed() == 0) goto check_mouse;
   {
-    /* @casm loc=ax */ int16_t pressed = read_key();
+    int16_t pressed = read_key();
     key = pressed;
     if (pressed == KEY_SPACE) goto step_forward;
     /* @casm branch=near */ if (pressed > KEY_SPACE) goto extended_key;
     /* @casm branch=near */ if (pressed == KEY_ESCAPE) goto cleanup;
     if ((uint16_t)pressed > KEY_ESCAPE) goto check_mouse;
     {
-      /* @casm loc=al */ uint8_t low_key = (uint8_t)pressed;
+      uint8_t low_key = (uint8_t)pressed;
       low_key -= KEY_BACKSPACE;
       if (low_key == 0) goto step_backward;
       /* @casm form=dec */ low_key--;
       if (low_key == 0) goto step_forward;
-      low_key -= 4;
+      low_key -= OVL25_KEY_TAB_TO_ENTER;
       if (low_key != 0) goto check_mouse;
       running = 0;
     }
   check_mouse:
-    if (mouse_input_changed != 0) goto check_event;
-    /* @casm branch=near */ goto wait_release;
-  check_event:
-    if (mouse_any_event != 0) goto begin_cards;
-    /* @casm branch=near */ goto wait_release;
-  begin_cards:
+    if (mouse_input_changed == 0) {
+      /* @casm branch=near */ goto wait_release;
+    }
+    if (mouse_any_event == 0) {
+      /* @casm branch=near */ goto wait_release;
+    }
     choice = 0;
-    /* @casm branch=short pad=nop */ goto check_card;
+    /* @casm pad=nop */ goto check_card;
   step_backward:
     if (key == KEY_UP) goto step_two;
     {
-      /* @casm loc=ax */ int16_t step = OVL25_NATION_MAX_IDX;
+      int16_t step = OVL25_NATION_MAX_IDX;
     apply_delta:
       delta = step;
       {
@@ -1207,30 +1256,31 @@ input_loop:
         /* @casm loc=cx */ int16_t divisor = EUROPEAN_NATION_COUNT;
         /* @casm loc=dx */ int16_t rem = step % divisor;
         /* @casm loc=dl */ uint8_t rem_byte = (uint8_t)rem;
-        /* @casm loc=dx form=sub-zero */ uint16_t masked = rem_byte;
+        /* @casm loc=dx */ uint16_t masked = rem_byte;
         display_lookup_primary_index = masked;
       }
-      (/* @casm form=far */ ov25_draw_nation_card_trampoline(old_choice));
-      (/* @casm form=far */ ov25_draw_nation_card_trampoline(display_lookup_primary_index));
-      /* @casm branch=short */ goto check_mouse;
+      ov25_draw_nation_card_trampoline(old_choice);
+      ov25_draw_nation_card_trampoline(display_lookup_primary_index);
+      goto check_mouse;
     step_forward:
       if (key != KEY_DOWN) goto step_one;
     step_two:
       step = 2;
-      /* @casm branch=short pad=nop */ goto apply_delta;
+      /* @casm pad=nop */ goto apply_delta;
     step_one:
       step = 1;
-      /* @casm branch=short pad=nop */ goto apply_delta;
+      /* @casm pad=nop */ goto apply_delta;
     }
   extended_key:
+    /* Borland used a decrement/subtract chain for the BIOS arrow codes. */
     pressed -= KEY_UP;
     if (pressed == 0) goto step_backward;
-    pressed -= 3;
+    pressed -= OVL25_KEY_ARROW_GAP;
     if (pressed == 0) goto step_backward;
     /* @casm form=dec */ pressed--;
     /* @casm form=dec */ pressed--;
     if (pressed == 0) goto step_forward;
-    pressed -= 3;
+    pressed -= OVL25_KEY_ARROW_GAP;
     if (pressed == 0) goto step_forward;
     /* @casm pad=nop */ goto check_mouse;
   }
@@ -1239,27 +1289,25 @@ next_card:
   /* @casm form=inc */ choice++;
 check_card:
   {
-    /* @casm loc=ax */ int16_t limit = branchless_dec_if_zero_i16(ov25_multi_nations, OVL25_NATION_MULTI_MAX);
-    if (limit <= choice) goto check_cancel_area;
+    int16_t limit = branchless_dec_if_zero_i16(ov25_multi_nations, OVL25_NATION_MULTI_MAX);
+    if (limit <= choice) goto check_accept_area;
   }
   {
     /* @casm loc=cx */ int16_t *xp = &card_x;
-    (/* @casm form=far order=rtl */ ov25_nation_card_origin_trampoline(choice, xp, &card_y));
+    (/* @casm order=rtl */ ov25_nation_card_origin_trampoline(choice, xp, &card_y));
   }
-  if (/* @casm form=or */ check_rect_contains_07E8(card_x, card_y, OVL25_NATION_CARD_W, OVL25_NATION_CARD_H) == 0) goto next_card;
+  if (/* @casm form=or */ check_rect_contains_07E8(card_x, card_y, OVL25_NATION_CARD_W,
+      OVL25_NATION_CARD_H) == 0) goto next_card;
   old_choice = display_lookup_primary_index;
-  {
-    /* @casm loc=ax form=sub-zero */ uint16_t picked_nation = (uint8_t)choice;
-    display_lookup_primary_index = picked_nation;
-  }
-  (/* @casm form=far */ ov25_draw_nation_card_trampoline(old_choice));
-  (/* @casm form=far */ ov25_draw_nation_card_trampoline(display_lookup_primary_index));
-  /* @casm branch=short pad=nop */ goto next_card;
+  display_lookup_primary_index = (uint8_t)choice;
+  ov25_draw_nation_card_trampoline(old_choice);
+  ov25_draw_nation_card_trampoline(display_lookup_primary_index);
+  /* @casm pad=nop */ goto next_card;
 
-check_cancel_area:
-  if (mouse_click_event == 0) goto wait_release;
-  if (mouse_x >= OVL25_NATION_CARD_X0) goto wait_release;
-  running = 0;
+check_accept_area:
+  if (mouse_click_event != 0 && mouse_x < OVL25_NATION_CARD_X0) {
+    running = 0;
+  }
 wait_release:
   (/* @casm form=sub-zero */ ov25_wait_for_mouse_release(0, running));
   if (running == 0) goto accept;
@@ -1271,35 +1319,38 @@ cleanup:
   ov25_restore_default_palette();
   return result;
 }
-/* @casm-thunk target=0x1a1f:0xb58 label=loc_0E4C */
-/* @casm-thunk target=0x1a1f:0xb82 label=loc_0E51 */
-/* @casm-thunk target=0x1a1f:0xb90 label=loc_0E56 */
-/* @casm-thunk target=0x1a1f:0xb9e label=loc_0E5B */
-/* @casm-thunk target=0x1a1f:0xbac label=loc_0E60 */
-/* @casm-thunk target=0x1a1f:0xbba label=loc_0E65 */
-/* @casm-thunk target=0x1a1f:0xbc8 label=loc_0E6A */
-/* @casm-thunk target=0x1a1f:0xbd6 label=loc_0E6F */
-/* @casm-thunk target=0x1a1f:0xbf2 label=loc_0E74 */
+
+/* Far dispatch entries for the menu routines above. */
+/* @casm-thunk target=0x1a1f:0xb58 label=nation_menu_entry */
+/* @casm-thunk target=0x1a1f:0xb82 label=customization_card_origin_entry */
+/* @casm-thunk target=0x1a1f:0xb90 label=difficulty_card_origin_entry */
+/* @casm-thunk target=0x1a1f:0xb9e label=draw_customization_card_entry */
+/* @casm-thunk target=0x1a1f:0xbac label=draw_difficulty_card_entry */
+/* @casm-thunk target=0x1a1f:0xbba label=draw_customization_menu_entry */
+/* @casm-thunk target=0x1a1f:0xbc8 label=nation_card_origin_entry */
+/* @casm-thunk target=0x1a1f:0xbd6 label=draw_nation_card_entry */
+/* @casm-thunk target=0x1a1f:0xbf2 label=draw_difficulty_menu_entry */
 /* @casm-pad bytes=1 byte=0x00 */
 
+/* Reserved configuration initialization entry. */
 /* @casm-func addr=0x0E7A seg=0x0000 size=1 no-prologue label=ovl_25_thunk_2C00 */
 void ov25_config_init_noop(void) {
   return;
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Advance the option cursor to a delimiter, keeping it before the final NUL for the caller. */
 /* @casm-func addr=0x0E7C seg=0x00E7 size=71 reg-args=ax,bx spill-args=delimiter,cursor save-regs=si locals="int16_t found" label=ovl_25_thunk_2C0E */
 int16_t ov25_scan_option_delimiter(uint16_t delimiter, struct Ov25Cursor *cursor) {
-  /* @casm frame=enter save=si */
   int16_t found;
-  /* @casm loc=si */ uint8_t *current;
-  /* @casm loc=bx */ struct Ov25Cursor *scan;
+  uint8_t *current;
+  struct Ov25Cursor *scan;
 
   found = 0;
-  /* @casm branch=short */ goto next_character;
+  goto next_character;
 compare_character:
   {
-    /* @casm loc=al */ uint8_t target = (uint8_t)delimiter;
+    uint8_t target = (uint8_t)delimiter;
     /* @casm form=dir-rm */ if (*current == target) goto check_delimiter;
   }
   /* @casm form=inc */ scan->current++;
@@ -1308,81 +1359,80 @@ next_character:
   current = scan->current;
   if (*current != ASCII_NUL) goto compare_character;
 check_delimiter:
-  if ((uint8_t)delimiter == ASCII_NUL) goto check_end;
-  {
-    /* @casm loc=al */ uint8_t target = (uint8_t)delimiter;
-    /* @casm form=dir-rm */ if (*current != target) goto check_end;
+  if ((uint8_t)delimiter != ASCII_NUL) {
+    uint8_t target = (uint8_t)delimiter;
+    /* @casm form=dir-rm */ if (*current == target) {
+      /* @casm form=inc */ scan->current++;
+      found = 1;
+    }
   }
-  /* @casm form=inc */ scan->current++;
-  found = 1;
-check_end:
   scan = cursor;
   current = scan->current;
-  if (*current != ASCII_NUL) goto done;
-  /* @casm form=dec */ scan->current--;
-done:
+  if (*current == ASCII_NUL) {
+    /* @casm form=dec */ scan->current--;
+  }
   return found;
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Interpret a case-insensitive command-line option and consume any path suffix. */
 /* @casm-func addr=0x0EC4 seg=0x00E7 size=308 locals="uint8_t pad_02[2], int16_t character" label=ovl_25_thunk_2C1C */
 void ov25_parse_option(struct Ov25Cursor *cursor, uint8_t *executable_name) {
-  /* @casm frame=enter */
   int16_t character;
-  /* @casm loc=ax */ int16_t option;
+  int16_t option;
 
   {
-    /* @casm loc=bx */ struct Ov25Cursor *scan = cursor;
-    /* @casm loc=bx */ uint8_t *text = scan->current;
-    /* @casm loc=al */ int8_t first = (int8_t)*text;
+    struct Ov25Cursor *scan = cursor;
+    uint8_t *text = scan->current;
+    int8_t first = (int8_t)*text;
     option = first;
-    /* @casm loc=bx */ int16_t index = option;
+    int16_t index = option;
     character = index;
-    if (/* @casm form=test */ (ov25_ctype[index] & OVL25_CTYPE_LOWER_MASK) == 0) goto unchanged;
+    if ((ov25_ctype[index] & OVL25_CTYPE_LOWER_MASK) == 0) goto unchanged;
     option -= OVL25_ASCII_CASE_DELTA;
-    /* @casm branch=near */ goto dispatch;
+    goto dispatch;
   }
 unchanged:
   {
-    /* @casm loc=bx */ struct Ov25Cursor *scan = cursor;
-    /* @casm loc=bx */ uint8_t *text = scan->current;
-    /* @casm loc=al */ int8_t first = (int8_t)*text;
+    struct Ov25Cursor *scan = cursor;
+    uint8_t *text = scan->current;
+    int8_t first = (int8_t)*text;
     option = first;
   }
-  /* @casm branch=near pad=nop */ goto dispatch;
+  /* @casm pad=nop */ goto dispatch;
 
 config_slot:
-  if (/* @casm form=or */ (/* @casm form=far */ ov25_option_delimiter(cursor, ':')) != 0) goto set_slot;
-  /* @casm branch=near */ goto done;
-set_slot:
+  if (/* @casm form=or */ (ov25_option_delimiter(cursor, ':')) == 0) {
+    /* @casm branch=near */ goto done;
+  }
   ov25_runtime_slot_char = 'N';
   {
-    /* @casm loc=bx */ struct Ov25Cursor *scan = cursor;
-    /* @casm loc=al form=sub-zero */ uint8_t end_delimiter = ASCII_NUL;
-    (/* @casm form=far */ ov25_option_delimiter(scan, end_delimiter));
+    struct Ov25Cursor *scan = cursor;
+    /* @casm form=sub-zero */ uint8_t end_delimiter = ASCII_NUL;
+    ov25_option_delimiter(scan, end_delimiter);
   }
-  /* @casm branch=near pad=nop */ goto done;
+  /* @casm pad=nop */ goto done;
 
 debug:
   ov25_option_d_byte = 1;
   ov25_option_d_word = 1;
-  /* @casm branch=near */ goto done;
+  goto done;
 multi:
   ov25_multi_nations = 1;
-  /* @casm branch=near pad=nop */ goto done;
+  /* @casm pad=nop */ goto done;
 locale:
   ov25_option_l = 1;
-  /* @casm branch=near pad=nop */ goto done;
+  /* @casm pad=nop */ goto done;
 
 map_path:
-  if (/* @casm form=or */ (/* @casm form=far */ ov25_option_delimiter(cursor, ':')) == 0) goto map_enabled;
-  (/* @casm order=rtl */ crt_strcpy(ov25_path_buffer, cursor->current));
-  {
-    /* @casm loc=bx */ struct Ov25Cursor *scan = cursor;
-    /* @casm loc=al form=sub-zero */ uint8_t end_delimiter = ASCII_NUL;
-    (/* @casm form=far */ ov25_option_delimiter(scan, end_delimiter));
+  if (/* @casm form=or */ (ov25_option_delimiter(cursor, ':')) != 0) {
+    (/* @casm order=rtl */ crt_strcpy(ov25_path_buffer, cursor->current));
+    {
+      struct Ov25Cursor *scan = cursor;
+      /* @casm form=sub-zero */ uint8_t end_delimiter = ASCII_NUL;
+      ov25_option_delimiter(scan, end_delimiter);
+    }
   }
-map_enabled:
   ov25_option_m = 1;
   return;
 
@@ -1391,16 +1441,16 @@ option_o:
   /* @casm pad=nop */ return;
 
 program_path:
-  if (/* @casm form=or */ (/* @casm form=far */ ov25_option_delimiter(cursor, ':')) == 0) goto default_path;
-  (/* @casm order=rtl */ crt_strcpy(ov25_locale_path, cursor->current));
-  {
-    /* @casm loc=bx */ struct Ov25Cursor *scan = cursor;
-    /* @casm loc=al form=sub-zero */ uint8_t end_delimiter = ASCII_NUL;
-    (/* @casm form=far */ ov25_option_delimiter(scan, end_delimiter));
+  if (/* @casm form=or */ (ov25_option_delimiter(cursor, ':')) != 0) {
+    (/* @casm order=rtl */ crt_strcpy(ov25_locale_path, cursor->current));
+    {
+      struct Ov25Cursor *scan = cursor;
+      /* @casm form=sub-zero */ uint8_t end_delimiter = ASCII_NUL;
+      ov25_option_delimiter(scan, end_delimiter);
+    }
+    goto path_enabled;
   }
-  /* @casm branch=short */ goto path_enabled;
-default_path:
-  (/* @casm order=rtl */ ov25_extract_directory(executable_name, ov25_locale_path));
+  ov25_extract_directory(executable_name, ov25_locale_path);
 path_enabled:
   ov25_option_p = 1;
   /* @casm pad=nop */ return;
@@ -1430,34 +1480,40 @@ done:
   return;
 }
 
+/* Read the seven configuration words in order, retaining defaults if the file is short. */
 /* @casm-func addr=0x0FF8 seg=0x0000 size=209 locals="struct CrtStream *stream" label=ovl_25_thunk_2C2A */
 void ov25_load_configuration(void) {
-  /* @casm frame=enter */
   struct CrtStream *stream;
   {
-    /* @casm loc=ax */ struct CrtStream *opened = fwd_04AE_with_zero(ov25_config_filename, ov25_config_read_mode);
+    struct CrtStream *opened = fwd_04AE_with_zero(ov25_config_filename, ov25_config_read_mode);
     stream = opened;
     /* @casm branch=near */ if (/* @casm form=or */ opened == 0) goto close_stream;
-    /* @casm branch=near */ if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[0], 2, 1, opened) == 0) goto close_stream;
+    /* @casm branch=near */ if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[0],
+        OVL25_DISK_WORD_BYTES, 1, opened) == 0) goto close_stream;
   }
-  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[1], 2, 1, stream) == 0) goto close_stream;
-  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[2], 2, 1, stream) == 0) goto close_stream;
-  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[3], 2, 1, stream) == 0) goto close_stream;
-  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[4], 2, 1, stream) == 0) goto close_stream;
-  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[5], 2, 1, stream) == 0) goto close_stream;
-  crt_fread((uint8_t *)&ov25_config_words[6], 2, 1, stream);
+  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[1], OVL25_DISK_WORD_BYTES, 1,
+      stream) == 0) goto close_stream;
+  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[2], OVL25_DISK_WORD_BYTES, 1,
+      stream) == 0) goto close_stream;
+  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[3], OVL25_DISK_WORD_BYTES, 1,
+      stream) == 0) goto close_stream;
+  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[4], OVL25_DISK_WORD_BYTES, 1,
+      stream) == 0) goto close_stream;
+  if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_config_words[5], OVL25_DISK_WORD_BYTES, 1,
+      stream) == 0) goto close_stream;
+  crt_fread((uint8_t *)&ov25_config_words[6], OVL25_DISK_WORD_BYTES, 1, stream);
 close_stream:
-  if (stream == 0) goto slot_lookup;
-  file_close_impl(stream);
-slot_lookup:
+  if (stream != 0) {
+    file_close_impl(stream);
+  }
   ov25_runtime_slot_char = ov25_slot_type_from_word(ov25_config_words[1]);
   return;
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Initialize the runtime, environment and startup options, then enter the game. */
 /* @casm-func addr=0x10CA seg=0x0000 size=209 save-regs=di,si locals="uint8_t *cursor, int16_t arg_index, int16_t startup_zero, int16_t startup_mode" label=ovl_25_thunk_0000 */
 void ov25_program_start(int16_t argc, struct Ov25Cursor *argv) {
-  /* @casm frame=enter save=di,si */
   uint8_t *cursor;
   int16_t arg_index;
   int16_t startup_zero;
@@ -1468,24 +1524,23 @@ void ov25_program_start(int16_t argc, struct Ov25Cursor *argv) {
   stack_fill_zero();
   crt_init_io();
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    /* @casm form=sub-zero */ int16_t zero = 0;
     startup_zero = zero;
     ov25_startup_flag = zero;
   }
   {
-    /* @casm loc=ax */ uint8_t *env_value = crt_getenv(ov25_env_name);
+    uint8_t *env_value = crt_getenv(ov25_env_name);
     cursor = env_value;
-    if (/* @casm form=or */ crt_stricmp(env_value, ov25_env_multi) != 0) goto init_config;
+    if (/* @casm form=or */ crt_stricmp(env_value, ov25_env_multi) == 0) {
+      ov25_multi_nations = 1;
+    }
   }
-  ov25_multi_nations = 1;
-
-init_config:
-  (/* @casm form=far */ ov25_startup_first());
-  (/* @casm form=far */ ov25_startup_second());
+  ov25_startup_first();
+  ov25_startup_second();
   arg_index = 1;
-  /* @casm branch=short */ goto check_argc;
+  goto check_argc;
 parse_option:
-  (/* @casm form=far order=rtl */ ov25_parse_option_trampoline((struct Ov25Cursor *)&cursor, argv->current));
+  (/* @casm order=rtl */ ov25_parse_option_trampoline((struct Ov25Cursor *)&cursor, argv->current));
   /* @casm form=inc */ cursor++;
 check_char:
   if (*cursor != ASCII_NUL) goto parse_option;
@@ -1493,74 +1548,76 @@ next_arg:
   /* @casm form=inc */ ++arg_index;
 check_argc:
   {
-    /* @casm loc=ax */ int16_t count = argc;
+    int16_t count = argc;
     if (arg_index >= count) goto run_game;
   }
   {
     /* @casm loc=bx */ uint16_t offset = (uint16_t)arg_index;
     offset <<= 1;
-    /* @casm loc=si */ uint8_t *arg_bytes = (uint8_t *)argv;
-    /* @casm loc=di */ uint8_t *arg_text = ((struct Ov25Cursor *)(arg_bytes + offset))->current;
-    /* @casm loc=ax */ int16_t first_char = (int16_t)(int8_t)*arg_text;
-    /* @casm loc=di */ uint16_t saved_offset;
+    uint8_t *arg_bytes = (uint8_t *)argv;
+    uint8_t *arg_text = ((struct Ov25Cursor *)(arg_bytes + offset))->current;
+    int16_t first_char = (int16_t)(int8_t)*arg_text;
+    uint16_t saved_offset;
     saved_offset = offset;
-    if (/* @casm form=or */ (/* @casm order=rtl */ crt_file_error_check(ov25_option_prefixes, first_char)) == 0) goto next_arg;
+    if (/* @casm form=or */ (/* @casm order=rtl */ crt_file_error_check(ov25_option_prefixes,
+        first_char)) == 0) goto next_arg;
     arg_bytes += saved_offset;
     cursor = ((struct Ov25Cursor *)arg_bytes)->current;
-    /* @casm branch=short */ goto check_char;
+    goto check_char;
   }
 
 run_game:
   crt_strcpy(ov25_path_buffer, ov25_default_exe);
   ov25_startup_main();
-  if (ov25_exit_value == 0) goto done;
-  ov25_print_exit_value(ov25_exit_format, ov25_exit_value);
-done:
+  if (ov25_exit_value != 0) {
+    ov25_print_exit_value(ov25_exit_format, ov25_exit_value);
+  }
   return;
 }
 /* @casm-pad bytes=1 byte=0x90 */
-/* @casm-thunk target=0x1a1f:0xc00 label=loc_119C */
+/* @casm-thunk target=0x1a1f:0xc00 label=startup_first_entry */
 /* @casm-thunk target=0x1a1f:0x0c0e */
-/* @casm-thunk target=0x1a1f:0xc1c label=loc_11A6 */
-/* @casm-thunk target=0x1a1f:0xc2a label=loc_11AB */
+/* @casm-thunk target=0x1a1f:0xc1c label=parse_option_entry */
+/* @casm-thunk target=0x1a1f:0xc2a label=startup_second_entry */
 
-/* @casm-func addr=0x11B0 seg=0x0000 size=87 cc=near-caller no-prologue label=loc_11B0 */
+/* Copy the live map dimensions and storage handles into the four layer descriptors. */
+/* @casm-func addr=0x11B0 seg=0x0000 size=87 cc=near-caller no-prologue label=refresh_layer_descriptors_entry */
 void ov25_refresh_layer_descriptors(void) {
   {
-    /* @casm loc=ax */ uint16_t width = map_size_x;
+    uint16_t width = map_size_x;
     ov25_map_layers[3].width = width;
     ov25_map_layers[2].width = width;
     ov25_map_layers[1].width = width;
     ov25_map_layers[0].width = width;
   }
   {
-    /* @casm loc=ax */ uint16_t height = map_size_y;
+    uint16_t height = map_size_y;
     ov25_map_layers[3].height = height;
     ov25_map_layers[2].height = height;
     ov25_map_layers[1].height = height;
     ov25_map_layers[0].height = height;
   }
   {
-    /* @casm loc=ax */ uint16_t low_0 = ov25_layer_handle_words[0].low;
-    /* @casm loc=dx */ uint16_t high_0 = ov25_layer_handle_words[0].high;
+    uint16_t low_0 = ov25_layer_handle_words[0].low;
+    uint16_t high_0 = ov25_layer_handle_words[0].high;
     ov25_map_layers[0].storage_low = low_0;
     ov25_map_layers[0].storage_high = high_0;
   }
   {
-    /* @casm loc=ax */ uint16_t low_1 = ov25_layer_handle_words[1].low;
-    /* @casm loc=dx */ uint16_t high_1 = ov25_layer_handle_words[1].high;
+    uint16_t low_1 = ov25_layer_handle_words[1].low;
+    uint16_t high_1 = ov25_layer_handle_words[1].high;
     ov25_map_layers[1].storage_low = low_1;
     ov25_map_layers[1].storage_high = high_1;
   }
   {
-    /* @casm loc=ax */ uint16_t low_2 = ov25_layer_handle_words[2].low;
-    /* @casm loc=dx */ uint16_t high_2 = ov25_layer_handle_words[2].high;
+    uint16_t low_2 = ov25_layer_handle_words[2].low;
+    uint16_t high_2 = ov25_layer_handle_words[2].high;
     ov25_map_layers[2].storage_low = low_2;
     ov25_map_layers[2].storage_high = high_2;
   }
   {
-    /* @casm loc=ax */ uint16_t low_3 = ov25_layer_handle_words[3].low;
-    /* @casm loc=dx */ uint16_t high_3 = ov25_layer_handle_words[3].high;
+    uint16_t low_3 = ov25_layer_handle_words[3].low;
+    uint16_t high_3 = ov25_layer_handle_words[3].high;
     ov25_map_layers[3].storage_low = low_3;
     ov25_map_layers[3].storage_high = high_3;
   }
@@ -1568,65 +1625,65 @@ void ov25_refresh_layer_descriptors(void) {
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Allocate all four map layers, reporting failure immediately if any allocation is null. */
 /* @casm-func addr=0x1208 seg=0x0000 size=198 reg-args=ax spill-args=force_full_size locals="int16_t result" label=ovl_25_thunk_2C72 */
 int16_t ov25_allocate_map_layers(int16_t force_full_size) {
-  /* @casm frame=enter */
   int16_t result;
 
   result = 1;
-  if (ov25_large_map == 0) goto compute_size;
-  ov25_allocation_low = OVL25_MAP_LARGE_ALLOC_BYTES;
-  ov25_allocation_high = 0;
-  /* @casm branch=short pad=nop */ goto check_force;
-compute_size:
+  if (ov25_large_map != 0) {
+    ov25_allocation_low = OVL25_MAP_LARGE_ALLOC_BYTES;
+    ov25_allocation_high = 0;
+    /* @casm pad=nop */ goto check_force;
+  }
   {
-    /* @casm loc=ax */ int16_t height = ov25_dimensions.height;
-    /* @casm loc=ax */ int16_t product = height * (int16_t)ov25_dimensions.width;
-    /* @casm wide=dx:ax */ int32_t extended = (int32_t)product;
+    int16_t height = ov25_dimensions.height;
+    int16_t product = height * (int16_t)ov25_dimensions.width;
+    int32_t extended = (int32_t)product;
     ov25_allocation_low = (uint16_t)extended;
     ov25_allocation_high = (uint16_t)(extended >> 16);
   }
 check_force:
-  if (force_full_size == 0) goto allocate;
-  ov25_allocation_low = OVL25_MAP_FULL_ALLOC_BYTES;
-  ov25_allocation_high = 0;
+  if (force_full_size != 0) {
+    ov25_allocation_low = OVL25_MAP_FULL_ALLOC_BYTES;
+    ov25_allocation_high = 0;
+  }
 
-allocate:
   ov25_layer_width = OVL25_LAYER_TILE_W;
   ov25_layer_height = OVL25_LAYER_TILE_H;
   {
-    /* @casm loc=ax */ uint16_t size_low = ov25_allocation_low;
-    /* @casm wide=dx:ax */ uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
+    uint16_t size_low = ov25_allocation_low;
+    uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
     ov25_layer_handle_words[0].low = (uint16_t)handle;
     ov25_layer_handle_words[0].high = (uint16_t)(handle >> 16);
-    /* @casm loc=ax */ uint16_t non_null = (uint16_t)(handle >> 16);
+    uint16_t non_null = (uint16_t)(handle >> 16);
     non_null |= ov25_layer_handle_words[0].low;
     if (non_null == 0) goto done;
   }
   {
-    /* @casm loc=ax */ uint16_t size_low = ov25_allocation_low;
-    /* @casm wide=dx:ax */ uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
+    uint16_t size_low = ov25_allocation_low;
+    uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
     ov25_layer_handle_words[1].low = (uint16_t)handle;
     ov25_layer_handle_words[1].high = (uint16_t)(handle >> 16);
-    /* @casm loc=ax */ uint16_t non_null = (uint16_t)(handle >> 16);
+    uint16_t non_null = (uint16_t)(handle >> 16);
     non_null |= ov25_layer_handle_words[1].low;
     if (non_null == 0) goto done;
   }
   {
-    /* @casm loc=ax */ uint16_t size_low = ov25_allocation_low;
-    /* @casm wide=dx:ax */ uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
+    uint16_t size_low = ov25_allocation_low;
+    uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
     ov25_layer_handle_words[2].low = (uint16_t)handle;
     ov25_layer_handle_words[2].high = (uint16_t)(handle >> 16);
-    /* @casm loc=ax */ uint16_t non_null = (uint16_t)(handle >> 16);
+    uint16_t non_null = (uint16_t)(handle >> 16);
     non_null |= ov25_layer_handle_words[2].low;
     if (non_null == 0) goto done;
   }
   {
-    /* @casm loc=ax */ uint16_t size_low = ov25_allocation_low;
-    /* @casm wide=dx:ax */ uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
+    uint16_t size_low = ov25_allocation_low;
+    uint32_t handle = ov25_allocate_layer_words(ov25_allocation_high, size_low);
     ov25_layer_handle_words[3].low = (uint16_t)handle;
     ov25_layer_handle_words[3].high = (uint16_t)(handle >> 16);
-    /* @casm loc=ax */ uint16_t non_null = (uint16_t)(handle >> 16);
+    uint16_t non_null = (uint16_t)(handle >> 16);
     non_null |= ov25_layer_handle_words[3].low;
     if (non_null == 0) goto done;
   }
@@ -1641,29 +1698,29 @@ uint16_t ov25_constant_one(void) {
   return 1;
 }
 
+/* Record whether the requested map exceeds the supported cell count. */
 /* @casm-func addr=0x12D2 seg=0x011B size=68 locals="int16_t result" label=ovl_25_thunk_2C64 */
 int16_t ov25_validate_map_area(void) {
-  /* @casm frame=enter */
   int16_t result;
 
   result = 1;
-  if (ov25_area > 12000L) goto large;
+  if (ov25_area > (int32_t)OVL25_MAP_AREA_LARGE_LIMIT) goto large;
   ov25_large_map = 0;
-  /* @casm branch=short */ goto test_large;
+  goto test_large;
 large:
   ov25_large_map = 1;
 test_large:
-  if (ov25_large_map == 0) goto accepted;
-  ov25_map_error = OVL25_MAP_ERR_TOO_LARGE;
-  return result;
-accepted:
+  if (ov25_large_map != 0) {
+    ov25_map_error = OVL25_MAP_ERR_TOO_LARGE;
+    return result;
+  }
   result = 0;
   return result;
 }
 
+/* Read dimensions, version and terrain/feature/auxiliary data; retain the first error. */
 /* @casm-func addr=0x1316 seg=0x0000 size=320 locals="int16_t result, int16_t version, struct CrtStream *stream" label=ovl_25_thunk_2C8E */
 int16_t ov25_read_map(void) {
-  /* @casm frame=enter */
   int16_t result;
   int16_t version;
   struct CrtStream *stream;
@@ -1671,65 +1728,70 @@ int16_t ov25_read_map(void) {
   result = 1;
   ov25_build_map_path(ov25_map_filename, ov25_path_buffer, ov25_path_buffer);
   {
-    /* @casm loc=ax */ struct CrtStream *opened = (/* @casm form=lea */ ov25_open_map_file(ov25_map_read_mode, ov25_path_buffer));
+    struct CrtStream *opened = (/* @casm form=lea */ ov25_open_map_file(ov25_map_read_mode, ov25_path_buffer));
     stream = opened;
-    if (/* @casm form=or */ opened != 0) goto read_header;
-    ov25_map_error = OVL25_MAP_ERR_OPEN;
-    /* @casm branch=near pad=nop */ goto close_stream;
-read_header:
-    if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_dimensions, 4, 1, opened) != 0) goto read_version;
+    if (/* @casm form=or */ opened == 0) {
+      ov25_map_error = OVL25_MAP_ERR_OPEN;
+      /* @casm pad=nop */ goto close_stream;
+    }
+    if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_dimensions, OVL25_MAP_DIMENSION_BYTES, 1,
+        opened) != 0) goto read_version;
   }
 header_error:
   ov25_map_error = OVL25_MAP_ERR_HEADER;
-  /* @casm branch=near pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 read_version:
-  if (/* @casm form=or */ (/* @casm order=rtl */ crt_fread((uint8_t *)&version, 2, 1, stream)) == 0) goto header_error;
+  if (/* @casm form=or */ (/* @casm order=rtl */ crt_fread((uint8_t *)&version, OVL25_DISK_WORD_BYTES, 1,
+      stream)) == 0) goto header_error;
   if (version <= OVL25_MAP_VERSION_CURRENT && version >= OVL25_MAP_VERSION_CURRENT) goto version_ok;
   if (ov25_map_version < 0) goto version_ok;
   ov25_map_error = OVL25_MAP_ERR_VERSION;
-  /* @casm branch=near pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 
 version_ok:
   ov25_map_version = version;
   ov25_area = (int32_t)(int16_t)ov25_dimensions.height * (int32_t)(int16_t)ov25_dimensions.width;
   {
-    /* @casm loc=ax */ int16_t validation = (/* @casm form=far */ ov25_validate_area_trampoline());
+    int16_t validation = (ov25_validate_area_trampoline());
     /* @casm branch=near */ if (/* @casm form=or */ validation != 0) goto close_stream;
     /* @casm form=dir-rm */ if (ov25_large_map != validation) goto success;
     {
-      /* @casm loc=ax */ int16_t zero_count = validation;
-      /* @casm wide=dx:ax */ int32_t count = (/* @casm order=ltr */ ov25_read_layer_words(ov25_area_low, ov25_area_high, stream, 1, zero_count, ov25_layer_handle_words[0].low, ov25_layer_handle_words[0].high));
+      int16_t zero_count = validation;
+      int32_t count = (ov25_read_layer_words(ov25_area_low, ov25_area_high, stream, 1, zero_count,
+          ov25_layer_handle_words[0].low, ov25_layer_handle_words[0].high));
       /* @casm loc=dx */ uint16_t non_zero = (uint16_t)(count >> 16);
-      /* @casm form=dir-r */ non_zero |= (uint16_t)count;
+      non_zero |= (uint16_t)count;
       if (non_zero != 0) goto read_features;
     }
   }
   ov25_map_error = OVL25_MAP_ERR_TERRAIN;
-  /* @casm branch=short pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 
 read_features:
   {
-    /* @casm wide=dx:ax */ int32_t count = (/* @casm order=ltr */ ov25_read_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0, ov25_layer_handle_words[1].low, ov25_layer_handle_words[1].high));
+    int32_t count = (ov25_read_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0,
+        ov25_layer_handle_words[1].low, ov25_layer_handle_words[1].high));
     /* @casm loc=dx */ uint16_t non_zero = (uint16_t)(count >> 16);
-    /* @casm form=dir-r */ non_zero |= (uint16_t)count;
+    non_zero |= (uint16_t)count;
     if (non_zero != 0) goto read_auxiliary;
   }
   ov25_map_error = OVL25_MAP_ERR_FEATURES;
-  /* @casm branch=short pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 
 read_auxiliary:
   {
-    /* @casm wide=dx:ax */ int32_t count = (/* @casm order=ltr */ ov25_read_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0, ov25_layer_handle_words[2].low, ov25_layer_handle_words[2].high));
+    int32_t count = (ov25_read_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0,
+        ov25_layer_handle_words[2].low, ov25_layer_handle_words[2].high));
     /* @casm loc=dx */ uint16_t non_zero = (uint16_t)(count >> 16);
-    /* @casm form=dir-r */ non_zero |= (uint16_t)count;
+    non_zero |= (uint16_t)count;
     if (non_zero != 0) goto success;
   }
   ov25_map_error = OVL25_MAP_ERR_AUX;
-  /* @casm branch=short pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 
 success:
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    /* @casm form=sub-zero */ int16_t zero = 0;
     result = zero;
     ov25_map_error = zero;
     ov25_refresh_layer_descriptors();
@@ -1739,9 +1801,9 @@ close_stream:
   return result;
 }
 
+/* Write the DOS map header and three persistent layers. */
 /* @casm-func addr=0x1456 seg=0x0000 size=266 locals="int16_t result, int16_t version, struct CrtStream *stream" */
 int16_t ov25_write_map(void) {
-  /* @casm frame=enter */
   int16_t result;
   int16_t version;
   struct CrtStream *stream;
@@ -1749,56 +1811,61 @@ int16_t ov25_write_map(void) {
   result = 1;
   ov25_build_map_path(ov25_map_filename, ov25_path_buffer, ov25_path_buffer);
   {
-    /* @casm loc=ax */ struct CrtStream *opened = (/* @casm form=lea */ ov25_open_map_file(ov25_map_write_mode, ov25_path_buffer));
+    struct CrtStream *opened = (/* @casm form=lea */ ov25_open_map_file(ov25_map_write_mode, ov25_path_buffer));
     stream = opened;
-    if (/* @casm form=or */ opened != 0) goto write_header;
-    ov25_map_error = OVL25_MAP_ERR_OPEN;
-    /* @casm branch=near pad=nop */ goto close_stream;
-write_header:
-    if (/* @casm form=or */ crt_fwrite((uint8_t *)&ov25_dimensions, 4, 1, opened) != 0) goto write_version;
+    if (/* @casm form=or */ opened == 0) {
+      ov25_map_error = OVL25_MAP_ERR_OPEN;
+      /* @casm pad=nop */ goto close_stream;
+    }
+    if (/* @casm form=or */ crt_fwrite((uint8_t *)&ov25_dimensions, OVL25_MAP_DIMENSION_BYTES, 1,
+        opened) != 0) goto write_version;
   }
 header_error:
   ov25_map_error = OVL25_MAP_ERR_HEADER;
-  /* @casm branch=near pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 
 write_version:
   version = ov25_map_version;
-  if (/* @casm form=or */ (/* @casm order=rtl */ crt_fwrite((uint8_t *)&version, 2, 1, stream)) == 0) goto header_error;
+  if (/* @casm form=or */ (/* @casm order=rtl */ crt_fwrite((uint8_t *)&version, OVL25_DISK_WORD_BYTES, 1,
+      stream)) == 0) goto header_error;
   {
-    /* @casm wide=dx:ax */ int32_t area = (int32_t)(int16_t)ov25_dimensions.height * (int32_t)(int16_t)ov25_dimensions.width;
+    int32_t area = (int32_t)(int16_t)ov25_dimensions.height * (int32_t)(int16_t)ov25_dimensions.width;
     ov25_area = area;
     if (ov25_large_map != 0) goto success;
     {
-      /* @casm wide=dx:ax */ int32_t count = ov25_write_layer_words((uint16_t)area, (uint16_t)(area >> 16), stream, 1, 0, ov25_layer_handle_words[0].low, ov25_layer_handle_words[0].high);
+      int32_t count = ov25_write_layer_words((uint16_t)area, (uint16_t)(area >> 16), stream, 1, 0,
+          ov25_layer_handle_words[0].low, ov25_layer_handle_words[0].high);
       /* @casm loc=dx */ uint16_t non_zero = (uint16_t)(count >> 16);
-      /* @casm form=dir-r */ non_zero |= (uint16_t)count;
+      non_zero |= (uint16_t)count;
       if (non_zero != 0) goto write_features;
     }
   }
   ov25_map_error = OVL25_MAP_ERR_TERRAIN;
-  /* @casm branch=short */ goto close_stream;
+  goto close_stream;
 
 write_features:
   {
-    /* @casm wide=dx:ax */ int32_t count = (/* @casm order=ltr */ ov25_write_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0, ov25_layer_handle_words[1].low, ov25_layer_handle_words[1].high));
+    int32_t count = (ov25_write_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0,
+        ov25_layer_handle_words[1].low, ov25_layer_handle_words[1].high));
     /* @casm loc=dx */ uint16_t non_zero = (uint16_t)(count >> 16);
-    /* @casm form=dir-r */ non_zero |= (uint16_t)count;
+    non_zero |= (uint16_t)count;
     if (non_zero != 0) goto write_auxiliary;
   }
 layer_error:
   ov25_map_error = OVL25_MAP_ERR_FEATURES;
-  /* @casm branch=short pad=nop */ goto close_stream;
+  /* @casm pad=nop */ goto close_stream;
 
 write_auxiliary:
   {
-    /* @casm wide=dx:ax */ int32_t count = (/* @casm order=ltr */ ov25_write_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0, ov25_layer_handle_words[2].low, ov25_layer_handle_words[2].high));
+    int32_t count = (ov25_write_layer_words(ov25_area_low, ov25_area_high, stream, 1, 0,
+        ov25_layer_handle_words[2].low, ov25_layer_handle_words[2].high));
     /* @casm loc=dx */ uint16_t non_zero = (uint16_t)(count >> 16);
-    /* @casm form=dir-r */ non_zero |= (uint16_t)count;
+    non_zero |= (uint16_t)count;
     if (non_zero == 0) goto layer_error;
   }
 success:
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    /* @casm form=sub-zero */ int16_t zero = 0;
     result = zero;
     ov25_map_error = zero;
   }
@@ -1807,22 +1874,22 @@ close_stream:
   return result;
 }
 
+/* Initialize a new map with ocean terrain and empty feature and auxiliary layers. */
 /* @casm-func addr=0x1560 seg=0x011B size=131 locals="int16_t result, uint8_t pad_06[6]" */
 int16_t ov25_create_map(int16_t width, int16_t height) {
-  /* @casm frame=enter */
   int16_t result;
 
   result = 1;
   {
-    /* @casm loc=ax */ int16_t width_value = width;
+    int16_t width_value = width;
     ov25_dimensions.width = width_value;
     /* @casm loc=cx */ int16_t height_value = height;
     ov25_dimensions.height = height_value;
-    /* @casm loc=bx */ int16_t width_factor = width_value;
+    int16_t width_factor = width_value;
     ov25_area = (int32_t)height_value * (int32_t)width_factor;
   }
   {
-    /* @casm loc=ax */ int16_t validation = (/* @casm form=far */ ov25_validate_area_local());
+    int16_t validation = (ov25_validate_area_local());
     if (/* @casm form=or */ validation != 0) goto done;
     /* @casm form=dir-rm */ if (ov25_large_map != validation) goto initialized;
   }
@@ -1831,7 +1898,7 @@ int16_t ov25_create_map(int16_t width, int16_t height) {
   crt_far_memset(ov25_auxiliary_storage, 0, ov25_area_low);
 initialized:
   {
-    /* @casm loc=ax form=sub-zero */ int16_t success = 0;
+    /* @casm form=sub-zero */ int16_t success = 0;
     result = success;
     ov25_map_error = success;
     ov25_map_version = OVL25_MAP_VERSION_CURRENT;
@@ -1841,9 +1908,9 @@ done:
 }
 /* @casm-pad bytes=1 byte=0x90 */
 
+/* Read map dimensions if available, validate them, then allocate map storage. */
 /* @casm-func addr=0x15E4 seg=0x0000 size=168 reg-args=ax spill-args=force_full_size locals="int16_t result, struct CrtStream *stream" label=ovl_25_thunk_2C80 */
 int16_t ov25_probe_map_and_allocate(int16_t force_full_size) {
-  /* @casm frame=enter */
   int16_t result;
   struct CrtStream *stream;
 
@@ -1852,27 +1919,28 @@ int16_t ov25_probe_map_and_allocate(int16_t force_full_size) {
   if (ov25_map_skip_file != 0) goto validate;
   ov25_build_map_path(ov25_map_filename, ov25_path_buffer, ov25_path_buffer);
   {
-    /* @casm loc=ax */ struct CrtStream *opened = (/* @casm form=lea */ ov25_open_map_file(ov25_map_probe_mode, ov25_path_buffer));
+    struct CrtStream *opened = (/* @casm form=lea */ ov25_open_map_file(ov25_map_probe_mode, ov25_path_buffer));
     stream = opened;
     ov25_dimensions.width = OVL25_MAP_DEFAULT_W;
     ov25_dimensions.height = OVL25_MAP_DEFAULT_H;
     ov25_area_low = OVL25_MAP_DEFAULT_AREA;
     ov25_area_high = 0;
     if (/* @casm form=or */ opened == 0) goto validate;
-    if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_dimensions, 4, 1, opened) == 0) goto validate;
+    if (/* @casm form=or */ crt_fread((uint8_t *)&ov25_dimensions, OVL25_MAP_DIMENSION_BYTES, 1,
+        opened) == 0) goto validate;
   }
   ov25_area = (int32_t)(int16_t)ov25_dimensions.height * (int32_t)(int16_t)ov25_dimensions.width;
 validate:
-  if (/* @casm form=or */ (/* @casm form=far */ ov25_validate_area_trampoline()) != 0) goto close_stream;
-  if (/* @casm form=or */ (/* @casm form=far */ ov25_allocate_map_layers_trampoline(force_full_size)) == 0) goto allocated;
-  ov25_map_error = OVL25_MAP_ERR_ALLOC;
-  /* @casm branch=short */ goto close_stream;
-allocated:
+  if (/* @casm form=or */ (ov25_validate_area_trampoline()) != 0) goto close_stream;
+  if (/* @casm form=or */ (ov25_allocate_map_layers_trampoline(force_full_size)) != 0) {
+    ov25_map_error = OVL25_MAP_ERR_ALLOC;
+    goto close_stream;
+  }
   result = 0;
 close_stream:
   if (stream != 0) file_close_impl(stream);
   return result;
 }
-/* @casm-thunk target=0x1a1f:0xc64 label=loc_168C */
-/* @casm-thunk target=0x1a1f:0xc72 label=loc_1691 */
+/* @casm-thunk target=0x1a1f:0xc64 label=validate_area_entry */
+/* @casm-thunk target=0x1a1f:0xc72 label=allocate_map_layers_entry */
 /* @casm-pad bytes=10 byte=0x00 */

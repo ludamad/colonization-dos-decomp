@@ -70,8 +70,12 @@ extern uint8_t  seg001_unit_type_raw[][14];                  /* DS:0x5234 */
 
 /* Head/turn control fields (DS:0x5370 base) */
 extern uint8_t  seg001_turn_ai_render_flags;                 /* DS:0x5381 */
-extern uint8_t  seg001_turn_game_options_low;                /* DS:0x5382 */
-extern uint8_t  seg001_turn_game_options_high;               /* DS:0x5383 */
+#ifdef __CASM__
+extern uint8_t  game_options_low;                            /* DS:0x5382 */
+extern uint8_t  game_options_high;                           /* DS:0x5383 */
+#endif
+#define seg001_turn_game_options_low  game_options_low
+#define seg001_turn_game_options_high game_options_high
 extern int16_t  seg001_turn_active_nation_word;              /* DS:0x5394 */
 extern int16_t  seg001_turn_view_nation_word;                /* DS:0x5396 */
 extern uint16_t seg001_turn_show_all_nations_word;           /* DS:0x53A2 */
@@ -120,9 +124,7 @@ extern void    seg001_append_formatted_text_id(uint8_t *buffer, uint16_t text_id
  * Internal 16-bit helpers and forward declarations for seg001 cross-calls
  * ============================================================================ */
 
-static int16_t seg001_decode_u8_unit(uint8_t raw) {
-    return (raw == 0xFFu) ? (int16_t)-1 : (int16_t)raw;
-}
+/* Internal 16-bit helpers and forward declarations for seg001 cross-calls */
 
 static int16_t seg001_check_bounds_2d(int16_t x, int16_t y);
 static int16_t seg001_check_tile_is_ocean(int16_t x, int16_t y);
@@ -1047,8 +1049,8 @@ static void seg001_calc_unit_explore_and_reveal(int16_t unit_idx) {
     seg001_explore_unit_visibility_impl(unit_idx, radius);
 }
 
-int16_t calc_unit_explore_and_reveal(uint8_t arg_0) {
-    seg001_calc_unit_explore_and_reveal(seg001_decode_u8_unit(arg_0));
+int16_t calc_unit_explore_and_reveal(int16_t arg_0) {
+    seg001_calc_unit_explore_and_reveal((arg_0));
     return 0;
 }
 
@@ -1070,8 +1072,8 @@ static int16_t seg001_find_unit_chain_tail_a(int16_t start_unit) {
     return unit;
 }
 
-int16_t find_unit_chain_tail_a(uint8_t arg_0) {
-    return seg001_find_unit_chain_tail_a(seg001_decode_u8_unit(arg_0));
+int16_t find_unit_chain_tail_a(int16_t arg_0) {
+    return seg001_find_unit_chain_tail_a((arg_0));
 }
 
 /* 0x04296: Walks backward via prev_unit_idx to find the chain head. */
@@ -1087,8 +1089,8 @@ static int16_t seg001_find_unit_chain_tail_b(int16_t start_unit) {
     return unit;
 }
 
-int16_t find_unit_chain_tail_b(uint8_t arg_0) {
-    return seg001_find_unit_chain_tail_b(seg001_decode_u8_unit(arg_0));
+int16_t find_unit_chain_tail_b(int16_t arg_0) {
+    return seg001_find_unit_chain_tail_b((arg_0));
 }
 
 /* 0x042BA: Returns prev_unit_idx of unit_idx, or unit_idx if negative. */
@@ -1099,8 +1101,8 @@ static int16_t seg001_get_unit_next_link(int16_t unit_idx) {
     return unit_idx;
 }
 
-int16_t get_unit_next_link(uint8_t arg_0) {
-    return seg001_get_unit_next_link(seg001_decode_u8_unit(arg_0));
+int16_t get_unit_next_link(int16_t arg_0) {
+    return seg001_get_unit_next_link((arg_0));
 }
 
 /* 0x042CC: Finds the tail unit at tile (x, y) by scanning the unit array;
@@ -1151,8 +1153,8 @@ int16_t find_nth_unit_in_chain(int16_t start_unit, int16_t target_index) {
 }
 
 /* 0x043D4: Counts successor units reachable via next_unit_idx (0 if tail, -1 if invalid). */
-int16_t count_units_in_linked_list(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t count_units_in_linked_list(int16_t arg_0) {
+    int16_t unit = (arg_0);
     int16_t count = -1;
 
     while (unit >= 0) {
@@ -1164,8 +1166,8 @@ int16_t count_units_in_linked_list(uint8_t arg_0) {
 
 /* 0x043F0: Finds the Nth (0-based) passenger/non-carrier unit (cargo_capacity == 0)
  * in a tile chain, walking from tail to head. */
-int16_t find_nth_cargo_unit_in_chain(uint8_t arg_0, uint8_t arg_1) {
-    int16_t start_unit = seg001_decode_u8_unit(arg_0);
+int16_t find_nth_cargo_unit_in_chain(int16_t arg_0, uint8_t arg_1) {
+    int16_t start_unit = (arg_0);
     int16_t target_index = (int16_t)arg_1;
     int16_t counter = -1;
     int16_t result = -1;
@@ -1264,8 +1266,8 @@ static void seg001_link_unit_at_tile(int16_t unit_idx, int16_t x, int16_t y) {
     }
 }
 
-int16_t link_unit_at_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
-    seg001_link_unit_at_tile(seg001_decode_u8_unit(arg_0), (int16_t)(int8_t)arg_1, (int16_t)(int8_t)arg_2);
+int16_t link_unit_at_tile(int16_t arg_0, uint8_t arg_1, uint8_t arg_2) {
+    seg001_link_unit_at_tile((arg_0), (int16_t)(int8_t)arg_1, (int16_t)(int8_t)arg_2);
     return 0;
 }
 
@@ -1275,21 +1277,21 @@ static void seg001_move_unit_to_tile(int16_t unit_idx, int16_t x, int16_t y) {
     seg001_link_unit_at_tile(unit_idx, x, y);
 }
 
-int16_t move_unit_to_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
-    seg001_move_unit_to_tile(seg001_decode_u8_unit(arg_0), (int16_t)(int8_t)arg_1, (int16_t)(int8_t)arg_2);
+int16_t move_unit_to_tile(int16_t arg_0, uint8_t arg_1, uint8_t arg_2) {
+    seg001_move_unit_to_tile((arg_0), (int16_t)(int8_t)arg_1, (int16_t)(int8_t)arg_2);
     return 0;
 }
 
 /* 0x045EE: Re-links unit_idx at its own stored (x, y) coordinates. */
-int16_t place_unit_at_own_coords(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t place_unit_at_own_coords(int16_t arg_0) {
+    int16_t unit = (arg_0);
     seg001_move_unit_to_tile(unit, (int16_t)Unit[unit].x, (int16_t)Unit[unit].y);
     return 0;
 }
 
 /* 0x04610: Moves unit_idx to the bottom/head of its current tile chain (prev == -1). */
-int16_t relink_unit_to_chain_head(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t relink_unit_to_chain_head(int16_t arg_0) {
+    int16_t unit = (arg_0);
     uint8_t orig_x;
     uint8_t orig_y;
     int16_t ref_unit;
@@ -1326,8 +1328,8 @@ static void seg001_move_and_continue_unit(int16_t chain_head, int16_t x, int16_t
     }
 }
 
-int16_t move_and_continue_unit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
-    seg001_move_and_continue_unit(seg001_decode_u8_unit(arg_0), (int16_t)(int8_t)arg_1, (int16_t)(int8_t)arg_2);
+int16_t move_and_continue_unit(int16_t arg_0, uint8_t arg_1, uint8_t arg_2) {
+    seg001_move_and_continue_unit((arg_0), (int16_t)(int8_t)arg_1, (int16_t)(int8_t)arg_2);
     return 0;
 }
 
@@ -1447,16 +1449,16 @@ static uint8_t seg001_get_unit_defense_rating(int16_t unit_idx) {
     return budget;
 }
 
-uint8_t get_unit_defense_rating(uint8_t arg_0) {
-    return seg001_get_unit_defense_rating(seg001_decode_u8_unit(arg_0));
+uint8_t get_unit_defense_rating(int16_t arg_0) {
+    return seg001_get_unit_defense_rating((arg_0));
 }
 
 /* 0x04924: Allocates, initializes, places, and reveals a new unit; returns unit index or -1. */
 int16_t create_unit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3) {
     uint8_t unit_type = arg_0;
     int16_t owner = (int16_t)arg_1;
-    int16_t x = (int16_t)arg_2;
-    int16_t y = (int16_t)arg_3;
+    int16_t x = (int16_t)(int8_t)arg_2;
+    int16_t y = (int16_t)(int8_t)arg_3;
     int16_t new_unit;
     int16_t colony_at_spawn;
 
@@ -1568,15 +1570,15 @@ static void seg001_delete_unit_from_array(int16_t unit_idx) {
     }
 }
 
-int16_t delete_unit_from_array(uint8_t arg_0) {
-    seg001_delete_unit_from_array(seg001_decode_u8_unit(arg_0));
+int16_t delete_unit_from_array(int16_t arg_0) {
+    seg001_delete_unit_from_array((arg_0));
     return 0;
 }
 
 /* 0x04B5A: Re-links unit_idx at its current tile, updates fog of war, refreshes a 7x7
  * map region if the viewport did not scroll, and selects it as active_unit. */
-int16_t recall_unit_to_tile(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t recall_unit_to_tile(int16_t arg_0) {
+    int16_t unit = (arg_0);
 
     if (unit >= 0) {
         int16_t saved_x = (int16_t)Unit[unit].x;
@@ -1600,8 +1602,8 @@ void clear_unit_field1_hi(int16_t unit_index) {
 }
 
 /* 0x04BD8: Clears high visibility nibble on every unit in chain_head's tile chain. */
-int16_t clear_chain_field1_hi(uint8_t arg_0) {
-    int16_t unit = seg001_find_unit_chain_tail_a(seg001_decode_u8_unit(arg_0));
+int16_t clear_chain_field1_hi(int16_t arg_0) {
+    int16_t unit = seg001_find_unit_chain_tail_a((arg_0));
     while (unit >= 0) {
         clear_unit_field1_hi(unit);
         unit = seg001_get_unit_next_link(unit);
@@ -1616,8 +1618,8 @@ static void seg001_set_unit_field1_hi(int16_t unit_idx, int16_t shift_count) {
     }
 }
 
-int16_t set_unit_field1_hi(uint8_t arg_0, uint8_t arg_1) {
-    seg001_set_unit_field1_hi(seg001_decode_u8_unit(arg_0), (int16_t)arg_1);
+int16_t set_unit_field1_hi(int16_t arg_0, uint8_t arg_1) {
+    seg001_set_unit_field1_hi((arg_0), (int16_t)arg_1);
     return 0;
 }
 
@@ -1630,8 +1632,8 @@ static void seg001_set_chain_field1_hi(int16_t chain_head, int16_t shift_count) 
     }
 }
 
-void set_chain_field1_hi(uint8_t arg_0, uint8_t arg_1) {
-    seg001_set_chain_field1_hi(seg001_decode_u8_unit(arg_0), (int16_t)arg_1);
+void set_chain_field1_hi(int16_t arg_0, uint8_t arg_1) {
+    seg001_set_chain_field1_hi((arg_0), (int16_t)arg_1);
 }
 
 /* ============================================================================
@@ -1745,8 +1747,8 @@ int16_t check_nation_adjacent_to_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_
 }
 
 /* 0x04EE2: ORs flag_mask into Unit[u].owner walking backward from unit_idx. */
-int16_t set_chain_flag_bits(uint8_t arg_0, uint8_t arg_1) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t set_chain_flag_bits(int16_t arg_0, uint8_t arg_1) {
+    int16_t unit = (arg_0);
     while (unit >= 0) {
         Unit[unit].owner |= arg_1;
         unit = seg001_get_unit_next_link(unit);
@@ -1775,8 +1777,8 @@ int16_t get_tile_visibility_flags(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
 }
 
 /* 0x04F56: Marks high-nibble chain visibility flags for every European nation adjacent to unit. */
-int16_t mark_unit_chain_for_directions(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t mark_unit_chain_for_directions(int16_t arg_0) {
+    int16_t unit = (arg_0);
     int16_t nation;
 
     for (nation = 0; nation < 4; ++nation) {
@@ -1788,16 +1790,16 @@ int16_t mark_unit_chain_for_directions(uint8_t arg_0) {
 }
 
 /* 0x04F8E: Sets low nibble (nation index) of Unit[unit_idx].owner, preserving high nibble. */
-int16_t set_unit_field1_lo(uint8_t arg_0, uint8_t arg_1) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t set_unit_field1_lo(int16_t arg_0, uint8_t arg_1) {
+    int16_t unit = (arg_0);
     uint8_t delta = (uint8_t)((Unit[unit].owner ^ arg_1) & 0x0Fu);
     Unit[unit].owner ^= delta;
     return 0;
 }
 
 /* 0x04FA8: Walks a unit's tile chain tail-to-head and accumulates a query-specific metric. */
-int16_t get_unit_type_capability(uint8_t arg_0, enum UnitChainQuery query) {
-    int16_t unit = seg001_find_unit_chain_tail_a(seg001_decode_u8_unit(arg_0));
+int16_t get_unit_type_capability(int16_t arg_0, enum UnitChainQuery query) {
+    int16_t unit = seg001_find_unit_chain_tail_a((arg_0));
     int16_t accumulated = 0;
 
     while (unit >= 0) {
@@ -1893,14 +1895,14 @@ int16_t get_unit_type_capability(uint8_t arg_0, enum UnitChainQuery query) {
 }
 
 /* 0x0517E: Returns continent/region ID at Unit[unit_idx]'s coordinates. */
-int16_t get_unit_terrain_region(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t get_unit_terrain_region(int16_t arg_0) {
+    int16_t unit = (arg_0);
     return seg001_find_colony_at_tile((int16_t)Unit[unit].x, (int16_t)Unit[unit].y);
 }
 
 /* 0x051A0: Deletes every unit in chain_head's tile chain (adjusting saved links on compaction). */
-int16_t remove_all_units_in_chain(uint8_t arg_0) {
-    int16_t unit = seg001_find_unit_chain_tail_a(seg001_decode_u8_unit(arg_0));
+int16_t remove_all_units_in_chain(int16_t arg_0) {
+    int16_t unit = seg001_find_unit_chain_tail_a((arg_0));
 
     while (unit >= 0) {
         int16_t prev = seg001_get_unit_next_link(unit);
@@ -1914,41 +1916,41 @@ int16_t remove_all_units_in_chain(uint8_t arg_0) {
 }
 
 /* 0x051D4: Returns low nibble (bits 0-3) of Unit[unit_idx].profession. */
-int16_t get_unit_field15_lo(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t get_unit_field15_lo(int16_t arg_0) {
+    int16_t unit = (arg_0);
     return (int16_t)(Unit[unit].profession & 0x0Fu);
 }
 
 /* 0x051E4: Sets low nibble (bits 0-3) of Unit[unit_idx].profession, preserving high nibble. */
-int16_t set_unit_field15_lo(uint8_t arg_0, uint8_t arg_1) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t set_unit_field15_lo(int16_t arg_0, uint8_t arg_1) {
+    int16_t unit = (arg_0);
     uint8_t delta = (uint8_t)((Unit[unit].profession ^ arg_1) & 0x0Fu);
     Unit[unit].profession ^= delta;
     return 0;
 }
 
 /* 0x051FE: Returns sign-extended high nibble (bits 4-7) of Unit[unit_idx].profession. */
-int16_t get_unit_field15_hi(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t get_unit_field15_hi(int16_t arg_0) {
+    int16_t unit = (arg_0);
     return (int16_t)((int8_t)Unit[unit].profession >> 4);
 }
 
 /* 0x05210: Sets high nibble (bits 4-7) of Unit[unit_idx].profession, preserving low nibble. */
-int16_t set_unit_field15_hi(uint8_t arg_0, uint8_t arg_1) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t set_unit_field15_hi(int16_t arg_0, uint8_t arg_1) {
+    int16_t unit = (arg_0);
     Unit[unit].profession = (uint8_t)((Unit[unit].profession & 0x0Fu) | (arg_1 << 4));
     return 0;
 }
 
 /* 0x05230: Returns 1 if Unit[unit_idx].type is 4, 5, 21, or 22; 0 otherwise. */
-int16_t unit_type_check_a(uint8_t arg_0) {
-    uint8_t type = Unit[seg001_decode_u8_unit(arg_0)].type;
+int16_t unit_type_check_a(int16_t arg_0) {
+    uint8_t type = Unit[(arg_0)].type;
     return (type == 4 || type == 5 || type == 21 || type == 22) ? 1 : 0;
 }
 
 /* 0x0525C: Returns 1 if Unit[unit_idx].type is 1, 4, 11, 20, or 22; 0 otherwise. */
-int16_t unit_type_check_b(uint8_t arg_0) {
-    uint8_t type = Unit[seg001_decode_u8_unit(arg_0)].type;
+int16_t unit_type_check_b(int16_t arg_0) {
+    uint8_t type = Unit[(arg_0)].type;
     return (type == 1 || type == 4 || type == 11 || type == 20 || type == 22) ? 1 : 0;
 }
 
@@ -2072,14 +2074,14 @@ static void seg001_disband_excess_sea_units(int16_t unit_idx) {
     seg001_sea_unit_processing_guard = saved_guard;
 }
 
-int16_t disband_excess_sea_units(uint8_t arg_0) {
-    seg001_disband_excess_sea_units(seg001_decode_u8_unit(arg_0));
+int16_t disband_excess_sea_units(int16_t arg_0) {
+    seg001_disband_excess_sea_units((arg_0));
     return 0;
 }
 
 /* 0x054F4: Returns 1 if any unit in chain_head's chain is a ship (type 13..18), 0 otherwise. */
-int16_t chain_has_native_unit(uint8_t arg_0) {
-    int16_t unit = seg001_find_unit_chain_tail_a(seg001_decode_u8_unit(arg_0));
+int16_t chain_has_native_unit(int16_t arg_0) {
+    int16_t unit = seg001_find_unit_chain_tail_a((arg_0));
 
     while (unit >= 0) {
         uint8_t type = Unit[unit].type;
@@ -2092,8 +2094,8 @@ int16_t chain_has_native_unit(uint8_t arg_0) {
 }
 
 /* 0x05536: Sets Unit[u].order to order_value for every unit in chain_head's chain. */
-int16_t set_chain_movement_status(uint8_t arg_0, uint8_t arg_1) {
-    int16_t unit = seg001_find_unit_chain_tail_a(seg001_decode_u8_unit(arg_0));
+int16_t set_chain_movement_status(int16_t arg_0, uint8_t arg_1) {
+    int16_t unit = seg001_find_unit_chain_tail_a((arg_0));
     while (unit >= 0) {
         Unit[unit].order = arg_1;
         unit = seg001_get_unit_next_link(unit);
@@ -2102,8 +2104,8 @@ int16_t set_chain_movement_status(uint8_t arg_0, uint8_t arg_1) {
 }
 
 /* 0x05566: For ship types 13..18, runs disband_excess_sea_units; otherwise detaches to (-2, -2). */
-int16_t assign_or_detach_unit(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t assign_or_detach_unit(int16_t arg_0) {
+    int16_t unit = (arg_0);
     if (unit < 0) {
         return 0;
     }
@@ -2206,8 +2208,8 @@ int16_t check_unit_is_attackable(void) {
 
 /* 0x05710: Scans Unit array circularly after `after` for the next actionable unit
  * (check_unit_is_attackable != 0), returning its index or -1 if none. */
-int16_t find_next_visible_unit(uint8_t arg_0) {
-    int16_t candidate = seg001_decode_u8_unit(arg_0);
+int16_t find_next_visible_unit(int16_t arg_0) {
+    int16_t candidate = (arg_0);
     int16_t last;
     int16_t unit;
 
@@ -2280,8 +2282,8 @@ int16_t find_nearest_unit_of_nation(void) {
 }
 
 /* 0x057CE: Exhausts Unit[unit_idx]'s movement by copying its movement budget into moves_spent. */
-int16_t update_unit_field_02(uint8_t arg_0) {
-    int16_t unit = seg001_decode_u8_unit(arg_0);
+int16_t update_unit_field_02(int16_t arg_0) {
+    int16_t unit = (arg_0);
     Unit[unit].moves_spent = seg001_get_unit_defense_rating(unit);
     return 0;
 }
@@ -2351,15 +2353,15 @@ static int16_t seg001_calc_unit_firepower(int16_t unit_idx, int16_t attack_mode)
     return firepower;
 }
 
-int16_t calc_unit_firepower(uint8_t arg_0, uint8_t arg_1) {
-    return seg001_calc_unit_firepower(seg001_decode_u8_unit(arg_0), (int16_t)arg_1);
+int16_t calc_unit_firepower(int16_t arg_0, uint8_t arg_1) {
+    return seg001_calc_unit_firepower((arg_0), (int16_t)arg_1);
 }
 
 /* 0x0593E: Computes tactical defense/combat score for defender `attacker_index` against
  * `target_index`, combining settlement fortifications, terrain defense, and fortified bonus. */
-int16_t calc_ai_combat_score(uint8_t arg_0, uint8_t arg_1) {
-    int16_t defender_index = seg001_decode_u8_unit(arg_0);
-    int16_t opponent_index = seg001_decode_u8_unit(arg_1);
+int16_t calc_ai_combat_score(int16_t arg_0, int16_t arg_1) {
+    int16_t defender_index = (arg_0);
+    int16_t opponent_index = (arg_1);
     int16_t tile_x = (int16_t)Unit[defender_index].x;
     int16_t tile_y = (int16_t)Unit[defender_index].y;
     int16_t opponent_nation = (int16_t)(Unit[opponent_index].owner & 0x0Fu);
@@ -2531,7 +2533,7 @@ int16_t get_type_value_a_cached(uint8_t arg_0) {
     if (type_index >= 4) {
         return NationDisplayLookup[type_index].value_a;
     }
-    if ((game_options & 0x01u) != 0) {
+    if ((game_options_low & 0x01u) != 0) {
         if (display_lookup_primary_index == type_index) {
             return display_lookup_a_primary;
         }
@@ -2542,14 +2544,14 @@ int16_t get_type_value_a_cached(uint8_t arg_0) {
     return nation_display_words[type_index];
 }
 
-/* 0x05D10: Cached display lookup value B (checks primary/secondary cache when game_options bit 0 set). */
+/* 0x05D10: Cached display lookup value B (checks primary/secondary cache when game_options_low bit 0 set). */
 int16_t get_type_value_b_cached(uint8_t arg_0) {
     int16_t type_index = (int16_t)arg_0;
 
     if (type_index >= 4) {
         return NationDisplayLookup[type_index].value_b;
     }
-    if ((game_options & 0x01u) != 0) {
+    if ((game_options_low & 0x01u) != 0) {
         if (display_lookup_primary_index == type_index) {
             return display_lookup_b_primary;
         }
@@ -2584,7 +2586,7 @@ int16_t get_colony_row_ptr(uint8_t arg_0) {
     int16_t colony_id = (int16_t)arg_0;
     int16_t index = colony_id;
 
-    if ((game_options & 0x01u) != 0 && colony_id == display_lookup_secondary_index) {
+    if ((game_options_low & 0x01u) != 0 && colony_id == display_lookup_secondary_index) {
         index = display_lookup_primary_index;
     }
     return (int16_t)(index * 52 + 0x5426);
@@ -2599,6 +2601,10 @@ static void seg001_colony_set_current(int16_t colony_id) {
     }
     current_colony_id_plus4 = (uint16_t)(colony_id + 4);
     current_colony_row_ptr = (uint16_t)(colony_id * 78 + 0x5AD6);
+    current_native_nation = &NativeNation[colony_id];
+#ifndef __CASM__
+    CASM_DS_U16(0x8D4E) = current_colony_row_ptr;
+#endif
 }
 
 int16_t colony_set_current(uint8_t arg_0) {
@@ -2618,6 +2624,9 @@ int16_t set_colony_by_route(uint8_t arg_0) {
         route_index = 0;
     }
     current_tribe = &Tribe[route_index];
+#ifndef __CASM__
+    CASM_DS_U16(0x8D4A) = (uint16_t)(0x54ECu + (uint16_t)route_index * 18u);
+#endif
     seg001_colony_set_current((int16_t)current_tribe->nation - 4);
     return 0;
 }
@@ -2677,6 +2686,9 @@ static void seg001_select_colony(int16_t colony_id) {
     }
 
     current_colony = &Colony[colony_id];
+#ifndef __CASM__
+    CASM_DS_U16(0x8542) = (uint16_t)(0x5D46u + (uint16_t)colony_id * 202u);
+#endif
     if (current_colony->nation == view_nation &&
         current_colony->nation < 4 &&
         Player[current_colony->nation].control == 0 &&

@@ -106,7 +106,7 @@ static void seg002_update_nation_treasury_i32(int16_t nation_index, int32_t delt
 static void seg002_subtract_nation_treasury_i32(int16_t nation_index, int32_t amount);
 static int16_t seg002_get_profession_surplus_ptr(int16_t profession_index, int16_t *out_unit_prod);
 static int16_t seg002_find_tile_by_cargo_type_ptr(int16_t cargo, int16_t *out_row, int16_t *out_col);
-static int16_t seg002_calc_cargo_production_score_ptr(int16_t rank, int16_t *out_category);
+int16_t seg002_calc_cargo_production_score_ptr(int16_t rank, int16_t *out_category);
 static uint8_t *seg002_get_unit_name_str(int16_t construction_id);
 
 /* ============================================================================
@@ -406,13 +406,13 @@ void process_trade_at_colony(int16_t rel_col, int16_t rel_row, int16_t cargo_ass
  * ============================================================================ */
 
 /* [17] 0x06796: Return 1 if Unit[colony_index]'s type maps to a nonnegative status entry. */
-int16_t colony_owner_is_alive(uint8_t colony_index) {
+int16_t colony_owner_is_alive(int16_t colony_index) {
     uint8_t unit_type = Unit[colony_index].type;
     return (player_status_table2[unit_type] >= 0) ? 1 : 0;
 }
 
 /* [18] 0x067B2: Return signed DS:0x030E table entry indexed by Unit[unit_index].type. */
-int16_t get_colony_owner_status(uint8_t unit_index) {
+int16_t get_colony_owner_status(int16_t unit_index) {
     uint8_t unit_type = Unit[unit_index].type;
     return (int16_t)player_status_table2[unit_type];
 }
@@ -430,13 +430,13 @@ int16_t find_nth_alive_colony_owner(uint8_t target_rank) {
     int16_t cursor = (int16_t)colony_iteration_cursor;
 
     while (cursor >= 0 && best_match < 0) {
-        if (colony_owner_is_alive((uint8_t)cursor) != 0) {
+        if (colony_owner_is_alive(cursor) != 0) {
             ++owner_rank;
             if (owner_rank == requested) {
                 best_match = cursor;
             }
         }
-        cursor = get_next_colony_index((uint8_t)cursor);
+        cursor = get_next_colony_index(cursor);
     }
     return best_match;
 }
@@ -449,13 +449,13 @@ int16_t find_colony_by_player_rank(uint8_t target_rank) {
     int16_t cursor = (int16_t)colony_iteration_cursor;
 
     while (cursor >= 0 && result < 0) {
-        if (colony_owner_is_alive((uint8_t)cursor) != 0) {
+        if (colony_owner_is_alive(cursor) != 0) {
             ++alive_rank;
             if (cursor == requested) {
                 result = (int16_t)((int16_t)current_colony->population + alive_rank);
             }
         }
-        cursor = get_unit_next_link((uint8_t)cursor);
+        cursor = get_unit_next_link(cursor);
     }
     return result;
 }
@@ -474,7 +474,7 @@ int16_t colony_census(void) {
     while (cursor >= 0) {
         uint8_t unit_type;
 
-        if (colony_owner_is_alive((uint8_t)cursor) != 0) {
+        if (colony_owner_is_alive(cursor) != 0) {
             ++census_alive_count;
         }
         unit_type = Unit[cursor].type;
@@ -482,7 +482,7 @@ int16_t colony_census(void) {
             ++census_flag_c;
         }
         ++census_flag_b;
-        cursor = get_unit_next_link((uint8_t)cursor);
+        cursor = get_unit_next_link(cursor);
     }
 
     if ((int16_t)census_alive_count > 50) {
@@ -913,7 +913,7 @@ int16_t assign_colonist_to_slot(uint8_t colonist_slot, uint8_t building_type) {
         unit_index = new_unit;
         if (new_unit >= 0) {
             int16_t profession;
-            update_unit_field_02((uint8_t)new_unit);
+            update_unit_field_02(new_unit);
             profession = get_player_field_40((uint8_t)slot);
             Unit[unit_index].profession = (uint8_t)profession;
             if (target_occ == ASSIGN_PIONEER) {
@@ -1098,10 +1098,10 @@ int16_t count_colonies_with_alive_owners(uint8_t colony_group) {
     if (follow_chain_to_end(colony_group) == 0) {
         int16_t cursor = (int16_t)colony_iteration_cursor;
         while (cursor >= 0) {
-            if (colony_owner_is_alive((uint8_t)cursor) != 0) {
+            if (colony_owner_is_alive(cursor) != 0) {
                 ++count;
             }
-            cursor = get_unit_next_link((uint8_t)cursor);
+            cursor = get_unit_next_link(cursor);
         }
         return (int16_t)(-count);
     }
@@ -1550,8 +1550,8 @@ int16_t compute_field_production(uint8_t col, uint8_t row, int16_t *out_cargo_pt
     return base_prod;
 }
 
-/* Full pointer-accepting implementation of calc_cargo_production_score. */
-static int16_t seg002_calc_cargo_production_score_ptr(int16_t rank, int16_t *out_category) {
+/* Full pointer-accepting implementation of calc_cargo_production_score (also used by ovl_14). */
+int16_t seg002_calc_cargo_production_score_ptr(int16_t rank, int16_t *out_category) {
     int16_t status_rank = get_colony_status_at_rank((uint8_t)rank);
     int16_t player_field = get_player_field_40((uint8_t)rank);
     int16_t same_player = (player_field == status_rank) ? 1 : 0;
@@ -1953,9 +1953,9 @@ int16_t analyze_tile_for_colony(int16_t rel_col, int16_t rel_row) {
             if (hostile_class != 0 &&
                 (Unit[unit_idx].order == 5 || Unit[unit_idx].order == 6)) {
                 flags |= 0x80u;
-                set_unit_field1_hi((uint8_t)unit_idx, current_colony->nation);
+                set_unit_field1_hi(unit_idx, current_colony->nation);
             }
-            unit_idx = get_unit_next_link((uint8_t)unit_idx);
+            unit_idx = get_unit_next_link(unit_idx);
         }
     }
 
@@ -2124,7 +2124,7 @@ int16_t reassign_colony_tiles(uint8_t colony_index, uint8_t mode_arg) {
             if (UnitTypeProps[Unit[unit_cursor].type].combat_defense_base > 1) {
                 ++armed_unit_count;
             }
-            unit_cursor = get_unit_next_link((uint8_t)unit_cursor);
+            unit_cursor = get_unit_next_link(unit_cursor);
         }
         center_owner = find_colony_at_tile(current_colony->x, current_colony->y);
     }
@@ -2407,7 +2407,7 @@ int16_t count_scored_units_at_colony(void) {
         if (UnitTypeProps[Unit[unit_idx].type].cargo_capacity != 0) {
             ++count;
         }
-        unit_idx = get_next_colony_index((uint8_t)unit_idx);
+        unit_idx = get_next_colony_index(unit_idx);
     }
     return count;
 }
@@ -2426,14 +2426,14 @@ int16_t find_nth_unit_at_colony(uint8_t rank) {
                 result = unit_index;
             }
         }
-        unit_index = get_unit_next_link((uint8_t)unit_index);
+        unit_index = get_unit_next_link(unit_index);
     }
     return result;
 }
 
 /* Direct Unit[] cargo-hold byte accessors matching original DOS DS:0x3151..0x3159
  * so seg001/seg002/ovl_08/ovl_02 all share Unit[] as a single source of truth. */
-static uint8_t *seg002_unit_cargo_nibble_byte(uint8_t unit_idx, int16_t hold_idx) {
+static uint8_t *seg002_unit_cargo_nibble_byte(int16_t unit_idx, int16_t hold_idx) {
     switch (hold_idx >> 1) {
     case 0: return &Unit[unit_idx].cargo_01;
     case 1: return &Unit[unit_idx].cargo_23;
@@ -2442,7 +2442,7 @@ static uint8_t *seg002_unit_cargo_nibble_byte(uint8_t unit_idx, int16_t hold_idx
 }
 
 /* [74] 0x08EA2: Read the 4-bit cargo type nibble for hold base_ptr of unit colony_index, or -1. */
-int16_t get_sorted_pos(uint8_t colony_index, uint8_t base_ptr) {
+int16_t get_sorted_pos(int16_t colony_index, uint8_t base_ptr) {
     int16_t hold_idx = (int16_t)(int8_t)base_ptr;
     uint8_t packed;
 
@@ -2458,13 +2458,13 @@ int16_t get_sorted_pos(uint8_t colony_index, uint8_t base_ptr) {
 }
 
 /* [75] 0x08EF0: Read cargo amount byte for hold base_ptr of unit colony_index. */
-uint16_t get_nibble(uint8_t colony_index, uint8_t base_ptr) {
+uint16_t get_nibble(int16_t colony_index, uint8_t base_ptr) {
     int16_t hold_idx = (int16_t)(int8_t)base_ptr;
     switch (hold_idx) {
     case 0: return (uint16_t)Unit[colony_index].cargo_hold_0;
     case 1: return (uint16_t)Unit[colony_index].cargo_hold_1;
     case 2: return (uint16_t)Unit[colony_index].cargo_hold_2;
-    case 3: return (uint16_t)(Unit[colony_index].native_turn_stamp & 0xFFu); /* DS +0x13 = hold 3 */
+    case 3: return (uint16_t)Unit[colony_index].cargo_hold_3;
     case 4: return (uint16_t)Unit[colony_index].cargo_hold_4;
     case 5: return (uint16_t)Unit[colony_index].cargo_hold_5;
     default: return 0u;
@@ -2472,13 +2472,13 @@ uint16_t get_nibble(uint8_t colony_index, uint8_t base_ptr) {
 }
 
 /* [76] 0x08F04: Write cargo amount byte for hold base_ptr of unit colony_index. */
-void set_nibble(uint8_t colony_index, uint8_t base_ptr, uint8_t val) {
+void set_nibble(int16_t colony_index, uint8_t base_ptr, uint8_t val) {
     int16_t hold_idx = (int16_t)(int8_t)base_ptr;
     switch (hold_idx) {
     case 0: Unit[colony_index].cargo_hold_0 = val; break;
     case 1: Unit[colony_index].cargo_hold_1 = val; break;
     case 2: Unit[colony_index].cargo_hold_2 = val; break;
-    case 3: Unit[colony_index].native_turn_stamp = (uint16_t)((Unit[colony_index].native_turn_stamp & 0xFF00u) | val); break;
+    case 3: Unit[colony_index].cargo_hold_3 = val; break;
     case 4: Unit[colony_index].cargo_hold_4 = val; break;
     case 5: Unit[colony_index].cargo_hold_5 = val; break;
     default: break;
@@ -2486,7 +2486,7 @@ void set_nibble(uint8_t colony_index, uint8_t base_ptr, uint8_t val) {
 }
 
 /* [77] 0x08F1A: Write 4-bit cargo type nibble at hold idx of unit colony_index; return updated byte. */
-int16_t set_nibble_pair(uint8_t colony_index, uint8_t idx, uint8_t val) {
+int16_t set_nibble_pair(int16_t colony_index, uint8_t idx, uint8_t val) {
     int16_t hold_idx = (int16_t)(int8_t)idx;
     uint8_t *slot_ptr = seg002_unit_cargo_nibble_byte(colony_index, hold_idx);
     uint8_t cur_byte = *slot_ptr;
@@ -2504,7 +2504,7 @@ int16_t set_nibble_pair(uint8_t colony_index, uint8_t idx, uint8_t val) {
 }
 
 /* [78] 0x08F68: Load amount of cargo_type into unit_idx, topping off matching holds before adding a new one. */
-int16_t distribute_cargo_to_unit(uint8_t unit_idx, uint8_t cargo_type, uint8_t amount) {
+int16_t distribute_cargo_to_unit(int16_t unit_idx, uint8_t cargo_type, uint8_t amount) {
     int16_t remaining = (int16_t)amount;
     int16_t last_slot = 0;
     int16_t slot_i;
@@ -2542,7 +2542,7 @@ int16_t distribute_cargo_to_unit(uint8_t unit_idx, uint8_t cargo_type, uint8_t a
 
 /* [79] 0x0902C: Remove hold base_ptr from unit colony_index, store its quantity in nibble_table_base,
  * compact remaining holds, and return the removed cargo type (or -1). */
-int16_t sorted_list_reindex(uint8_t colony_index, uint8_t base_ptr) {
+int16_t sorted_list_reindex(int16_t colony_index, uint8_t base_ptr) {
     int16_t result = get_sorted_pos(colony_index, base_ptr);
     int16_t i;
 
@@ -2563,7 +2563,7 @@ int16_t sorted_list_reindex(uint8_t colony_index, uint8_t base_ptr) {
 }
 
 /* [80] 0x090B8: Compute available hold count and total remaining tons for cargo sorted_pos on unit colony_index. */
-int16_t calc_colony_slot_score(uint8_t colony_index, uint8_t sorted_pos, int16_t *out_score_ptr) {
+int16_t calc_colony_slot_score(int16_t colony_index, uint8_t sorted_pos, int16_t *out_score_ptr) {
     int16_t capacity = (int16_t)UnitTypeProps[Unit[colony_index].type].cargo_capacity;
     int16_t occupied = (int16_t)Unit[colony_index].holds_occupied;
     int16_t free_holds = (int16_t)(capacity - occupied);
@@ -2585,7 +2585,7 @@ int16_t calc_colony_slot_score(uint8_t colony_index, uint8_t sorted_pos, int16_t
 }
 
 /* [81] 0x09150: Find first hold on unit_idx carrying target_id; store its amount in nibble_table_base. */
-int16_t find_scored_unit_by_id(uint8_t unit_idx, uint8_t target_id) {
+int16_t find_scored_unit_by_id(int16_t unit_idx, uint8_t target_id) {
     int16_t result_rank = -1;
     int16_t rank;
 
@@ -2761,7 +2761,7 @@ int16_t check_can_produce(enum WorkerAssignment assignment_slot) {
 }
 
 /* [86] 0x09480: Transfer up to min(colony stock, 100, max_amount) of cargo_type to unit_idx. */
-int16_t transfer_cargo_to_unit(uint8_t unit_idx, uint8_t cargo_type, uint8_t max_amount) {
+int16_t transfer_cargo_to_unit(int16_t unit_idx, uint8_t cargo_type, uint8_t max_amount) {
     int16_t transferred = current_colony->stock[cargo_type];
 
     if (transferred > 100) {
@@ -2783,7 +2783,7 @@ int16_t transfer_cargo_to_unit(uint8_t unit_idx, uint8_t cargo_type, uint8_t max
 
 /* [87] 0x094D0: Unload hold cargo_type from unit_idx into current_colony stock. */
 int16_t receive_cargo_from_unit(int16_t unit_idx, int16_t cargo_type) {
-    int16_t cargo_slot = sorted_list_reindex((uint8_t)unit_idx, (uint8_t)cargo_type);
+    int16_t cargo_slot = sorted_list_reindex(unit_idx, (uint8_t)cargo_type);
 
     if (cargo_slot >= 0) {
         current_colony->stock[cargo_slot] = (int16_t)(

@@ -37,7 +37,7 @@ import { registerTag, registerPreTag } from "../lib/registry.ts";
 // <overlay> names the VROOMM overlay segment; <thunk> gives the dispatcher image offset.
 const PARAM_TAGS = new Set([
   "name","addr","size","seg","params","locals","returns","note","see","no-prologue",
-  "overlay","thunk","reg-args","save-regs","spill-args","reg-locals","raw-reg-locals","return-type","return-abi","call-convention","far-offset-cache","frame-prologue",
+  "overlay","thunk","reg-args","save-regs","spill-args","reg-locals","raw-reg-locals","return-type","return-abi","call-convention","far-offset-cache","frame-prologue","compact",
 ]);
 
 const funcHandler: TagHandler = (children, ctx, emitChildren) => {
@@ -77,7 +77,18 @@ const funcHandler: TagHandler = (children, ctx, emitChildren) => {
   const spillArgs = (childOpt(children, "spill-args") ?? "").split(",").map(p => p.trim()).filter(Boolean);
   const registerLocals = (childOpt(children, "reg-locals") ?? "").split(",").map(p => p.trim()).filter(Boolean);
   const rawRegisterLocals = (childOpt(children, "raw-reg-locals") ?? "").split(",").map(p => p.trim()).filter(Boolean);
-  ctx.func = new FuncContext(name, params, locals, numericLocals, returnsVar, !noPrologue, savedRegs, ctx.funcRegisterArgs.get(name) ?? [], spillArgs, registerLocals,ctx.funcReturnTypes.get(name),ctx.funcCallLayouts.get(name),ctx.funcFarPointerReturns.get(name),rawRegisterLocals,ctx.funcStructPairReturns.get(name));
+  // Wide array metadata is new to complete modern C bodies; the mixed
+  // and legacy fragment profiles retain their original frame grammar.
+  const executable = bodyNodes(children, ...PARAM_TAGS).filter(n => n.kind !== "line" || !n.text.trim() || !n.text.trim().startsWith(";"));
+  const meaningful = executable.filter(n => n.kind !== "line" || n.text.trim());
+  const modernCBody = meaningful.length === 1 && meaningful[0].kind === "tag" && meaningful[0].name === "c" &&
+    /^\s*\/\*\s*@casm-backend\s+v2\s*\*\//.test(meaningful[0].children.map(n => n.kind === "line" ? n.text : "").join("\n"));
+  ctx.func = new FuncContext(name, params, locals, numericLocals, returnsVar, !noPrologue, savedRegs, ctx.funcRegisterArgs.get(name) ?? [], spillArgs, registerLocals,ctx.funcReturnTypes.get(name),ctx.funcCallLayouts.get(name),ctx.funcFarPointerReturns.get(name),rawRegisterLocals,ctx.funcStructPairReturns.get(name), modernCBody);
+  const compactMode = childOpt(children, "compact");
+  if (compactMode !== undefined) {
+    if (compactMode !== "v2") throw new Error(`${name}: <compact> only supports 'v2', got '${compactMode}'`);
+    ctx.func.compactV2 = true;
+  }
   for (const [i,param] of ctx.func.params.entries()) {
     const signature = ctx.funcParamFunctionPointers.get(name)?.[i];
     if (signature) ctx.func.functionPointers.set(param,signature);

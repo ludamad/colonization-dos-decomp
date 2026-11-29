@@ -13,11 +13,13 @@ typedef short int16_t;
 typedef unsigned short uint16_t;
 typedef long int32_t;
 typedef unsigned long uint32_t;
+typedef uint32_t far_uintptr_t;
 #include <stddef.h>
 #define COLONIZE_INLINE
 #else
 #include <stdint.h>
 #include <stddef.h>
+typedef uintptr_t far_uintptr_t;
 #define COLONIZE_INLINE inline
 #endif
 
@@ -62,12 +64,20 @@ extern uint32_t dos_query_max_conventional_bytes(void);
 extern uint32_t dos_relocated_address(uint16_t seg, uint16_t off);
 extern uint8_t *dos_make_far_ptr(uint16_t seg, uint16_t off);
 extern uint8_t *dos_far_ptr_from_u32(uint32_t v);
+/* Resolve a real host pointer through the native runtime's simulated
+ * segment mapping, setting simulated ES and returning the target offset.
+ * Same contract as tools/casm/include/dos_far_memory.h. */
+extern uint16_t dos_load_es_offset(const void *typed_target_pointer);
 extern uint16_t dos_get_ds(void);
 extern uint16_t dos_get_ss(void);
 extern uint16_t dos_get_es(void);
 extern uint16_t dos_get_cs(void);
 extern void dos_set_es(uint16_t seg);
 extern void dos_set_ds(uint16_t seg);
+extern uint16_t dos_lds_ds(uint16_t off);
+extern uint16_t dos_lds_es(uint16_t off);
+extern uint8_t dos_ss_load8(uint16_t off);
+extern uint16_t dos_ss_load16(uint16_t off);
 extern uint8_t dos_es_load8(uint16_t off);
 extern uint16_t dos_es_load16(uint16_t off);
 extern void dos_es_store8(uint16_t off, uint8_t value);
@@ -94,33 +104,33 @@ static inline uint8_t *casm_far_ptr_from_u32(uint32_t v) {
   return dos_far_ptr_from_u32(v);
 }
 
-static void casm_memcpy_bytes(void *dst, const void *src, uint16_t count) {
+static COLONIZE_INLINE void casm_memcpy_bytes(void *dst, const void *src, uint16_t count) {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     uint16_t i;
     for (i = 0; i < count; ++i) d[i] = s[i];
 }
 
-static void casm_memcpy_words(void *dst, const void *src, uint16_t word_count) {
+static COLONIZE_INLINE void casm_memcpy_words(void *dst, const void *src, uint16_t word_count) {
     uint16_t *d = (uint16_t *)dst;
     const uint16_t *s = (const uint16_t *)src;
     uint16_t i;
     for (i = 0; i < word_count; ++i) d[i] = s[i];
 }
 
-static void casm_memset_bytes(void *dst, uint8_t value, uint16_t count) {
+static COLONIZE_INLINE void casm_memset_bytes(void *dst, uint8_t value, uint16_t count) {
     uint8_t *d = (uint8_t *)dst;
     uint16_t i;
     for (i = 0; i < count; ++i) d[i] = value;
 }
 
-static void casm_memset_words(void *dst, uint16_t value, uint16_t word_count) {
+static COLONIZE_INLINE void casm_memset_words(void *dst, uint16_t value, uint16_t word_count) {
     uint16_t *p = (uint16_t *)dst;
     uint16_t i;
     for (i = 0; i < word_count; ++i) p[i] = value;
 }
 
-static uint16_t casm_strlen_far(const uint8_t *s) {
+static COLONIZE_INLINE uint16_t casm_strlen_far(const uint8_t *s) {
     uint16_t n = 0;
     while (s[n] != 0) ++n;
     return n;

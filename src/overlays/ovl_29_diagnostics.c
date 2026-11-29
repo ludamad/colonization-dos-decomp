@@ -1,7 +1,11 @@
-/* Mechanically extracted readable C89 source for ovl_29.c.
- * Verified 100% byte-identical against VICEROY.EXE via CASM v2. */
+/* Standalone polymorphic C99 source for ovl_29.c (fatal diagnostics & error reporting).
+ * Verified 100% byte-identical against VICEROY.EXE via CASM v2 and clean on 64-bit Clang. */
 
+#ifdef __CASM__
+#include "overlay_stubs.casm"
+#else
 #include "overlay_stubs.h"
+#endif
 #include "../defs/casm_idioms.h"
 #include "../defs/viceroy_enums.h"
 #include "../defs/viceroy_types.h"
@@ -137,31 +141,31 @@ cleanup:
 }
 
 /* @casm-mem addr=0x24F0 */
-extern uint8_t ovl29_tried_to_allocate_24f0[19];
+extern uint8_t ovl29_tried_to_allocate_prefix[19];
 /* @casm-mem addr=0x2503 */
-extern uint8_t ovl29_bytes_when_only_2503[18];
+extern uint8_t ovl29_bytes_when_only_infix[18];
 /* @casm-mem addr=0x2515 */
-extern uint8_t ovl29_bytes_were_free_2515[18];
+extern uint8_t ovl29_bytes_were_free_suffix[18];
 /* @casm-mem addr=0x2529 */
-extern uint8_t ovl29_most_recent_memory_check_2529[27];
+extern uint8_t ovl29_recent_memory_check_prefix[27];
 /* @casm-mem addr=0x2544 */
-extern uint8_t ovl29_most_recent_dos_error_2544[27];
+extern uint8_t ovl29_recent_dos_error_prefix[27];
 /* @casm-mem addr=0x255F */
-extern uint8_t ovl29_stack_use_indicator_255f[27];
+extern uint8_t ovl29_stack_use_indicator_prefix[27];
 /* @casm-mem addr=0x2476 */
-extern int16_t ovl29_word_2476;
+extern int16_t ovl29_min_report_severity;
 /* @casm-mem addr=0x264F */
-extern int8_t ovl29_byte_264f;
+extern int8_t ovl29_has_alloc_failure;
 /* @casm-mem addr=0x2652 */
-extern int16_t ovl29_word_2652;
+extern int16_t ovl29_alloc_requested_lo;
 /* @casm-mem addr=0x2654 */
-extern int16_t ovl29_word_2654;
+extern int16_t ovl29_alloc_requested_hi;
 /* @casm-mem addr=0x2656 */
-extern int16_t ovl29_word_2656;
+extern int16_t ovl29_alloc_free_lo;
 /* @casm-mem addr=0x2658 */
-extern int16_t ovl29_word_2658;
+extern int16_t ovl29_alloc_free_hi;
 /* @casm-mem addr=0x27AC */
-extern int16_t ovl29_word_27ac;
+extern int16_t ovl29_last_dos_error;
 
 /* @casm-func addr=0x00A4 seg=0x0000 size=169 cc=far-caller reg-args=bx spill-args=filename save-regs=si locals="int8_t line[80], int16_t status, int16_t keep_reading, int16_t index, struct CrtStream *stream" label=ovl_29_thunk_2F1A pad-after=1 */
 void ovl29_print_error_file(uint8_t *filename) {
@@ -238,26 +242,26 @@ void ovl29_report_fatal_error(uint8_t *error_text, uint8_t *module_text, uint8_t
   if (/* @casm form=or */ (/* @casm form=far */ crt_near_string_length(ovl29_additional_error_text)) != 0) {
     ovl29_emit_diag_line((uint8_t far *)ovl29_additional_error_text);
   }
-  if (ovl29_byte_264f != 0) goto print_alloc_failure;
+  if (ovl29_has_alloc_failure != 0) goto print_alloc_failure;
   /* @casm branch=near */ goto print_diagnostics;
 print_alloc_failure:
-  ovl29_format_decimal_long_words(ovl29_word_2652, ovl29_word_2654, detail_text);
-  ovl29_format_decimal_long_words(ovl29_word_2656, ovl29_word_2658, extra_text);
-  (/* @casm form=far */ crt_strcpy(message, ovl29_tried_to_allocate_24f0));
+  ovl29_format_decimal_long_words(ovl29_alloc_requested_lo, ovl29_alloc_requested_hi, detail_text);
+  ovl29_format_decimal_long_words(ovl29_alloc_free_lo, ovl29_alloc_free_hi, extra_text);
+  (/* @casm form=far */ crt_strcpy(message, ovl29_tried_to_allocate_prefix));
   (/* @casm form=far */ crt_strcat(message, detail_text));
-  (/* @casm form=far */ crt_strcat(message, ovl29_bytes_when_only_2503));
+  (/* @casm form=far */ crt_strcat(message, ovl29_bytes_when_only_infix));
   (/* @casm form=far */ crt_strcat(message, extra_text));
-  (/* @casm form=far */ crt_strcat(message, ovl29_bytes_were_free_2515));
+  (/* @casm form=far */ crt_strcat(message, ovl29_bytes_were_free_suffix));
   ovl29_emit_diag_line((uint8_t far *)message);
 print_diagnostics:
   ovl29_emit_diag_line((uint8_t far *)ovl29_blank_report_line);
-  (/* @casm form=far */ crt_strcpy(message, ovl29_most_recent_memory_check_2529));
+  (/* @casm form=far */ crt_strcpy(message, ovl29_recent_memory_check_prefix));
   (/* @casm form=far */ ovl29_format_long_into_buffer(memory_check, detail_text, RADIX_DECIMAL));
   ovl29_append_and_emit_diag(message, detail_text);
-  (/* @casm form=far */ crt_strcpy(message, ovl29_most_recent_dos_error_2544));
-  ovl29_format_decimal_word(ovl29_word_27ac, detail_text);
+  (/* @casm form=far */ crt_strcpy(message, ovl29_recent_dos_error_prefix));
+  ovl29_format_decimal_word(ovl29_last_dos_error, detail_text);
   ovl29_append_and_emit_diag(message, detail_text);
-  (/* @casm form=far */ crt_strcpy(message, ovl29_stack_use_indicator_255f));
+  (/* @casm form=far */ crt_strcpy(message, ovl29_stack_use_indicator_prefix));
   (/* @casm form=far order=rtl */ crt_format_word_into_buffer(ovl29_read_stack_indicator(), detail_text, RADIX_DECIMAL));
   ovl29_append_and_emit_diag(message, detail_text);
   ovl29_emit_diag_line((uint8_t far *)ovl29_blank_warning_line);
@@ -272,23 +276,23 @@ print_warning:
   (/* @casm form=far */ crt_exit_normal(OVL29_FATAL_EXIT_CODE));
 }
 
-/* @casm-func addr=0x03CE seg=0x0000 size=152 cc=far-callee reg-args=bx,dx,ax spill-args=saved_bx,saved_dx,saved_ax save-regs=di,si locals="int16_t slot_02, uint8_t detail_text[12], uint8_t extra_text[12], uint8_t error_text[40], uint8_t module_text[40]" label=ovl_29_thunk_0772 */
-void ovl29_format_and_report_error(int16_t saved_bx, int16_t saved_dx, int16_t saved_ax, int16_t arg_06, int16_t arg_08, int16_t arg_0a, int16_t arg_0c) {
+/* @casm-func addr=0x03CE seg=0x0000 size=152 cc=far-callee reg-args=bx,dx,ax spill-args=saved_bx,saved_dx,saved_ax save-regs=di,si locals="int16_t unused_slot, uint8_t detail_text[12], uint8_t extra_text[12], uint8_t error_text[40], uint8_t module_text[40]" label=ovl_29_thunk_0772 */
+void ovl29_format_and_report_error(int16_t saved_bx, int16_t saved_dx, int16_t saved_ax, int16_t extra_lo, int16_t extra_hi, int16_t detail_lo, int16_t detail_hi) {
   /* @casm frame=enter save=di,si ret=leave */
-  int16_t slot_02;
+  int16_t unused_slot;
   uint8_t detail_text[12];
   uint8_t extra_text[12];
   uint8_t error_text[40];
   uint8_t module_text[40];
   /* @casm loc=di */ int16_t module_index = saved_bx;
   /* @casm loc=si */ int16_t error_code = saved_ax;
-  slot_02 = 0;
-  /* @casm loc=ax form=moffs */ int16_t threshold = ovl29_word_2476;
+  unused_slot = 0;
+  /* @casm loc=ax form=moffs */ int16_t threshold = ovl29_min_report_severity;
   if (saved_dx < threshold) goto done;
   ovl29_format_decimal_word(error_code, error_text);
   ovl29_format_decimal_word(module_index, module_text);
-  ovl29_format_decimal_long_words(arg_0a, arg_0c, detail_text);
-  ovl29_format_decimal_long_words(arg_06, arg_08, extra_text);
+  ovl29_format_decimal_long_words(detail_lo, detail_hi, detail_text);
+  ovl29_format_decimal_long_words(extra_lo, extra_hi, extra_text);
   /* @casm loc=dx */ int16_t lookup_index = error_code;
   /* Two's-complement negate error_code (1-based lookup line index). */
   lookup_index = ~lookup_index;
@@ -302,3 +306,8 @@ void ovl29_format_and_report_error(int16_t saved_bx, int16_t saved_dx, int16_t s
 done:
   return;
 }
+
+#ifdef __CASM__
+/* @casm-thunk target=0x181f:0x03d4 label="loc_0466,.loc_0466" */
+/* @casm-thunk target=0x1a1f:0x0f1a label="loc_046B,.loc_046B" */
+#endif

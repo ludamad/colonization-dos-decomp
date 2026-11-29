@@ -1,7 +1,13 @@
-/* Readable standalone C89 source for ovl_17.c (combat comparison dialog).
- * Verified 100% byte-identical against VICEROY.EXE via CASM v2. */
+/* Combat comparison dialog.
+ * Verified 100% byte-identical against VICEROY.EXE via CASM v2.
+ * Retain explicit jumps for padded branch sequences and shared call tails. */
 
+#ifdef __CASM__
+#include "overlay_stubs.casm"
+#include "../defs/types.casm"
+#else
 #include "overlay_stubs.h"
+#endif
 #include "../defs/casm_idioms.h"
 #include "../defs/viceroy_enums.h"
 #include "../defs/viceroy_types.h"
@@ -27,6 +33,7 @@ enum Ovl17Const {
   OVL17_MUSKET_SPRITE_ID = 38,
   OVL17_SPRITE_SCALE_FULL = 100,
   OVL17_PASS_COUNT = 2,
+  OVL17_COUNT_ROWS = 0,
   OVL17_MOD0_ATTACK_BONUS = 0x01,
   OVL17_MOD0_VETERAN = 0x02,
   OVL17_MOD0_CARGO_PENALTY = 0x04,
@@ -190,11 +197,11 @@ extern void draw_comparison_sprite(uint16_t sprite, uint16_t *surface, int16_t x
 extern void restore_comparison_clip(int16_t x, int16_t y, int16_t mode, int16_t height, int16_t width, int16_t flag);
 
 static inline void ovl17_draw_modifier_row(uint8_t *label_buf, uint8_t *value_buf, int16_t label_x, int16_t col_x, int16_t y) {
-  /* @casm loc=si */ int16_t baseline_y;
+  int16_t baseline_y;
   {
-    /* @casm loc=ax */ int16_t draw_y;
+    int16_t draw_y;
     /* @casm loc=cx */ uint8_t *label_address = label_buf;
-    (/* @casm order=rtl */ draw_combat_label(dos_make_far_ptr(dos_get_ss(), (uint16_t)label_address), label_x, (baseline_y = (draw_y = y + OVL17_TEXT_BASELINE_OFFSET)), (uint16_t)comparison_foreground));
+    (/* @casm order=rtl */ draw_combat_label(casm_stack_far_ptr(label_address), label_x, (baseline_y = (draw_y = y + OVL17_TEXT_BASELINE_OFFSET)), (uint16_t)comparison_foreground));
   }
   (/* @casm order=rtl */ draw_combat_value(value_buf, col_x + OVL17_VALUE_COL_OFFSET, baseline_y, (uint16_t)comparison_value_color));
 }
@@ -204,7 +211,6 @@ static inline void ovl17_draw_modifier_row(uint8_t *label_buf, uint8_t *value_bu
  * columns, then restores the clip, waits for input, and redraws the map. */
 /* @casm-func addr=0x0000 seg=0x0000 size=4371 cc=far-caller save-regs=si locals="row_value, dialog_x, dialog_y, bonus_factor, row_start_y, column_x, row_y, window_left, use_default_sprite, int16_t row_counts[2], side, dialog_top, drawing_pass, uint8_t label_text[80], dialog_width, terrain_type, dialog_height, text_x, uint8_t modifiers[2], unit_index, uint8_t value_text[80], participant_nation, uint8_t extras[2]" label=ovl_17_thunk_2704 */
 void show_combat_comparison(int16_t first_unit, int16_t second_unit, int16_t context_a, int16_t context_b, int16_t target_x, int16_t target_y, int16_t first_nation, int16_t second_nation, int16_t colony_index, int16_t tribe_index, int16_t first_total, int16_t second_total, int16_t combined_total) {
-  /* @casm frame=enter save=si */
   int16_t row_value;
   int16_t dialog_x;
   int16_t dialog_y;
@@ -228,26 +234,26 @@ void show_combat_comparison(int16_t first_unit, int16_t second_unit, int16_t con
   uint8_t value_text[80];
   int16_t participant_nation;
   uint8_t extras[2];
-  /* @casm loc=si */ int16_t saved_position;
+  int16_t saved_position;
   /* @casm loc=ax */ int16_t pending_value;
-  /* @casm loc=bx */ int16_t pending_index;
+  int16_t pending_index;
 
   if (colony_index >= 0) select_colony(colony_index);
   if (tribe_index >= 0) set_colony_by_route(tribe_index);
 
   {
-    /* @casm loc=ax form=sub-zero */ int16_t cleared = 0;
+    /* @casm form=sub-zero */ int16_t cleared = 0;
     dialog_x = cleared;
     dialog_y = cleared;
     row_counts[0] = cleared;
     row_counts[1] = cleared;
     drawing_pass = cleared;
-    /* @casm branch=near pad=nop */ goto check_pass;
+    /* @casm pad=nop */ goto check_pass;
   }
 
 render_dialog_frame:
   {
-    /* @casm loc=ax */ int16_t rows = row_counts[1];
+    int16_t rows = row_counts[1];
     if (rows < row_counts[0]) rows = row_counts[0];
     rows *= OVL17_ROW_HEIGHT;
     rows += OVL17_DIALOG_PADDING_Y;
@@ -266,20 +272,20 @@ render_dialog_frame:
       (/* @casm order=rtl */ draw_combat_window(0, 0, win_l, rows, win_w, height));
     }
     {
-      /* @casm loc=ax form=lea */ int16_t origin_y = saved_position + OVL17_CONTENT_PAD_Y;
+      /* @casm form=lea */ int16_t origin_y = saved_position + OVL17_CONTENT_PAD_Y;
       dialog_y = origin_y;
       /* @casm loc=cx */ int16_t fg = (uint8_t)comparison_foreground;
       /* @casm loc=cx */ int16_t heading_y;
-      (/* @casm order=rtl */ draw_combat_heading(find_nth_string_in_buf(combat_analysis_title), (column_x = dialog_x = OVL17_CONTENT_LEFT), OVL17_HEADING_WIDTH, /* @casm form=imm16 */ ((saved_position = (heading_y = origin_y)) + OVL17_TEXT_BASELINE_OFFSET), fg));
+      (/* @casm order=rtl */ draw_combat_heading(find_nth_string_in_buf(combat_analysis_title), (column_x = dialog_x = OVL17_CONTENT_LEFT), OVL17_HEADING_WIDTH, ((saved_position = (heading_y = origin_y)) + OVL17_TEXT_BASELINE_OFFSET), fg));
     }
-    /* @casm loc=ax form=lea */ int16_t first_row = saved_position + OVL17_ROW_HEIGHT;
+    /* @casm form=lea */ int16_t first_row = saved_position + OVL17_ROW_HEIGHT;
     row_y = first_row;
   }
 
 start_sides:
   row_start_y = row_y;
   side = 0;
-  /* @casm branch=near */ goto check_side;
+  goto check_side;
 
 select_second_unit:
   pending_value = second_unit;
@@ -288,15 +294,15 @@ begin_side_rows:
   unit_index = pending_value;
   if (side != 0) goto select_second_nation;
   pending_value = first_nation;
-  /* @casm branch=short pad=nop */ goto store_side_nation;
+  /* @casm pad=nop */ goto store_side_nation;
 select_second_nation:
   pending_value = second_nation;
 store_side_nation:
   participant_nation = pending_value;
   pending_value = column_x;
   text_x = pending_value;
-  if (drawing_pass != 0) {
-    (/* @casm order=rtl */ render_comparison_unit(pending_value, unit_index, 0, OVL17_SPRITE_SCALE_FULL, 0, row_y));
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    render_comparison_unit(pending_value, unit_index, 0, OVL17_SPRITE_SCALE_FULL, 0, row_y);
   }
 
   /* Base unit or profession firepower row. */
@@ -310,8 +316,7 @@ store_side_nation:
 use_unit_type_name:
   label_text[0] = ASCII_NUL;
   {
-    /* @casm loc=bl */ uint8_t raw_unit_type = Unit[unit_index].type;
-    /* @casm loc=bx */ int16_t unit_type = raw_unit_type;
+    int16_t unit_type = (uint8_t)Unit[unit_index].type;
     /* @casm form=shift-add */ unit_type *= UNIT_TYPE_PROPS_STRIDE;
     (/* @casm order=rtl */ append_combat_label(label_text, *(uint16_t *)(ovl17_unit_name_table + (uint16_t)unit_type)));
   }
@@ -320,7 +325,7 @@ use_unit_type_name:
 format_base_row:
   value_text[0] = ASCII_NUL;
   append_int_to_buf(value_text, row_value);
-  if (drawing_pass == 0) goto count_base_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_base_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -330,8 +335,8 @@ count_base_row:
 
 check_muskets_row:
   /* @casm branch=near */ if ((modifiers[1] & OVL17_MOD1_MUSKETS) == 0) goto check_veteran_row;
-  if (drawing_pass != 0) {
-    (/* @casm order=rtl */ draw_comparison_sprite(OVL17_MUSKET_SPRITE_ID, /* @casm form=lea */ &comparison_surface, text_x, /* @casm form=inc */ (row_y + 2), sprite_data_offset, sprite_data_segment));
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    draw_comparison_sprite(OVL17_MUSKET_SPRITE_ID, /* @casm form=lea */ &comparison_surface, text_x, /* @casm form=inc */ (row_y + 2), sprite_data_offset, sprite_data_segment);
   }
   text_x += OVL17_MUSKET_ICON_ADVANCE;
   label_text[0] = ASCII_NUL;
@@ -339,7 +344,7 @@ check_muskets_row:
   value_text[0] = ASCII_NUL;
   append_plus(value_text);
   append_int_to_buf(value_text, 1);
-  if (drawing_pass == 0) goto count_muskets_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_muskets_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -350,7 +355,7 @@ count_muskets_row:
 check_veteran_row:
   /* @casm branch=near */ if ((modifiers[0] & OVL17_MOD0_VETERAN) == 0) goto check_cargo_row;
   {
-    /* @casm loc=bx form=imul */ int16_t scaled = unit_index * UNIT_STRIDE;
+    int16_t scaled = unit_index * UNIT_STRIDE;
     if (ovl17_unit_type_by_offset[(uint16_t)scaled] == UNIT_TYPE_SOLDIER) goto check_veteran_prof;
     if (ovl17_unit_type_by_offset[(uint16_t)scaled] == UNIT_TYPE_DRAGOON) goto check_veteran_prof;
   }
@@ -365,13 +370,13 @@ emit_veteran_row:
   append_plus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_STANDARD_BONUS);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_veteran_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_cargo_row;
-count_veteran_row:
-  /* @casm form=inc */ ++row_counts[side];
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+    row_y += OVL17_ROW_HEIGHT;
+    text_x = column_x;
+  } else {
+    /* @casm form=inc */ ++row_counts[side];
+  }
 
 check_cargo_row:
   /* @casm branch=near */ if ((modifiers[0] & OVL17_MOD0_CARGO_PENALTY) == 0) goto check_fatigue_light_row;
@@ -380,8 +385,8 @@ check_cargo_row:
   append_colon(label_text);
   append_space(label_text);
   {
-    /* @casm form=imul */ pending_index = unit_index * UNIT_STRIDE;
-    /* @casm loc=ax */ int16_t holds = ovl17_unit_holds_by_offset[(uint16_t)pending_index];
+    pending_index = unit_index * UNIT_STRIDE;
+    int16_t holds = ovl17_unit_holds_by_offset[(uint16_t)pending_index];
     saved_position = pending_index;
     (/* @casm order=rtl */ append_int_to_buf(label_text, holds));
   }
@@ -389,7 +394,7 @@ check_cargo_row:
   ovl_dispatch_68(value_text);
   (/* @casm order=rtl */ append_int_to_buf(value_text, (int16_t)((uint8_t)OVL17_PCT_FULL * ovl17_unit_holds_by_offset[(uint16_t)saved_position]) >> 3));
   ovl_dispatch_5C(value_text);
-  if (drawing_pass == 0) goto count_cargo_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_cargo_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -405,7 +410,7 @@ check_fatigue_light_row:
   append_minus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_FATIGUE_LIGHT);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_fatigue_light_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_fatigue_light_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -414,22 +419,22 @@ count_fatigue_light_row:
   /* @casm form=inc */ ++row_counts[side];
 
 check_fatigue_heavy_row:
-  /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_FATIGUE_HEAVY) == 0) goto check_attack_bonus_row;
-  label_text[0] = ASCII_NUL;
-  append_combat_label(label_text, fatigue_label);
-  value_text[0] = ASCII_NUL;
-  append_minus(value_text);
-  append_int_to_buf(value_text, OVL17_PCT_FATIGUE_HEAVY);
-  append_percent(value_text);
-  if (drawing_pass == 0) goto count_fatigue_heavy_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_attack_bonus_row;
-count_fatigue_heavy_row:
-  /* @casm form=inc */ ++row_counts[side];
+  /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_FATIGUE_HEAVY) != 0) {
+    label_text[0] = ASCII_NUL;
+    append_combat_label(label_text, fatigue_label);
+    value_text[0] = ASCII_NUL;
+    append_minus(value_text);
+    append_int_to_buf(value_text, OVL17_PCT_FATIGUE_HEAVY);
+    append_percent(value_text);
+    if (drawing_pass != OVL17_COUNT_ROWS) {
+      ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+      row_y += OVL17_ROW_HEIGHT;
+      text_x = column_x;
+    } else {
+      /* @casm form=inc */ ++row_counts[side];
+    }
+  }
 
-check_attack_bonus_row:
   /* @casm branch=near */ if ((modifiers[0] & OVL17_MOD0_ATTACK_BONUS) == 0) goto check_bombard_row;
   label_text[0] = ASCII_NUL;
   append_combat_label(label_text, attack_bonus_label);
@@ -437,7 +442,7 @@ check_attack_bonus_row:
   append_plus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_STANDARD_BONUS);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_attack_bonus_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_attack_bonus_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -448,7 +453,7 @@ count_attack_bonus_row:
 check_bombard_row:
   /* @casm branch=near */ if ((modifiers[1] & OVL17_MOD1_BOMBARD) == 0) goto check_tory_unrest_row;
   {
-    /* @casm loc=ax */ int16_t found;
+    int16_t found;
     use_default_sprite = 1;
     found = find_colony_at_coords_validated(target_x, target_y);
     colony_index = found;
@@ -457,12 +462,12 @@ check_bombard_row:
     use_default_sprite = 0;
   }
 draw_bombard_icon:
-  if (drawing_pass == 0) goto format_bombard_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto format_bombard_row;
   if (use_default_sprite == 0) goto draw_alt_bombard_icon;
-  (/* @casm form=shared-call order=rtl */ draw_comparison_sprite((uint16_t)bombard_sprite, /* @casm form=lea */ &comparison_surface, text_x, row_y, sprite_data_offset, sprite_data_segment));
-  /* @casm branch=short pad=nop */ goto format_bombard_row;
+  (/* @casm form=shared-call */ draw_comparison_sprite((uint16_t)bombard_sprite, /* @casm form=lea */ &comparison_surface, text_x, row_y, sprite_data_offset, sprite_data_segment));
+  /* @casm pad=nop */ goto format_bombard_row;
 draw_alt_bombard_icon:
-  (/* @casm form=shared-call order=rtl */ draw_comparison_sprite((uint16_t)alternate_bombard_sprite, /* @casm form=lea */ &comparison_surface, text_x, row_y, sprite_data_offset, sprite_data_segment));
+  (/* @casm form=shared-call */ draw_comparison_sprite((uint16_t)alternate_bombard_sprite, /* @casm form=lea */ &comparison_surface, text_x, row_y, sprite_data_offset, sprite_data_segment));
 format_bombard_row:
   text_x += OVL17_BOMBARD_ICON_ADVANCE;
   label_text[0] = ASCII_NUL;
@@ -471,18 +476,18 @@ format_bombard_row:
   append_plus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_STANDARD_BONUS);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_bombard_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_tory_unrest_row;
-count_bombard_row:
-  /* @casm form=inc */ ++row_counts[side];
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+    row_y += OVL17_ROW_HEIGHT;
+    text_x = column_x;
+  } else {
+    /* @casm form=inc */ ++row_counts[side];
+  }
 
 check_tory_unrest_row:
   /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_TORY_UNREST) == 0) goto check_rebel_unrest_row;
   {
-    /* @casm loc=ax */ int16_t found = find_colony_at_coords_validated(target_x, target_y);
+    int16_t found = find_colony_at_coords_validated(target_x, target_y);
     colony_index = found;
     select_colony(found);
     label_text[0] = ASCII_NUL;
@@ -490,13 +495,13 @@ check_tory_unrest_row:
     value_text[0] = ASCII_NUL;
     append_plus(value_text);
     {
-      /* @casm loc=ax */ int16_t percent = calc_colony_rebel_percent();
+      int16_t percent = calc_colony_rebel_percent();
       percent -= OVL17_PCT_FULL;
       percent = -percent;
-      (/* @casm order=rtl */ append_int_to_buf(value_text, percent));
+      append_int_to_buf(value_text, percent);
     }
     append_percent(value_text);
-    if (drawing_pass == 0) goto count_tory_unrest_row;
+    if (drawing_pass == OVL17_COUNT_ROWS) goto count_tory_unrest_row;
     ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
     row_y += OVL17_ROW_HEIGHT;
     text_x = column_x;
@@ -506,38 +511,38 @@ count_tory_unrest_row:
   /* @casm form=inc */ ++row_counts[side];
 
 check_rebel_unrest_row:
-  /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_REBEL_UNREST) == 0) goto check_terrain_row;
-  label_text[0] = ASCII_NUL;
-  append_combat_label(label_text, rebel_unrest_label);
-  value_text[0] = ASCII_NUL;
-  append_plus(value_text);
-  (/* @casm order=rtl */ append_int_to_buf(value_text, calc_colony_rebel_percent()));
-  append_percent(value_text);
-  if (drawing_pass == 0) goto count_rebel_unrest_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_terrain_row;
-count_rebel_unrest_row:
-  /* @casm form=inc */ ++row_counts[side];
+  /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_REBEL_UNREST) != 0) {
+    label_text[0] = ASCII_NUL;
+    append_combat_label(label_text, rebel_unrest_label);
+    value_text[0] = ASCII_NUL;
+    append_plus(value_text);
+    (/* @casm order=rtl */ append_int_to_buf(value_text, calc_colony_rebel_percent()));
+    append_percent(value_text);
+    if (drawing_pass != OVL17_COUNT_ROWS) {
+      ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+      row_y += OVL17_ROW_HEIGHT;
+      text_x = column_x;
+    } else {
+      /* @casm form=inc */ ++row_counts[side];
+    }
+  }
 
-check_terrain_row:
   /* @casm branch=near */ if ((modifiers[0] & OVL17_MOD0_TERRAIN_BONUS) == 0) goto check_colony_row;
   if (side == 0) defender_modifier_low &= OVL17_MOD0_CLEAR_TERRAIN;
   {
-    /* @casm loc=bx */ int16_t terrain = get_terrain_type_ex(target_x, target_y);
+    int16_t terrain = get_terrain_type_ex(target_x, target_y);
     terrain_type = terrain;
     terrain <<= TERRAIN_TABLE_SHIFT;
-    /* @casm loc=ax */ int16_t quarters = ovl17_terrain_bonus_by_offset[(uint16_t)terrain];
+    int16_t quarters = ovl17_terrain_bonus_by_offset[(uint16_t)terrain];
     bonus_factor = quarters;
     /* @casm branch=near */ if (/* @casm form=or */ quarters == 0) goto check_colony_row;
   }
-  if (drawing_pass != 0) {
-    /* @casm loc=ax */ int16_t pixel = target_y;
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    int16_t pixel = target_y;
     pixel -= viewport_top;
     pixel += viewport_tile_y_adjust;
     pixel = (int16_t)((int32_t)pixel * (int32_t)(int16_t)tile_pixel_height);
-    /* @casm loc=dx */ int16_t pixel_y = pixel;
+    int16_t pixel_y = pixel;
     pixel = target_x;
     pixel -= viewport_left;
     pixel += viewport_tile_x_adjust;
@@ -550,18 +555,18 @@ check_terrain_row:
     text_x += OVL17_TERRAIN_ICON_ADVANCE;
     if (side != 0) goto use_terrain_label;
     label_text[0] = ASCII_NUL;
-    (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, ambush_label));
-    /* @casm branch=short pad=nop */ goto format_terrain_bonus;
+    (/* @casm form=shared-call */ append_combat_label(label_text, ambush_label));
+    /* @casm pad=nop */ goto format_terrain_bonus;
 use_terrain_label:
     label_text[0] = ASCII_NUL;
-    (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, terrain_label));
+    (/* @casm form=shared-call */ append_combat_label(label_text, terrain_label));
 format_terrain_bonus:
     value_text[0] = ASCII_NUL;
     append_plus(value_text);
-    /* @casm loc=ax form=imul */ int16_t bonus_percent = bonus_factor * OVL17_PCT_TERRAIN_STEP;
-    (/* @casm order=rtl */ append_int_to_buf(value_text, bonus_percent));
+    int16_t bonus_percent = bonus_factor * OVL17_PCT_TERRAIN_STEP;
+    append_int_to_buf(value_text, bonus_percent);
     append_percent(value_text);
-    if (drawing_pass == 0) goto count_terrain_row;
+    if (drawing_pass == OVL17_COUNT_ROWS) goto count_terrain_row;
     ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
     row_y += OVL17_ROW_HEIGHT;
     text_x = column_x;
@@ -572,82 +577,80 @@ count_terrain_row:
 
 check_colony_row:
   /* @casm branch=near */ if ((modifiers[0] & OVL17_MOD0_COLONY_DEFENSE) == 0) goto check_tribe_row;
-  if (drawing_pass != 0) {
+  if (drawing_pass != OVL17_COUNT_ROWS) {
     render_comparison_colony(colony_index, text_x, row_y, 0, 0, OVL17_SPRITE_SCALE_FULL, screen_height, screen_width, comparison_surface_offset, comparison_surface_segment);
   }
   text_x += OVL17_SETTLEMENT_ICON_ADVANCE;
-  if (/* @casm form=or */ get_colony_flag_bit_cur(0) == 0) goto use_plain_colony_label;
-  label_text[0] = ASCII_NUL;
-  {
-    /* @casm loc=ax */ int16_t building = find_chain_tail(0);
-    /* @casm loc=bx */ int16_t building_offset = building;
-    building_offset <<= 1;
-    building_offset += building;
-    building_offset <<= 2;
-    (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, *(uint16_t *)(ovl17_building_name_table + (uint16_t)building_offset)));
+  if (/* @casm form=or */ get_colony_flag_bit_cur(0) != 0) {
+    label_text[0] = ASCII_NUL;
+    {
+      int16_t building = find_chain_tail(0);
+      int16_t building_offset = building;
+      building_offset <<= 1;
+      building_offset += building;
+      building_offset <<= 2;
+      (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, *(uint16_t *)(ovl17_building_name_table + (uint16_t)building_offset)));
+    }
+  } else {
+    label_text[0] = ASCII_NUL;
+    (/* @casm form=shared-call */ append_combat_label(label_text, colony_label));
   }
-  /* @casm branch=short */ goto format_colony_bonus;
-use_plain_colony_label:
-  label_text[0] = ASCII_NUL;
-  (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, colony_label));
-format_colony_bonus:
   value_text[0] = ASCII_NUL;
   append_plus(value_text);
   {
-    /* @casm loc=ax */ int16_t percent = count_active_european_powers();
+    int16_t percent = count_active_european_powers();
     /* @casm form=inc */ ++percent;
     percent *= OVL17_PCT_STANDARD_BONUS;
-    (/* @casm order=rtl */ append_int_to_buf(value_text, percent));
+    append_int_to_buf(value_text, percent);
   }
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_colony_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_tribe_row;
-count_colony_row:
-  /* @casm form=inc */ ++row_counts[side];
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+    row_y += OVL17_ROW_HEIGHT;
+    text_x = column_x;
+  } else {
+    /* @casm form=inc */ ++row_counts[side];
+  }
 
 check_tribe_row:
   /* @casm branch=near */ if ((modifiers[0] & OVL17_MOD0_TRIBE_DEFENSE) == 0) goto check_artillery_open_row;
-  if (drawing_pass != 0) {
+  if (drawing_pass != OVL17_COUNT_ROWS) {
     render_comparison_tribe(tribe_index, text_x, row_y, OVL17_SPRITE_SCALE_FULL, screen_height, screen_width, comparison_surface_offset, comparison_surface_segment);
   }
   text_x += OVL17_SETTLEMENT_ICON_ADVANCE;
   bonus_factor = 1;
   if ((modifiers[0] & OVL17_MOD0_TRIBE_STRONG) != 0) bonus_factor = 2;
-  if ((modifiers[0] & OVL17_MOD0_TRIBE_CAPITAL) == 0) goto use_tribe_name_label;
-  bonus_factor <<= 1;
-  label_text[0] = ASCII_NUL;
-  (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, capital_label));
-  /* @casm branch=short */ goto format_tribe_bonus;
-use_tribe_name_label:
-  label_text[0] = ASCII_NUL;
-  {
-    /* @casm loc=bx */ uint8_t *tribe_row = ovl17_current_tribe_row;
-    /* @casm loc=bl */ uint8_t raw_tribe_name = tribe_row[2];
-    /* @casm loc=bx */ int16_t index_offset = raw_tribe_name;
-    /* @casm loc=ax */ int16_t value = index_offset;
-    index_offset <<= 1;
-    index_offset += value;
-    index_offset <<= 1;
-    (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, *(uint16_t *)(ovl17_tribe_name_table + (uint16_t)index_offset)));
+  if ((modifiers[0] & OVL17_MOD0_TRIBE_CAPITAL) != 0) {
+    bonus_factor <<= 1;
+    label_text[0] = ASCII_NUL;
+    (/* @casm form=shared-call */ append_combat_label(label_text, capital_label));
+  } else {
+    label_text[0] = ASCII_NUL;
+    {
+      uint8_t *tribe_row = ovl17_current_tribe_row;
+      /* @casm loc=bl */ uint8_t raw_tribe_name = tribe_row[2];
+      int16_t index_offset = raw_tribe_name;
+      int16_t value = index_offset;
+      index_offset <<= 1;
+      index_offset += value;
+      index_offset <<= 1;
+      (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, *(uint16_t *)(ovl17_tribe_name_table + (uint16_t)index_offset)));
+    }
   }
-format_tribe_bonus:
   value_text[0] = ASCII_NUL;
   append_plus(value_text);
   {
-    /* @casm loc=ax form=imul */ int16_t tribe_bonus_percent = bonus_factor * OVL17_PCT_STANDARD_BONUS;
-    (/* @casm order=rtl */ append_int_to_buf(value_text, tribe_bonus_percent));
+    int16_t tribe_bonus_percent = bonus_factor * OVL17_PCT_STANDARD_BONUS;
+    append_int_to_buf(value_text, tribe_bonus_percent);
   }
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_tribe_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_artillery_open_row;
-count_tribe_row:
-  /* @casm form=inc */ ++row_counts[side];
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+    row_y += OVL17_ROW_HEIGHT;
+    text_x = column_x;
+  } else {
+    /* @casm form=inc */ ++row_counts[side];
+  }
 
 check_artillery_open_row:
   /* @casm branch=near */ if ((modifiers[1] & OVL17_MOD1_ARTILLERY_OPEN) == 0) goto check_artillery_raid_row;
@@ -657,7 +660,7 @@ check_artillery_open_row:
   append_minus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_ARTILLERY_OPEN);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_artillery_open_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_artillery_open_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -666,22 +669,22 @@ count_artillery_open_row:
   /* @casm form=inc */ ++row_counts[side];
 
 check_artillery_raid_row:
-  /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_ARTILLERY_RAID) == 0) goto check_fortified_row;
-  label_text[0] = ASCII_NUL;
-  append_combat_label(label_text, artillery_raid_label);
-  value_text[0] = ASCII_NUL;
-  append_plus(value_text);
-  append_int_to_buf(value_text, OVL17_PCT_FULL);
-  append_percent(value_text);
-  if (drawing_pass == 0) goto count_artillery_raid_row;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto check_fortified_row;
-count_artillery_raid_row:
-  /* @casm form=inc */ ++row_counts[side];
+  /* @casm branch=near */ if ((extras[0] & OVL17_EXTRA0_ARTILLERY_RAID) != 0) {
+    label_text[0] = ASCII_NUL;
+    append_combat_label(label_text, artillery_raid_label);
+    value_text[0] = ASCII_NUL;
+    append_plus(value_text);
+    append_int_to_buf(value_text, OVL17_PCT_FULL);
+    append_percent(value_text);
+    if (drawing_pass != OVL17_COUNT_ROWS) {
+      ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+      row_y += OVL17_ROW_HEIGHT;
+      text_x = column_x;
+    } else {
+      /* @casm form=inc */ ++row_counts[side];
+    }
+  }
 
-check_fortified_row:
   /* @casm branch=near */ if ((modifiers[1] & OVL17_MOD1_FORTIFIED) == 0) goto check_spain_bonus_row;
   label_text[0] = ASCII_NUL;
   append_combat_label(label_text, fortified_label);
@@ -689,7 +692,7 @@ check_fortified_row:
   append_plus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_STANDARD_BONUS);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_fortified_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_fortified_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -705,7 +708,7 @@ check_spain_bonus_row:
   append_plus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_STANDARD_BONUS);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_spain_bonus_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_spain_bonus_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -721,7 +724,7 @@ check_drake_row:
   append_plus(value_text);
   append_int_to_buf(value_text, OVL17_PCT_STANDARD_BONUS);
   append_percent(value_text);
-  if (drawing_pass == 0) goto count_drake_row;
+  if (drawing_pass == OVL17_COUNT_ROWS) goto count_drake_row;
   ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
   row_y += OVL17_ROW_HEIGHT;
   text_x = column_x;
@@ -733,13 +736,12 @@ check_totals_rows:
   /* @casm branch=near */ if ((combat_analysis_options & OVL17_OPT_SHOW_TOTALS) == 0) goto next_side;
   if ((modifiers[1] & OVL17_MOD1_PROFESSION_BASE) == 0) goto use_total_unit_name;
   label_text[0] = ASCII_NUL;
-  (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, get_unit_table_a((int8_t)Unit[unit_index].profession)));
-  /* @casm branch=short pad=nop */ goto format_side_total;
+  (/* @casm form=shared-call */ append_combat_label(label_text, get_unit_table_a((int8_t)Unit[unit_index].profession)));
+  /* @casm pad=nop */ goto format_side_total;
 use_total_unit_name:
   label_text[0] = ASCII_NUL;
   {
-    /* @casm loc=bl */ uint8_t raw_total_unit_type = Unit[unit_index].type;
-    /* @casm loc=bx */ int16_t total_unit_type = raw_total_unit_type;
+    int16_t total_unit_type = (uint8_t)Unit[unit_index].type;
     /* @casm form=shift-add */ total_unit_type *= UNIT_TYPE_PROPS_STRIDE;
     (/* @casm form=shared-call order=rtl */ append_combat_label(label_text, *(uint16_t *)(ovl17_unit_name_table + (uint16_t)total_unit_type)));
   }
@@ -747,44 +749,43 @@ format_side_total:
   if (side != 0) goto format_second_total;
   value_text[0] = ASCII_NUL;
   ovl_dispatch_66(value_text);
-  (/* @casm form=shared-call order=rtl */ append_int_to_buf(value_text, first_total));
-  /* @casm branch=short pad=nop */ goto emit_side_total;
+  (/* @casm form=shared-call */ append_int_to_buf(value_text, first_total));
+  /* @casm pad=nop */ goto emit_side_total;
 format_second_total:
   value_text[0] = ASCII_NUL;
   ovl_dispatch_66(value_text);
-  (/* @casm form=shared-call order=rtl */ append_int_to_buf(value_text, second_total));
+  (/* @casm form=shared-call */ append_int_to_buf(value_text, second_total));
 emit_side_total:
-  if (drawing_pass == 0) goto count_side_total;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto format_combined_total;
-count_side_total:
-  /* @casm form=inc */ ++row_counts[side];
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+    row_y += OVL17_ROW_HEIGHT;
+    text_x = column_x;
+  } else {
+    /* @casm form=inc */ ++row_counts[side];
+  }
 
-format_combined_total:
   if (side != 0) goto format_sum_total;
   value_text[0] = ASCII_NUL;
   ovl_dispatch_66(value_text);
-  (/* @casm form=shared-call order=rtl */ append_int_to_buf(value_text, combined_total));
-  /* @casm branch=short pad=nop */ goto emit_combined_total;
+  (/* @casm form=shared-call */ append_int_to_buf(value_text, combined_total));
+  /* @casm pad=nop */ goto emit_combined_total;
 format_sum_total:
   value_text[0] = ASCII_NUL;
   ovl_dispatch_66(value_text);
   {
-    /* @casm loc=ax */ int16_t value = second_total;
+    int16_t value = second_total;
     value += first_total;
-    (/* @casm form=shared-call order=rtl */ append_int_to_buf(value_text, value));
+    (/* @casm form=shared-call */ append_int_to_buf(value_text, value));
   }
 emit_combined_total:
   label_text[0] = ASCII_NUL;
-  if (drawing_pass == 0) goto count_combined_total;
-  ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
-  row_y += OVL17_ROW_HEIGHT;
-  text_x = column_x;
-  goto next_side;
-count_combined_total:
-  /* @casm form=inc */ ++row_counts[side];
+  if (drawing_pass != OVL17_COUNT_ROWS) {
+    ovl17_draw_modifier_row(label_text, value_text, text_x, column_x, row_y);
+    row_y += OVL17_ROW_HEIGHT;
+    text_x = column_x;
+  } else {
+    /* @casm form=inc */ ++row_counts[side];
+  }
 
 next_side:
   /* @casm form=inc */ ++side;
@@ -792,9 +793,9 @@ check_side:
   if (side > 1) goto next_pass;
   row_y = row_start_y;
   {
-    /* @casm loc=bx */ int16_t index_offset = side;
+    int16_t index_offset = side;
     index_offset <<= 1;
-    /* @casm loc=ax */ int16_t value = *(uint16_t *)(combat_flags_bytes + (uint16_t)index_offset);
+    int16_t value = *(uint16_t *)(combat_flags_bytes + (uint16_t)index_offset);
     *(uint16_t *)modifiers = value;
     pending_value = *(uint16_t *)(combat_extra_flags_bytes + (uint16_t)index_offset);
     *(uint16_t *)extras = pending_value;
@@ -806,7 +807,7 @@ check_side:
   /* @casm branch=near */ goto select_second_unit;
 select_first_unit:
   pending_value = first_unit;
-  /* @casm branch=near pad=nop */ goto begin_side_rows;
+  /* @casm pad=nop */ goto begin_side_rows;
 
 next_pass:
   /* @casm form=inc */ ++drawing_pass;
@@ -814,10 +815,10 @@ check_pass:
   if (drawing_pass >= OVL17_PASS_COUNT) goto finish_dialog;
   column_x = dialog_x;
   row_y = dialog_y;
-  /* @casm branch=near */ if (drawing_pass != 0) goto render_dialog_frame;
+  /* @casm branch=near */ if (drawing_pass != OVL17_COUNT_ROWS) goto render_dialog_frame;
   /* @casm form=inc */ ++row_counts[0];
   /* @casm form=inc */ ++row_counts[1];
-  /* @casm branch=near pad=nop */ goto start_sides;
+  /* @casm pad=nop */ goto start_sides;
 
 finish_dialog:
   restore_comparison_clip(0, 0, 0, VGA_SCREEN_HEIGHT, VGA_SCREEN_WIDTH, 0);

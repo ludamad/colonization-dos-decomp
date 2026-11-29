@@ -52,7 +52,7 @@ typedef struct NativeEngine {
   int16_t unit_cursor;         /* Round-robin scan cursor for turn iteration */
   uint8_t unit_acted[300];     /* Per-turn acted flags for human units */
   uint32_t combat_rng;         /* Deterministic combat/REF PRNG for bit-exact replays */
-  uint8_t colony_tuned_turn[64]; /* Tracks last turn colony workers/build were tuned */
+  uint16_t colony_tuned_turn[64]; /* Tracks (turn + 1) when colony workers/build were tuned (0 = never) */
   NativeEngineStats stats;
 } NativeEngine;
 
@@ -61,6 +61,12 @@ typedef struct NativeEngine {
  * expedition for `player_nation` if needed, and selects the first unit.
  * Returns 1 if loaded from real DOS dump, 0 if synthetic. */
 int native_engine_init(NativeEngine *eng, const char *dump_path, uint8_t player_nation);
+
+/* Initializes a 100% authentic 1492 New World game via REAL ovl_20 mapgen +
+ * native settlements, with all 4 European powers starting on the eastern
+ * Atlantic high seas with 0 colonies (1 Caravel/Merchantman + Veteran Soldier
+ * + Hardy Pioneer each) and live European (ovl_13+14) & Native (ovl_11+12) AIs! */
+int native_engine_init_1492(NativeEngine *eng, uint16_t map_seed, uint8_t player_nation);
 
 /* Builds a read-only ColObservation from the live decompiled C game state. */
 void native_engine_observe(const NativeEngine *eng, ColObservation *out);

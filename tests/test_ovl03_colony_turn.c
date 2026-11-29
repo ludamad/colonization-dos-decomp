@@ -141,7 +141,7 @@ static void test_endgame_independence_victory_and_defeat(void) {
   CHECK(ovl03_endgame_active == 1, "war continues");
 
   /* Defeat all REF land units & exhaust Europe REF reserves -> VICTORY! */
-  delete_unit_from_array((uint8_t)ref_reg);
+  delete_unit_from_array(ref_reg);
   ovl03_independence_stat_a = 0;
   ovl03_independence_stat_b = 0;
   ovl03_independence_stat_c = 0;

@@ -10,7 +10,9 @@ else
 endif
 
 COMMON_CFLAGS := -std=c99 -O1 -g -Wall -Wextra \
-  -Wno-unused-parameter -Wno-unused-function $(COMP_WARN_FLAGS) \
+  -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable \
+  -Wno-unused-but-set-variable -Wno-unused-label -Wno-sign-compare \
+  $(COMP_WARN_FLAGS) \
   -Isrc/overlays -Itests -Iautoplayer
 
 SANITIZE_FLAGS ?= -fsanitize=address,undefined -fno-omit-frame-pointer
@@ -23,13 +25,26 @@ ALL_OBJS := $(patsubst src/%.c,out/obj/%.o,$(ALL_C_MODULES))
 CORE_GAME_SRCS := \
   tests/trade_route_harness.c \
   tests/ovl04_runtime_shim.c \
+  tests/ovl_full_bridge.c \
+  tests/ovl_ai_bridge.c \
+  tests/ovl_single_source_bridge.c \
   tests/dos_snapshot.c \
   src/resident/seg001_map_units_combat.c \
   src/resident/seg002_colony_economy.c \
   src/overlays/ovl_03_colony_turn_endgame.c \
   src/overlays/ovl_04_europe_market.c \
+  src/overlays/ovl_06_independence_congress.c \
+  src/overlays/ovl_07_unit_movement.c \
   src/overlays/ovl_08_orders_routes_ocean.c \
-  src/overlays/ovl_18_trade_route_editor.c
+  src/overlays/ovl_11_native_missions.c \
+  src/overlays/ovl_12_native_ai_trade.c \
+  src/overlays/ovl_13_european_ai.c \
+  src/overlays/ovl_14_ai_colony_planner.c \
+  src/overlays/ovl_15_diplomacy.c \
+  src/overlays/ovl_16_combat.c \
+  src/overlays/ovl_18_trade_route_editor.c \
+  src/overlays/ovl_19_pathfinding.c \
+  src/overlays/ovl_20_world_mapgen.c
 
 AUTOPLAYER_SRCS := \
   autoplayer/autoplayer.c \
@@ -95,6 +110,10 @@ test:
 	  $(AUTOPLAYER_SRCS) \
 	  -o out/tests/test_combat_and_independence
 	@$(CC) $(TEST_CFLAGS) \
+	  tests/test_ai_and_mapgen.c \
+	  $(CORE_GAME_SRCS) \
+	  -o out/tests/test_ai_and_mapgen
+	@$(CC) $(TEST_CFLAGS) \
 	  tests/test_autoplayer_fuzz.c \
 	  $(AUTOPLAYER_SRCS) \
 	  -o out/tests/test_autoplayer_fuzz
@@ -108,6 +127,7 @@ test:
 	@./out/tests/test_ovl03_colony_turn
 	@./out/tests/test_ovl04_europe_market
 	@./out/tests/test_combat_and_independence
+	@./out/tests/test_ai_and_mapgen
 	@./out/tests/test_trade_routes
 	@./out/tests/test_autoplayer_fuzz
 	@./out/tests/test_full_game_win

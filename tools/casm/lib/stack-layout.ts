@@ -13,8 +13,8 @@ export type StackElementType = "int8" | "uint8" | "int16" | "uint16";
 
 export interface StackArray {
   name: string;
-  type: StackElementType;
-  elementSize: 1 | 2;
+  type: NearPointerElementType;
+  elementSize: 1 | 2 | 4;
   count: number;
   bpOffset: number;
 }
@@ -167,7 +167,7 @@ export function parameterLayout(functionName: string, declarations: string[]): {
   return { names, vectors, pointers, structPointers, scalars, farPointers, wideParameters };
 }
 
-export function localLayout(functionName: string, declarations: string[], params: string[], savedRegisters: readonly string[] = []): StackLayout {
+export function localLayout(functionName: string, declarations: string[], params: string[], savedRegisters: readonly string[] = [], allowWideArrays = false): StackLayout {
   const names: string[] = [];
   const scalars = new Map<string, number>();
   const typedScalars = new Map<string, StackScalar>();
@@ -252,12 +252,12 @@ export function localLayout(functionName: string, declarations: string[], params
       wideLocals.set(name,allocation.local);
       continue;
     }
-    const parsed = /^(int8|uint8|int16|uint16)_t\s+([A-Za-z_]\w*)\s*\[([0-9]+)\]$/.exec(declaration);
-    if (parsed) {
-      const type = parsed[1] as StackElementType;
+    const parsed = /^(int8|uint8|int16|uint16|int32|uint32)_t\s+([A-Za-z_]\w*)\s*\[([0-9]+)\]$/.exec(declaration);
+    if (parsed && (allowWideArrays || !parsed[1].endsWith("32"))) {
+      const type = parsed[1] as NearPointerElementType;
       const name = parsed[2];
       const count = Number(parsed[3]);
-      const elementSize = type.endsWith("8") ? 1 : 2;
+      const elementSize = type.endsWith("8") ? 1 : type.endsWith("16") ? 2 : 4;
       const size = count * elementSize;
       if (!Number.isSafeInteger(size) || size <= 0 || size > 0x7FFE)
         throw new Error(`${functionName}: invalid local stack-array extent '${declaration}'`);
@@ -305,7 +305,7 @@ export function localLayout(functionName: string, declarations: string[], params
         continue;
       }
       if (/[\[\]]/.test(declaration))
-        throw new Error(`${functionName}: invalid stack-array declaration '${declaration}'; expected int8_t, uint8_t, int16_t or uint16_t name[N]`);
+        throw new Error(`${functionName}: invalid stack-array declaration '${declaration}'; expected int8_t, uint8_t, int16_t or uint16_t name[N] (int32_t and uint32_t arrays require a complete v2 C body)`);
       if (declaration.includes("*")) throw new Error(`${functionName}: invalid near-pointer local '${declaration}'`);
       if (/^struct\b/.test(declaration)) throw new Error(`${functionName}: invalid near struct-pointer local '${declaration}'`);
       if (!legacyFrameName(declaration,true))

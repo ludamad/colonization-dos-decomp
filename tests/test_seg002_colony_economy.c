@@ -49,15 +49,15 @@ static int test_cargo_hold_transfer_topoff_and_compaction(void) {
   /* Transfer 40 Sugar -> hold 0 = (Sugar, 40) */
   transfer_cargo_to_unit((uint8_t)galleon, CARGO_SUGAR, 40);
   CHECK(Unit[galleon].holds_occupied == 1, "1 hold occupied after 40 Sugar");
-  CHECK(get_sorted_pos((uint8_t)galleon, 0) == CARGO_SUGAR, "hold 0 is Sugar");
-  CHECK(get_nibble((uint8_t)galleon, 0) == 40, "hold 0 qty is 40");
+  CHECK(get_sorted_pos(galleon, 0) == CARGO_SUGAR, "hold 0 is Sugar");
+  CHECK(get_nibble(galleon, 0) == 40, "hold 0 qty is 40");
   CHECK(Colony[col].stock[CARGO_SUGAR] == 200, "colony Sugar reduced 240 -> 200");
 
   /* Transfer 80 more Sugar -> tops off hold 0 to 100 and opens hold 1 = 20! */
   transfer_cargo_to_unit((uint8_t)galleon, CARGO_SUGAR, 80);
   CHECK(Unit[galleon].holds_occupied == 2, "2 holds occupied after 40+80 Sugar");
-  CHECK(get_nibble((uint8_t)galleon, 0) == 100, "hold 0 topped off to 100");
-  CHECK(get_nibble((uint8_t)galleon, 1) == 20, "hold 1 got remaining 20");
+  CHECK(get_nibble(galleon, 0) == 100, "hold 0 topped off to 100");
+  CHECK(get_nibble(galleon, 1) == 20, "hold 1 got remaining 20");
 
   /* Transfer 60 Silver -> hold 2 = (Silver, 60) */
   transfer_cargo_to_unit((uint8_t)galleon, CARGO_SILVER, 60);
@@ -69,19 +69,19 @@ static int test_cargo_hold_transfer_topoff_and_compaction(void) {
   receive_cargo_from_unit(galleon, 0);
   CHECK(Unit[galleon].holds_occupied == 2, "2 holds left after unloading hold 0");
   CHECK(Colony[col].stock[CARGO_SUGAR] == 220, "colony received 100 Sugar back");
-  CHECK(get_sorted_pos((uint8_t)galleon, 0) == CARGO_SUGAR && get_nibble((uint8_t)galleon, 0) == 20,
+  CHECK(get_sorted_pos(galleon, 0) == CARGO_SUGAR && get_nibble(galleon, 0) == 20,
         "hold 1 compacted to hold 0");
-  CHECK(get_sorted_pos((uint8_t)galleon, 1) == CARGO_SILVER && get_nibble((uint8_t)galleon, 1) == 60,
+  CHECK(get_sorted_pos(galleon, 1) == CARGO_SILVER && get_nibble(galleon, 1) == 60,
         "hold 2 compacted to hold 1");
 
   /* Verify calc_colony_slot_score on full wagon with partial hold (top-off space) */
   {
     int16_t wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 20, 20); /* 2 holds */
-    distribute_cargo_to_unit((uint8_t)wagon, CARGO_SUGAR, 35);
-    distribute_cargo_to_unit((uint8_t)wagon, CARGO_FURS, 50);
-    CHECK(calc_colony_slot_score((uint8_t)wagon, CARGO_SUGAR, &space) == 1 && space == 65,
+    distribute_cargo_to_unit(wagon, CARGO_SUGAR, 35);
+    distribute_cargo_to_unit(wagon, CARGO_FURS, 50);
+    CHECK(calc_colony_slot_score(wagon, CARGO_SUGAR, &space) == 1 && space == 65,
           "full wagon reports 65 tons top-off space for Sugar");
-    CHECK(calc_colony_slot_score((uint8_t)wagon, CARGO_SILVER, &space) == 0 && space == 0,
+    CHECK(calc_colony_slot_score(wagon, CARGO_SILVER, &space) == 0 && space == 0,
           "full wagon reports 0 space for non-matching Silver");
   }
 

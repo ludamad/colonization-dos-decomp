@@ -1,14 +1,14 @@
 import { failV2, type NodeId, type SourceSpan } from "./diagnostics.ts";
 import type { HintTable, HintValueMap } from "./hints.ts";
 import {
-  addressTakenVars, callArgumentFolds, clearedWordMasks, deferredCalleeRegSetupStart, indexedAddressAdds, instEffects, isAddrOfInst, isDecChainAlu,
-  isOrZeroWideAlu, memoryFolds, preservesLegacyLirEncoding, rtlCallArgSlices, sameValue, termUses, valueUses, type CallArgFold,
+  addressTakenVars, earlyGlobalArgPushes, observesExplicitEs, boundWideNearLoad, branchLoadFold, globalAluPairFold, callArgumentFolds, clearedWordMasks, deferredCalleeRegSetupStart, diamondHoistedCallArgs, indexedAddressAdds, instEffects, isAddrOfInst, isDecChainAlu,
+  isOrZeroWideAlu, isSaturationSignTest, memoryFolds, prePushedCallArgs, preservesLegacyLirEncoding, rtlCallArgSlices, rtlFarOffsetPair, rtlPinnedConstantStore, rtlSignedByteSavedWide, rtlSliceExecutionInsts, rtlWideAssignment, stagedPinnedCopies, sameValue, termUses, valueUses, xchgByteUnpack, type CallArgFold,
 } from "./lir.ts";
 import {
   type AllocatedLirFunction, type CmpOp, type ConditionCode, type GeneralReg,
   type LirInst, type LirVal, type MirBlock, type MirDataTable, type MirEncoding, type MirFunction,
   type MirInst, type MirMemOperand, type MirOpcode, type MirOperand, type Origin,
-  type PhysicalLoc, type Reg8, typeWidthBytes,
+  type PhysicalLoc, type Reg8, type VReg, typeWidthBytes,
 } from "./ir.ts";
 import {
   applyEsEffect, DEFAULT_CALL_EFFECT, holdsEs, joinEs, sameSegmentKey, UNKNOWN_ES,
@@ -20,12 +20,13 @@ import {
 } from "./x86_table.ts";
 
 type Register = Extract<MirOperand, { kind: "reg16" | "reg8" }>;
-type Form = { readonly value: HintValueMap["form"]; readonly span: SourceSpan };
+type Form = { readonly value: HintValueMap["form"]; readonly span: SourceSpan; readonly nodes?: readonly (NodeId | undefined)[] };
 type Move = { dst: MirOperand; src: MirOperand; width: 1 | 2; form?: Form; zeroExtendByte?: boolean; shiftLeft?: number; lea?: boolean };
 const WORD_REGS = ["ax", "dx", "cx", "bx", "si", "di"] as const;
 const BYTE_REGS = ["al", "dl", "cl", "bl", "ah", "dh", "ch", "bh"] as const;
 const BASE_REGS = ["bx", "si", "di"] as const;
 const EMPTY_LIVE: ReadonlySet<RegLane> = new Set();
+const SHARED_CALL_FORMS: ReadonlySet<string> = new Set(["shared-call", "shared-call-anchor", "shared-call-keep-sp", "shared-call-reset-sp"]);
 
 const reg = (r: GeneralReg): Register => isReg8(r) ? { kind: "reg8", reg: r } : { kind: "reg16", reg: r };
 const sreg = (r: SegReg): MirOperand => ({ kind: "sreg", reg: r });
@@ -69,6 +70,17 @@ const aluOp = { "+": "add", "-": "sub", "&": "and", "|": "or", "^": "xor" } as c
 
 export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, defaultRegDir: "rm" | "r" = "rm", reuseFarBase = false, compactWordArgs = false): MirFunction {
   const { lir } = alloc;
+  const rtlPlans = rtlCallArgSlices(lir, hints);
+  const diamondHoisted = diamondHoistedCallArgs(lir, hints, rtlPlans);
+  const earlyGlobal = earlyGlobalArgPushes(lir,hints,rtlPlans);
+  const stagedCopies = stagedPinnedCopies(lir, hints, rtlPlans);
+  const stagedCopySet = new Set<LirInst>(stagedCopies.values());
+  const hoistedGlobals = new Map<VReg, MirMemOperand>();
+  for (const entries of diamondHoisted.byEntry.values())
+    for (const entry of entries)
+      for (const load of entry.globalLoads.values())
+        if (load.dst.kind === "vreg")
+          hoistedGlobals.set(load.dst.id, { kind: "mem", width: 2, disp: load.address });
   const useBpFrame = alloc.useBpFrame || alloc.frameKind === "enter";
   const retHint = hints.consumeWithSpan("select", lir.nodeId, "ret");
   if (retHint?.value === "leave" && !useBpFrame) {
@@ -88,6 +100,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     if ("controlNodeId" in block.term && block.term.controlNodeId !== undefined)
       termPadNodes.add(block.term.controlNodeId);
   }
+  // A `form=or` on a truth-tested condition names the zero test, not the
+  // instruction that produced the tested value (a global load or a call).
+  const orTruthNodes = new Map<NodeId, LirVal>();
+  if (!preservesLegacyLirEncoding(lir)) for (const block of lir.blocks.values()) {
+    const t = block.term;
+    if (t.kind === "branch-cmp" && t.compareNodeId !== undefined && (t.op === "==" || t.op === "!=") &&
+        t.right.kind === "imm" && t.right.value === 0 && t.left.kind === "vreg" &&
+        hints.peek("select", t.compareNodeId, "form") === "or") orTruthNodes.set(t.compareNodeId, t.left);
+  }
   const blocks: MirBlock[] = [];
   const dataTables: MirDataTable[] = [];
   let currentEs: EsProof = UNKNOWN_ES;
@@ -95,9 +116,9 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   // Direct ES intrinsics expose the actual selector to C. Ordinary far
   // dereferences use ES as an implementation detail, so in such a function
   // they must not change the selector observable by these intrinsics.
-  const explicitEsObserved = [...lir.blocks.values()].some(block => block.insts.some(i =>
-    i.kind === "intrinsic" && (i.name === "dos_get_es" || i.name === "dos_set_es" || i.name.startsWith("dos_es_") ||
-      i.name === "casm_repne_scasb" || i.name === "casm_stosb" || i.name === "casm_stosw")));
+  // F55b: lowering a discarded form=les pointer synthesizes node 0's
+  // dos_set_es. It sets the selector but does not itself observe ES.
+  const explicitEsObserved = observesExplicitEs(lir);
   // A machine-level offset proof complements the LIR segment identity.
   // It never crosses a CFG block boundary or a register/slot clobber.
   let farBaseCache: {base:Register; off:MirOperand; seg:MirOperand; key:string; privateFrame:boolean; globalPair:boolean} | undefined;
@@ -167,7 +188,9 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const cache = farBaseCache, effects = describeMirInst(built);
       if (effects.writesRegs.some(l => [...operandLanes(cache.base), ...operandLanes(cache.off), ...operandLanes(cache.seg), "es", "ds"].includes(l)))
         farBaseCache = undefined;
-      else if (effects.memory === "write" || effects.memory === "read-write") {
+      // A push writes only the free word below SP, never a live C object.
+      else if ((effects.memory === "write" || effects.memory === "read-write") &&
+               !(op === "push" && !preservesLegacyLirEncoding(lir))) {
         const memOps = operands.filter((op): op is MirMemOperand => op.kind === "mem");
         const dst = memOps[0];
         const disjoint = (src:MirOperand):boolean => {
@@ -191,6 +214,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   const isStackArrayVal = (v: LirVal): boolean => v.kind === "var" && stackArrayVarIds.has(v.varId);
   const value = (v: LirVal): MirOperand => {
     if (v.kind === "imm") return imm(v.value);
+    if (v.kind === "vreg" && hoistedGlobals.has(v.id)) return hoistedGlobals.get(v.id)!;
     const loc = v.kind === "var" ? alloc.varLocs.get(v.varId) : alloc.vregLocs.get(v.id);
     if (!loc) failV2({ pass: "select", code: "SELECT_MISSING_LOCATION", message: "missing allocated value location", span: origin?.span });
     return location(loc);
@@ -206,7 +230,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   }
   function takeForm(first: NodeId | undefined, second: NodeId | undefined): Form | undefined {
     const consume = (id: NodeId | undefined) => id === undefined ? undefined : hints.consumeWithSpan("select", id, "form");
-    return consume(first) ?? (second !== first ? consume(second) : undefined);
+    const form = consume(first) ?? (second !== first ? consume(second) : undefined);
+    return form && { ...form, nodes: [first, second] };
   }
   function emitPad(pad: HintValueMap["pad"] | undefined): void {
     if (pad) emit("nop");
@@ -301,9 +326,12 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   // Topologically order parallel copies. Exact cycles can be exchanged in
   // place (including SI/DI, whose original values are already saved).
   // A mixed-width cycle is broken with a non-overlapping scratch lane.
-  function parallelMoves(moves: readonly Move[], reuseImmediate = false, zeroPair = false, cwdPair = false, compactZero = false): void {
+  function parallelMoves(moves: readonly Move[], reuseImmediate = false, zeroPair = false, cwdPair = false, compactZero = false, reuseAx = false): void {
     const completedConstants = new Map<number, MirOperand>();
     const completedBpLoads = new Map<number, MirOperand>();
+    // F52a: when a call has copied a word into AX, later equal
+    // argument transfers can use the completed register instead.
+    let axSource: MirOperand | undefined = reuseAx && moves.some(m => same(m.dst, reg("ax")) && same(m.dst, m.src)) ? reg("ax") : undefined;
     const oldLive = live;
     const dstLanes = new Set(moves.filter(m => isRegister(m.dst)).flatMap(m => operandLanes(m.dst)));
     const retained = new Set([...live].filter(l => !dstLanes.has(l)));
@@ -324,12 +352,22 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       if (pair.length === 2 && isZeroPair(todo[0])) todo = [...todo.filter(m=>!isZeroPair(m)), ...pair];
       if (cwdPair) {
-        const axMove = todo.find(m => m.width === 2 && same(m.dst, reg("ax")) && m.src.kind === "imm" && m.src.value > 0 && m.src.value <= 32767 && !m.form);
-        const dxMove = todo.find(m => m.width === 2 && same(m.dst, reg("dx")) && isImm(m.src, 0) && !m.form);
-        if (axMove && dxMove && !todo.some(m => m !== axMove && m !== dxMove && (overlaps(axMove.dst, m.src) || overlaps(dxMove.dst, m.src)))) {
+        const axMove = todo.find(m => m.width === 2 && same(m.dst, reg("ax")) && m.src.kind === "imm" && !m.form &&
+          ((m.src.value > 0 && m.src.value <= 32767) || ((m.src.value << 16) >> 16) < 0));
+        const axSign = axMove && axMove.src.kind === "imm"
+          ? (((axMove.src.value << 16) >> 16) < 0 ? -1 : 0) : undefined;
+        const dxMove = axSign !== undefined
+          ? todo.find(m => m.width === 2 && same(m.dst, reg("dx")) && m.src.kind === "imm" &&
+              (((m.src.value << 16) >> 16) === axSign) && !m.form)
+          : undefined;
+        const leadIsReadyOther = todo[0] !== axMove && todo[0] !== dxMove &&
+          !todo.some((n, j) => j !== 0 && overlaps(todo[0].dst, n.src));
+        if (axMove && dxMove && !leadIsReadyOther &&
+            !todo.some(m => m !== axMove && m !== dxMove && (overlaps(axMove.dst, m.src) || overlaps(dxMove.dst, m.src)))) {
           move(reg("ax"), axMove.src);
           emit("cwd");
           completed.push(reg("ax"), reg("dx"));
+          if (reuseAx) axSource = axMove.src;
           resolve(todo.filter(m => m !== axMove && m !== dxMove));
           return;
         }
@@ -351,7 +389,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         } else if (m.form) selectMov(m.dst, m.src, m.form);
         else if (compactZero && m.width === 2 && isImm(m.src, 0) && m.dst.kind === "reg16") {
           emit("sub", [m.dst, m.dst]);
-        } else if (reuseImmediate && m.src.kind === "imm" && m.width === 2 &&
+        } else if (reuseAx && axSource && m.width === 2 && same(m.src, axSource) && !same(m.dst, reg("ax"))) move(m.dst, reg("ax"));
+        else if (reuseImmediate && m.src.kind === "imm" && m.width === 2 &&
                  completedConstants.has(m.src.value)) move(m.dst, completedConstants.get(m.src.value)!);
         else if (reuseImmediate && m.src.kind === "mem" && m.src.base === "bp" && !m.src.index && m.width === 2 &&
                  completedBpLoads.has(m.src.disp)) move(m.dst, completedBpLoads.get(m.src.disp)!);
@@ -362,6 +401,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (reuseImmediate && m.src.kind === "mem" && m.src.base === "bp" && !m.src.index && m.width === 2 &&
             m.dst.kind === "reg16" && !m.shiftLeft && !m.zeroExtendByte && !m.lea && !m.form)
           completedBpLoads.set(m.src.disp, m.dst);
+        if (reuseAx && same(m.dst, reg("ax")) && m.width === 2 && !m.form && !m.lea && !m.zeroExtendByte && m.shiftLeft === undefined) axSource = m.src;
+        else if (axSource && overlaps(m.dst, axSource)) axSource = undefined;
         completed.push(m.dst);
         resolve(todo);
         return;
@@ -377,6 +418,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             move(m.dst, tmp);
           });
         } else emit("xchg", [m.dst, m.src]);
+        axSource = undefined;
         completed.push(m.dst);
         const remaining = todo.slice(1).map(n => ({
           ...n, src: same(n.src, m.dst) ? m.src : same(n.src, m.src) ? m.dst : n.src,
@@ -387,6 +429,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       scratch(m.width, [...completed, ...todo.flatMap(n => [n.dst, n.src])], tmp => {
         move(tmp, m.src);
+        axSource = undefined;
         const remapped = todo.slice(1).map(n => same(n.src, m.src) ? { ...n, src: tmp } : n);
         resolve([...remapped, { ...m, src: tmp }]);
       });
@@ -432,8 +475,38 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     }
   }
 
+  function zeroHighSubstitution(form: Form): void {
+    const anchorNode = form.nodes?.find(n => n !== undefined && hints.peek("select", n, "anchor") !== undefined);
+    const first = !preservesLegacyLirEncoding(lir) && anchorNode !== undefined &&
+      hints.consume("select", anchorNode, "anchor") === "first";
+    zeroHighRegSubst.set(insts.at(-1)!, { form, first });
+  }
+
   function selectMov(dst: MirOperand, src: MirOperand, form?: Form): void {
-    if (!form) { move(dst, src); return; }
+    if (!form) {
+      // F57f: fold single-use `[mov r, es/ds; (optional mov [bp+d2], reg); mov [bp+d], r]`
+      // into direct `mov [bp+d], es/ds` (-2 B, e.g. wide far-ptr store from `dos_get_es()`).
+      if (!preservesLegacyLirEncoding(lir) && dst.kind === "mem" && dst.base === "bp" && !dst.index &&
+          dst.width === 2 && src.kind === "reg16" && operandLanes(src).every(l => !live.has(l))) {
+        for (let back = 1; back <= 2 && insts.length >= back; back++) {
+          const prev = insts[insts.length - back];
+          if (prev.op === "mov" && same(prev.operands[0], src) && prev.operands[1]?.kind === "sreg" &&
+              (prev.operands[1].reg === "es" || prev.operands[1].reg === "ds")) {
+            const between = insts.slice(insts.length - back + 1);
+            const srcLanes = operandLanes(src), segReg = prev.operands[1].reg;
+            if (between.every(mi => mi.op === "mov" && mi.operands[0]?.kind === "mem" &&
+                mi.operands[0].base === "bp" && !mi.operands[0].index &&
+                !describeMirInst(mi).readsRegs.some(l => srcLanes.includes(l)) &&
+                !describeMirInst(mi).writesRegs.some(l => srcLanes.includes(l) || l === segReg))) {
+              insts.splice(insts.length - back, 1);
+              emit("mov", [dst, prev.operands[1]]);
+              return;
+            }
+          }
+        }
+      }
+      move(dst, src); return;
+    }
     switch (form.value) {
       case "xor-zero": case "sub-zero":
         requireForm(isImm(src, 0) && (isRegister(dst) || dst.kind === "mem"), form);
@@ -456,12 +529,30 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (!preservesLegacyLirEncoding(lir) && form.value === "dir-rm" &&
             dst.kind === "mem" && dst.width === 1 && isImm(src, 0)) {
           emit("mov", [dst, src]);
-          zeroHighRegSubst.set(insts.at(-1)!, form);
+          zeroHighSubstitution(form);
+          break;
+        }
+        if (!preservesLegacyLirEncoding(lir) && form.value === "dir-r" &&
+            dst.kind === "reg16" && src.kind === "mem" && src.width === 2) {
+          emit("mov", [dst, src]);
           break;
         }
         requireForm(isRegister(dst) && isRegister(src), form);
         emit("mov", [dst, src], dirEncoding(form)); break;
       case "wide-copy":
+        if (!preservesLegacyLirEncoding(lir) && dst.kind === "reg16" && src.kind === "reg16" &&
+            !same(dst, src) && REG16_LOW8[src.reg]) {
+          const prev = insts.at(-1);
+          const hi = (REG16_LOW8[src.reg]![0] + "h") as Reg8;
+          if (prev && (prev.op === "sub" || prev.op === "xor") &&
+              same(prev.operands[0], reg(hi)) && same(prev.operands[1], reg(hi))) {
+            insts.splice(insts.length - 1, 0, {
+              op: "mov", operands: [dst, src],
+              ...(defaultRegDir === "r" ? { encoding: { dir: "r" as const } } : {}),
+            });
+            break;
+          }
+        }
         if (dst.kind !== "reg8" || src.kind !== "reg8" ||
             REG16_LOW8[parentReg16(dst.reg)] !== dst.reg ||
             REG16_LOW8[parentReg16(src.reg)] !== src.reg ||
@@ -498,11 +589,29 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const immVal = (arrVal === inst.left ? inst.right : inst.left) as Extract<LirVal, { kind: "imm" }>;
         const slot = value(arrVal);
         if (slot.kind === "mem" && slot.base === "bp" && !slot.index) {
-          if (form) requireForm(form.value === "lea", form);
-          const ea: MirMemOperand = { kind: "mem", width: 2, base: "bp", disp: ((slot.disp + immVal.value) << 16) >> 16 };
+          const wideDisp = !preservesLegacyLirEncoding(lir) && form?.value === "lea-imm16";
+          if (form) requireForm(form.value === "lea" || wideDisp, form);
+          const ea: MirMemOperand = { kind: "mem", width: 2, base: "bp", disp: ((slot.disp + immVal.value) << 16) >> 16,
+            ...(wideDisp ? { dispWidth: 2 as const } : {}) };
           if (dst.kind === "reg16") { emit("lea", [dst, ea]); return; }
           scratch(2, [dst], tmp => { emit("lea", [tmp, ea]); move(dst, tmp); });
           return;
+        }
+      }
+      if (!preservesLegacyLirEncoding(lir) && inst.op === "+" && inst.dst.width === 2 &&
+          (!form || form.value === "lea")) {
+        const arrVal = isStackArrayVal(inst.left) ? inst.left : isStackArrayVal(inst.right) ? inst.right : undefined;
+        const idxVal = arrVal === inst.left ? inst.right : inst.left;
+        const slot = arrVal ? value(arrVal) : undefined;
+        const idxOp = value(idxVal);
+        if (slot?.kind === "mem" && slot.base === "bp" && !slot.index &&
+            idxOp.kind === "reg16" && (idxOp.reg === "si" || idxOp.reg === "di")) {
+          const ea: MirMemOperand = { kind: "mem", width: 2, base: "bp", index: idxOp.reg, disp: slot.disp };
+          if (!validateMirEffectiveAddress(ea)) {
+            if (dst.kind === "reg16") { emit("lea", [dst, ea]); return; }
+            scratch(2, [dst], tmp => { emit("lea", [tmp, ea]); move(dst, tmp); });
+            return;
+          }
         }
       }
       if (isStackArrayVal(inst.left) && isStackArrayVal(inst.right)) {
@@ -524,6 +633,18 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       return;
     }
+    if (!preservesLegacyLirEncoding(lir) && form?.value === "lea" &&
+        inst.op === "+" && dst.kind === "reg16" && inst.dst.width === 2) {
+      const [base, disp] = left.kind === "imm" ? [right, left] : [left, right];
+      if (base.kind === "reg16" && disp.kind === "imm" &&
+          (base.reg === "bx" || base.reg === "si" || base.reg === "di" || base.reg === "bp")) {
+        const ea: MirMemOperand = { kind: "mem", width: 2, base: base.reg, disp: (disp.value << 16) >> 16 };
+        if (!validateMirEffectiveAddress(ea)) {
+          emit("lea", [dst, ea]);
+          return;
+        }
+      }
+    }
     let encoding: MirEncoding | undefined;
     // A binary result destined for a frame spill can still be accumulated
     // in its disposable input register. Avoid copying the left operand to
@@ -532,6 +653,14 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // instruction memory/memory update.
     const frameWord = (m: MirOperand): m is MirMemOperand =>
       m.kind === "mem" && m.width === 2 && m.base === "bp" && !m.index && !m.seg;
+    if (!form && !folded && !preservesLegacyLirEncoding(lir) && !hasMemoryHint(inst) &&
+        inst.op === "&" && (frameWord(dst) && same(dst, left) || dst.kind === "reg16" && REG16_LOW8[dst.reg]) &&
+        right.kind === "imm" &&
+        (right.value & 0xff00) === 0xff00 && (right.value & 0xff) !== 0xff) {
+      move(dst, left);
+      lowByte(dst, [], low => emit("and", [low, imm(right.value & 0xff)]));
+      return;
+    }
     if (!form && !folded && !preservesLegacyLirEncoding(lir) && frameWord(dst) &&
         frameWord(right) && left.kind === "reg16" &&
         !intersects(operandLanes(left), protectedLanes())) {
@@ -562,6 +691,19 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       move(dst, source);
       lowByte(dst, [], low => emit("and", [low, mask]));
       return;
+    }
+    if (!preservesLegacyLirEncoding(lir) && form?.value === "imm8" && !folded &&
+        (inst.op === "+" || inst.op === "-" || inst.op === "|" || inst.op === "^") &&
+        inst.dst.width === 2 && dst.kind === "reg16" && REG16_LOW8[dst.reg]) {
+      const hiImmVal = inst.right.kind === "imm" && (inst.right.value & 0x00ff) === 0 && (inst.right.value & 0xff00) !== 0 ? inst.right
+        : (inst.op !== "-" && inst.left.kind === "imm" && (inst.left.value & 0x00ff) === 0 && (inst.left.value & 0xff00) !== 0) ? inst.left : undefined;
+      if (hiImmVal) {
+        const srcOp = hiImmVal === inst.right ? left : right;
+        const hiReg = reg((REG16_LOW8[dst.reg]![0] + "h") as Reg8);
+        move(dst, srcOp);
+        emit(aluOp[inst.op], [hiReg, imm((hiImmVal.value >>> 8) & 0xff)]);
+        return;
+      }
     }
     if (defaultRegDir === "r" && !form && !folded && (inst.op === "|" || inst.op === "^") &&
         inst.dst.width === 2 && (dst.kind === "mem" || (dst.kind === "reg16" && REG16_LOW8[dst.reg]))) {
@@ -620,6 +762,20 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (isImm(right, 2)) emit("dec", [dst]);
       return;
     }
+    // F58c: INC AX is one byte, whereas INC AL is two. A low-byte
+    // increment has identical modulo-256 semantics, but the high byte
+    // and word-sized flags are not a C byte result. The verifier marks
+    // both unavailable, and the allocator must not have a live high lane.
+    if (!preservesLegacyLirEncoding(lir) && form?.value === "wide-inc") {
+      requireForm(inst.op === "+" && inst.dst.width === 1 && dst.kind === "reg8" &&
+        REG16_LOW8[parentReg16(dst.reg)] === dst.reg && isImm(right, 1) &&
+        !protectedLanes().has(lanesOfReg(parentReg16(dst.reg))[1]), form);
+      if (dst.kind !== "reg8") illegal(form);
+      move(dst, left);
+      emit("inc", [reg(parentReg16(dst.reg))]);
+      insts[insts.length - 1] = { ...insts.at(-1)!, byteIncParent: true };
+      return;
+    }
     if (form) {
       switch (form.value) {
         case "inc": case "dec":
@@ -630,12 +786,23 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           return;
         case "add": case "sub":
           requireForm(inst.op === (form.value === "add" ? "+" : "-"), form); break;
-        case "imm8": case "imm16": encoding = immediateEncoding(form, inst.dst.width, right, dst); break;
+        case "imm8": case "imm16": {
+          // A zero offset copied into a different word register can use LEA
+          // with an explicitly encoded disp16 instead of MOV; ADD imm16.
+          if (!preservesLegacyLirEncoding(lir) && form.value === "imm16" &&
+              inst.op === "+" && dst.kind === "reg16" && isImm(right, 0) && !same(dst, left)) {
+            const ea = effectiveAddress(left, right);
+            if (ea) { emit("lea", [dst, { ...ea, dispWidth: 2 }]); return; }
+          }
+          encoding = immediateEncoding(form, inst.dst.width, right, dst); break;
+        }
         case "dir-r": case "dir-rm": encoding = dirEncoding(form); break;
-        case "lea": {
+        case "lea": case "lea-imm16": {
           const ea = effectiveAddress(left, right);
-          if (inst.op !== "+" || dst.kind !== "reg16" || !ea) illegal(form);
-          emit("lea", [dst, ea]); return;
+          const wideDisp = form.value === "lea-imm16";
+          if (inst.op !== "+" || dst.kind !== "reg16" || !ea ||
+              wideDisp && preservesLegacyLirEncoding(lir)) illegal(form);
+          emit("lea", [dst, wideDisp ? { ...ea, dispWidth: 2 } : ea]); return;
         }
         case "add-self":
           requireForm(inst.op === "+" && isRegister(left) && same(left, right), form);
@@ -687,7 +854,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           if (!preservesLegacyLirEncoding(lir) && form.value === "dir-rm" &&
               left.kind === "mem" && width === 1 && isImm(right, 0)) {
             emit("cmp", [left, right]);
-            zeroHighRegSubst.set(insts.at(-1)!, form);
+            zeroHighSubstitution(form);
             return cmpOpToCc(op, signed);
           }
           requireForm(isRegister(left) && isRegister(right) ||
@@ -711,12 +878,27 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       requireForm(inst.op === "shl" && (form.value === "cache-index" ?
         inst.origin.nodeId === 0 && inst.hintNodeId !== undefined && count.kind === "imm" && count.value >= 1 && count.value <= 15 &&
           dst.kind === "reg16" && BASE_REGS.includes(dst.reg as typeof BASE_REGS[number]) && !overlaps(dst, src) :
+        form.value === "byte-shift" ?
+          isImm(count, 8) && dst.kind === "reg16" && !!REG16_LOW8[dst.reg] :
         isImm(count, 1) && (form.value === "shl1" || (form.value === "add-self" && isRegister(dst)))), form);
+    }
+    // A signed 16-bit sign mask in DX can be formed directly from AX.
+    // CWD is exact even for INT16_MIN, and leaves AX unchanged.
+    if (!preservesLegacyLirEncoding(lir) && !form && inst.op === "sar" &&
+        inst.value.width === 2 && inst.dst.width === 2 &&
+        same(src, reg("ax")) && same(dst, reg("dx")) && isImm(count, 15)) {
+      emit("cwd");
+      return;
     }
     if (count.kind === "imm") {
       move(dst, src);
       if (count.value !== 0) {
         if (form?.value === "add-self") emit("add", [dst, dst]);
+        else if (form?.value === "byte-shift" && dst.kind === "reg16" && REG16_LOW8[dst.reg]) {
+          const low = reg(REG16_LOW8[dst.reg]!), high = reg((REG16_LOW8[dst.reg]![0] + "h") as Reg8);
+          emit("mov", [high, low]);
+          emit(defaultRegDir === "r" ? "sub" : "xor", [low, low]);
+        }
         else emit(inst.op, [dst, count]);
         if (form?.value === "cache-index") shiftIndexSeeds.add(insts.at(-1)!);
       }
@@ -739,7 +921,11 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const needed = [...live].filter(lane => !operandLanes(dst).includes(lane));
         saveWord("cx", new Set([...needed, ...operandLanes(work), ...operandLanes(count)]));
       }
-      lowByte(count, [work, cl], low => move(cl, low, [work]));
+      if (!preservesLegacyLirEncoding(lir) && saveCx && count.kind === "mem" &&
+          count.base === "bp" && !count.index && count.width === 2 &&
+          !overlaps(work, reg("cx"))) {
+        move(reg("cx"), count);
+      } else lowByte(count, [work, cl], low => move(cl, low, [work]));
       emit(inst.op, [work, cl]);
       if (saveCx) emit("pop", [reg("cx")]);
       move(dst, work);
@@ -810,7 +996,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
         return;
       }
-      if (form.value === "shift" || form.value === "shift-add") {
+      if (form.value === "shift" || form.value === "shift-add" || !preservesLegacyLirEncoding(lir) && form.value === "lea" && dst.kind === "reg16" && dst.reg === "cx") {
         if (right.kind !== "imm" || !Number.isSafeInteger(right.value) ||
             right.value < (form.value === "shift" ? 2 : 3) || right.value > 0xffff) illegal(form);
         const factor = right.value;
@@ -839,6 +1025,10 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               }
             }
             };
+            const anchorNode = form.nodes?.find(n => n !== undefined && hints.peek("select", n, "anchor") !== undefined);
+            const preferCx = !preservesLegacyLirEncoding(lir) && anchorNode !== undefined &&
+              hints.consume("select", anchorNode, "anchor") === "here";
+            const tmpPool: readonly GeneralReg[] | undefined = preferCx ? ["cx", "dx", "bx", "ax"] : undefined;
             if (isRegister(left) && !overlaps(dst, left)) multiply(left);
             else if (!preservesLegacyLirEncoding(lir) && dst.kind === "reg16" && !overlaps(dst, left)) {
               scratch(inst.dst.width, [dst, left], tmp => {
@@ -853,11 +1043,21 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
                     shifts = 0;
                   }
                 }
-              });
+              }, tmpPool);
+            } else if (!preservesLegacyLirEncoding(lir) && dst.kind === "reg8" && same(dst, left) &&
+                REG16_LOW8[parentReg16(dst.reg)] === dst.reg) {
+              // F51g: a byte multiplicand is saved with a word copy of its
+              // parent register (`mov cx, ax; shl al, 1; add al, cl`).
+              const parent = reg(parentReg16(dst.reg));
+              scratch(2, [parent], tmp => {
+                emit("mov", [tmp, parent]);
+                insts[insts.length - 1] = { ...insts.at(-1)!, byteCopyParent: true };
+                multiply(reg(REG16_LOW8[(tmp as Extract<MirOperand, { kind: "reg16" }>).reg as Reg16]!));
+              }, (tmpPool ?? ["cx", "dx", "bx", "ax"]).filter(r => r !== parent.reg && REG16_LOW8[r as Reg16]));
             } else scratch(inst.dst.width, [dst, left], tmp => {
               move(tmp, left);
               multiply(tmp);
-            });
+            }, tmpPool);
           }
           if (trailing) emit("shl", [dst, imm(trailing)]);
         }
@@ -918,9 +1118,23 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     }
   }
 
-  function selectDivmod(inst: Extract<LirInst, { kind: "divmod" }>, form?: Form): void {
-    const dst = value(inst.dst), left = value(inst.left), right = value(inst.right);
+  function selectDivmod(inst: Extract<LirInst, { kind: "divmod" }>, form?: Form, rhsOverride?: MirMemOperand): void {
+    const dst = value(inst.dst), left = value(inst.left), right = rhsOverride ?? value(inst.right);
     const ax = reg("ax"), dx = reg("dx");
+    // F58c: signed word division by two truncates toward zero, unlike SAR.
+    // CWD produces 0 or -1, so subtracting DX before SAR adds the required
+    // correction for negative odd operands (including INT16_MIN).
+    if (!preservesLegacyLirEncoding(lir) && form?.value === "shift") {
+      requireForm(inst.op === "div" && inst.signed && inst.left.width === 2 &&
+        inst.right.width === 2 && inst.dst.width === 2 && isImm(right, 2), form);
+      implicit(dst, ax, ["ax", "dx"], [left], () => {
+        move(ax, left);
+        emit("cwd");
+        emit("sub", [ax, dx]);
+        emit("sar", [ax, imm(1)]);
+      });
+      return;
+    }
     if (form) requireForm(form.value === "div8" && inst.op === "div" && inst.left.width === 1 && inst.right.width === 1, form);
     if (!preservesLegacyLirEncoding(lir) && inst.op === "div" &&
         inst.left.width === 1 && inst.right.width === 1) {
@@ -934,6 +1148,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             if (inst.dst.width === 2) emit("cbw");
           } else {
             emit("sub", [ah, ah]);
+            elidableZextHighZeros.add(insts.at(-1)!);
             emit("div", [rhs]);
             if (inst.dst.width === 2) emit("sub", [ah, ah]);
           }
@@ -951,7 +1166,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const divide = (rhs: MirOperand): void => {
         widenWord(ax, left, inst.left);
         if (inst.signed) emit("cwd");
-        else emit("xor", [dx, dx]);
+        else emit(!preservesLegacyLirEncoding(lir) && defaultRegDir === "r" &&
+          inst.left.width === 2 && inst.right.width === 2 ? "sub" : "xor", [dx, dx]);
         emit(inst.signed ? "idiv" : "div", [rhs]);
       };
       if (right.kind === "imm" || inst.right.width === 1 || overlaps(ax, right) || overlaps(dx, right)) {
@@ -963,19 +1179,24 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     });
   }
 
-  function selectAluPair(inst: Extract<LirInst, { kind: "alu-pair" }>): void {
+  function selectAluPair(inst: Extract<LirInst, { kind: "alu-pair" }>,
+                         memory?: { side: "left" | "right"; lo: MirMemOperand; hi: MirMemOperand }): void {
     const dst = [value(inst.dstLo), value(inst.dstHi)];
-    const left = [value(inst.leftLo), value(inst.leftHi)];
-    const right = [value(inst.rightLo), value(inst.rightHi)];
+    let left = memory?.side === "left" ? [memory.lo, memory.hi] : [value(inst.leftLo), value(inst.leftHi)];
+    let right = memory?.side === "right" ? [memory.lo, memory.hi] : [value(inst.rightLo), value(inst.rightHi)];
+    if (memory?.side === "left" && inst.op === "add") [left, right] = [right, left];
     const operands = [...dst, ...left, ...right];
     const stage = (i: number, rhs: MirOperand[]): void => {
       if (i === 2) {
         const previous = live;
         live = new Set([...live, ...rhs.flatMap(operandLanes)]);
-        parallelMoves(dst.map((d, j) => ({ dst: d, src: left[j], width: 2 })));
+        const zeroHigh = !preservesLegacyLirEncoding(lir) && !hasMemoryHint(inst) &&
+          inst.op === "add" && dst[1].kind === "reg16" && isImm(left[1], 0) &&
+          isImm(rhs[1], 0) && rhs[0].kind === "imm" && rhs[0].value > 0 && rhs[0].value <= 127;
+        parallelMoves(dst.map((d, j) => ({ dst: d, src: left[j], width: 2 })), false, false, false, zeroHigh);
         live = previous;
         emit(inst.op, [dst[0], rhs[0]]);
-        emit(inst.op === "add" ? "adc" : "sbb", [dst[1], rhs[1]]);
+        emit(inst.op === "add" ? "adc" : "sbb", [dst[1], zeroHigh ? dst[1] : rhs[1]]);
         return;
       }
       const r = right[i];
@@ -990,8 +1211,11 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     stage(0, []);
   }
 
-  function selectShiftPair(inst: Extract<LirInst, { kind: "shift-pair" }>): void {
+  function selectShiftPair(inst: Extract<LirInst, { kind: "shift-pair" }>, form?: Form): void {
     const lo = value(inst.dstLo), hi = value(inst.dstHi);
+    const subZero = !preservesLegacyLirEncoding(lir) && form?.value === "sub-zero";
+    if (subZero) requireForm(inst.op === "shl" && inst.count === 8 &&
+      isImm(value(inst.srcHi), 0) && hi.kind === "reg16", form!);
     const hiDead = !preservesLegacyLirEncoding(lir) && inst.count >= 16 && inst.op !== "shl" &&
       inst.dstHi.kind === "vreg" && (uses.get(inst.dstHi.id) ?? 0) === 0;
     if (hiDead) {
@@ -999,7 +1223,10 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (inst.count > 16) emit(inst.op, [lo, imm(inst.count - 16)]);
       return;
     }
-    parallelMoves([
+    if (subZero) {
+      move(lo, value(inst.srcLo));
+      emit("sub", [hi, hi], { dir: "r" });
+    } else parallelMoves([
       { dst: lo, src: value(inst.srcLo), width: 2 },
       { dst: hi, src: value(inst.srcHi), width: 2 },
     ]);
@@ -1019,13 +1246,25 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       return;
     }
-    if ((inst.op === "sar" || inst.op === "shr") && inst.count >= 8 && inst.count < 16 &&
+    if (inst.count >= 8 && inst.count < 16 &&
         lo.kind === "reg16" && hi.kind === "reg16" && lo.reg !== hi.reg &&
-        REG16_LOW8[lo.reg] && REG16_LOW8[hi.reg]) {
+        REG16_LOW8[lo.reg] && REG16_LOW8[hi.reg] &&
+        (inst.op === "sar" || inst.op === "shr" || (!preservesLegacyLirEncoding(lir) && inst.op === "shl"))) {
       const loL = reg(REG16_LOW8[lo.reg]!);
       const loH = reg((REG16_LOW8[lo.reg]![0] + "h") as Reg8);
       const hiL = reg(REG16_LOW8[hi.reg]!);
       const hiH = reg((REG16_LOW8[hi.reg]![0] + "h") as Reg8);
+      if (inst.op === "shl") {
+        if (!subZero) emit("mov", [hiH, hiL]);
+        emit("mov", [hiL, loH]);
+        emit("mov", [loH, loL]);
+        emit(defaultRegDir === "r" ? "sub" : "xor", [loL, loL]);
+        for (let i = 0; i < inst.count - 8; i++) {
+          emit("shl", [lo, imm(1)]);
+          emit("rcl", [hi, imm(1)]);
+        }
+        return;
+      }
       emit("mov", [loL, loH]);
       emit("mov", [loH, hiL]);
       emit("mov", [hiL, hiH]);
@@ -1057,11 +1296,12 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     move(hi, sreg(inst.seg));
   }
 
-  function selectMulWide(inst: Extract<LirInst, { kind: "mul-wide" }>): void {
+  function selectMulWide(inst: Extract<LirInst, { kind: "mul-wide" }>, form?: Form): void {
     const ax = reg("ax"), dx = reg("dx"), cx = reg("cx"), bx = reg("bx");
     const aLo = value(inst.leftLo), bLo = value(inst.rightLo);
     const outputs = [wordCopy(value(inst.dstLo), ax), wordCopy(value(inst.dstHi), dx)];
     if (inst.widening16) {
+      if (form) illegal(form);
       const stage = bLo.kind === "imm" || overlaps(ax, bLo) || overlaps(dx, bLo);
       withClobbers(outputs, stage ? ["ax", "dx", "bx"] : ["ax", "dx"], [aLo, bLo], () => {
         if (stage) parallelMoves([wordCopy(ax, aLo), wordCopy(bx, bLo)]);
@@ -1071,6 +1311,32 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       return;
     }
     const aHi = value(inst.leftHi), bHi = value(inst.rightHi);
+    // F53e: the low 32 bits of 3*x are (x << 1) + x, signed or unsigned.
+    if (!preservesLegacyLirEncoding(lir) &&
+        (isImm(bLo, 3) && isImm(bHi, 0) || isImm(aLo, 3) && isImm(aHi, 0))) {
+      const [lo, hi] = isImm(bLo, 3) && isImm(bHi, 0) ? [aLo, aHi] : [bLo, bHi];
+      withClobbers(outputs, ["ax", "dx", "bx", "cx"], [lo, hi], () => {
+        if (form?.value === "shift-add") {
+          parallelMoves([wordCopy(ax, lo), wordCopy(dx, hi)]);
+          move(cx, ax);
+          move(bx, dx);
+          emit("shl", [ax, imm(1)]);
+          emit("rcl", [dx, imm(1)]);
+          emit("add", [ax, cx]);
+          emit("adc", [dx, bx]);
+          return;
+        }
+        parallelMoves([wordCopy(bx, lo), wordCopy(cx, hi)]);
+        move(ax, bx);
+        move(dx, cx);
+        emit("shl", [ax, imm(1)]);
+        emit("rcl", [dx, imm(1)]);
+        emit("add", [ax, bx]);
+        emit("adc", [dx, cx]);
+      });
+      return;
+    }
+    if (form && !preservesLegacyLirEncoding(lir)) illegal(form);
     withClobbers(outputs, ["ax", "dx", "cx", "bx"], [aLo, aHi, bLo, bHi], () => {
       parallelMoves([wordCopy(bx, aLo), wordCopy(ax, aHi), wordCopy(cx, bLo), wordCopy(dx, bHi)]);
       // Only the low words of the cross products contribute modulo 2^32.
@@ -1279,6 +1545,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   const taken = addressTakenVars(lir);
   const hasOpaqueMemory = [...lir.blocks.values()].some(b => b.insts.some(i =>
     i.kind === "intrinsic" && !(i.name === "dos_set_es" || i.name === "dos_get_es" ||
+      (!preservesLegacyLirEncoding(lir) && ["dos_get_ss", "dos_get_ds", "dos_get_cs", "dos_set_ds", "dos_lds_ds", "dos_ds_load8", "dos_ds_load16"].includes(i.name)) ||
       i.name.startsWith("dos_es_load") || i.name.startsWith("dos_es_store") ||
       i.name === "dos_make_far_ptr" || i.name === "casm_make32" ||
       i.name === "dos_alloc_paragraphs" || i.name === "dos_free_block" ||
@@ -1338,6 +1605,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     const off = pointerPair?.off ?? value(inst.off), seg = pointerPair?.seg ?? value(inst.seg);
     const load = inst.kind === "load-far";
     const data = value(load ? inst.dst : inst.src);
+    const dataInputs = foldedRead && !preservesLegacyLirEncoding(lir) ? [] : [data];
     const baseAllowed = (base: MirOperand) => !foldedInputs.some(input => overlaps(base, input));
     const hint = (inst.hintNodeId === undefined ? undefined
       : hints.consumeWithSpan("select", inst.hintNodeId, "seg"))
@@ -1387,7 +1655,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       };
       const allocatedOff = value(inst.off);
       if (pointerPair && allocatedOff.kind === "reg16" &&
-          BASE_REGS.some(r=>r===allocatedOff.reg) && (load || !overlaps(allocatedOff,data))) scoped(allocatedOff);
+          BASE_REGS.some(r=>r===allocatedOff.reg) && (load || !overlaps(allocatedOff,data)) &&
+          (preservesLegacyLirEncoding(lir) || baseAllowed(allocatedOff))) scoped(allocatedOff);
       else scratch(2,[off,seg,data,...foldedInputs],scoped,BASE_REGS);
       // The independently checked scope restores DS and never writes ES.
       return;
@@ -1404,8 +1673,25 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (savedSub) insts.push(savedSub);
         esDefined = true;
       } else {
-        if (reload) loadEs(seg, [off, data, base, ...foldedInputs]);
-        if (!resident) move(base, off);
+        // A pinned SI/DI offset may have just been copied from its frame
+        // pair (including an incoming parameter copy in the prologue).
+        // Replace that adjacent copy and segment reload with a single LES.
+        const prev = insts.at(-1), low = prev?.operands[1];
+        if (!preservesLegacyLirEncoding(lir) && reload && resident &&
+            (base.reg === "si" || base.reg === "di") && prev?.op === "mov" &&
+            same(prev.operands[0], base) && low?.kind === "mem" &&
+            seg.kind === "mem" && low.base === "bp" && seg.base === "bp" &&
+            !low.index && !seg.index && low.seg === seg.seg &&
+            low.width === 2 && seg.width === 2 && seg.disp === low.disp + 2 &&
+            !prev.encoding && ![prev.origin?.nodeId].some(n => n !== undefined &&
+              hints.listForNode(n).some(h => h.key === "form" || h.key === "pad"))) {
+          insts.pop();
+          emit("les", [base, low]);
+          esDefined = true;
+        } else {
+          if (reload) loadEs(seg, [off, ...dataInputs, base, ...foldedInputs]);
+          if (!resident) move(base, off);
+        }
       }
       currentEs = holdsEs(key);
       if (base.kind === "reg16") farBaseCache = {base,off,seg,key:key.identity,globalPair,
@@ -1413,8 +1699,10 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const mem: MirMemOperand = { kind: "mem", width: inst.width, seg: "es",
         base: base.reg as NonNullable<MirMemOperand["base"]>, ...(indexReg ? { index: indexReg } : {}), disp: inst.disp };
       if (foldedRead) foldedRead(mem);
-      else if (load) move(data, mem);
-      else move(mem, data);
+      else if (load) {
+        move(data, mem);
+        if (!preservesLegacyLirEncoding(lir) && overlaps(data, base)) farBaseCache = undefined;
+      } else move(mem, data);
     };
     const allocatedOff = value(inst.off);
     const basePool = indexReg ? (["bx"] as const) : BASE_REGS;
@@ -1422,7 +1710,26 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     else if (!indexReg && pointerPair && allocatedOff.kind === "reg16" && BASE_REGS.some(r=>r===allocatedOff.reg) &&
         (load || !overlaps(allocatedOff,data)) && baseAllowed(allocatedOff)) access(allocatedOff);
     else if (!indexReg && off.kind === "reg16" && BASE_REGS.some(r => r === off.reg) && baseAllowed(off)) access(off, true);
-    else scratch(2, [off, seg, data, ...(indexReg ? [reg(indexReg)] : []), ...foldedInputs], base => access(base), basePool);
+    else if (!preservesLegacyLirEncoding(lir) && load && !foldedRead && inst.width === 1 &&
+        !indexReg && data.kind === "reg8" && parentReg16(data.reg) === "bx" &&
+        !lanesOfReg("bx").some(l => reservedScratch.has(l) || l !== data.reg && live.has(l)) &&
+        !overlaps(reg("bx"), seg) && baseAllowed(reg("bx"))) access(reg("bx"));
+    else if (!preservesLegacyLirEncoding(lir) && load && !foldedRead && inst.width === 2 &&
+        !indexReg && same(data, reg("bx")) && !overlaps(data, seg) && baseAllowed(data) &&
+        !lanesOfReg("bx").some(l => reservedScratch.has(l))) {
+      // Loading into BX destroys any resident offset proof.
+      access(reg("bx"));
+      farBaseCache = undefined;
+    } else if (!preservesLegacyLirEncoding(lir) && load && !foldedRead && inst.width === 2 && !indexReg &&
+        data.kind === "reg16" && (data.reg === "si" || data.reg === "di") &&
+        !overlaps(data, seg) && !overlaps(data, off) && baseAllowed(data) &&
+        !lanesOfReg(data.reg).some(l => reservedScratch.has(l)) &&
+        lanesOfReg("bx").some(l => live.has(l) || reservedScratch.has(l))) {
+      // F51g: a word load pinned to SI/DI uses its own destination as the
+      // LES base rather than borrowing a live BX (`les si, [p]; mov si, [es:si+d]`).
+      access(data);
+      farBaseCache = undefined;
+    } else scratch(2, [off, seg, ...dataInputs, ...(indexReg ? [reg(indexReg)] : []), ...foldedInputs], base => access(base), basePool);
   }
 
   // Preserve ES when it has a proven definition; after a call the verifier
@@ -1450,19 +1757,42 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     const finishByte = (): void => {
       if (byteResult === ax) move(reg("ah"), imm(0));
     };
-    const typed = (op: MirOpcode, intrinsic: NonNullable<MirInst["typedIntrinsic"]>, operands: readonly MirOperand[] = [], encoding?: MirEncoding): void => {
+    const typed = (op: MirOpcode, intrinsic: NonNullable<MirInst["typedIntrinsic"]>, operands: readonly MirOperand[] = [], encoding?: MirEncoding, abiClearDf?: boolean): void => {
       emit(op, operands, encoding);
-      insts[insts.length - 1] = {...insts.at(-1)!, typedIntrinsic: intrinsic};
+      insts[insts.length - 1] = {...insts.at(-1)!, typedIntrinsic: intrinsic, ...(abiClearDf ? { abiClearDf: true } : {})};
     };
     const requireEs = (): void => {
       if (!esDefined) failV2({pass:"select",code:"SELECT_UNPROVEN_SEG_REUSE",message:"ES is undefined after a clobbering call",span:origin?.span});
     };
     const isBulkStringIntrinsic = inst.name === "casm_memcpy_bytes" || inst.name === "casm_memcpy_words" ||
       inst.name === "casm_memset_bytes" || inst.name === "casm_memset_words";
+    const isNoCldStringIntrinsic = isBulkStringIntrinsic ||
+      inst.name === "casm_lodsb" || inst.name === "casm_lodsb8" ||
+      inst.name === "casm_stosb" || inst.name === "casm_stosw" ||
+      inst.name === "casm_outsb" || inst.name === "casm_rep_outsb" || inst.name === "casm_insb";
     if (form && inst.name !== "dos_cs_load8" && inst.name !== "dos_cs_load16" &&
-        !["dos_es_load8", "dos_es_load16", "dos_es_store8", "dos_es_store16"].includes(inst.name) &&
-        !(isBulkStringIntrinsic && form.value === "no-cld")) illegal(form);
+        !["dos_es_load8", "dos_es_load16", "dos_es_store8", "dos_es_store16",
+          "dos_ss_load8", "dos_ss_load16", "dos_ss_store8", "dos_ss_store16"].includes(inst.name) &&
+        !(isNoCldStringIntrinsic && form.value === "no-cld") &&
+        !(!preservesLegacyLirEncoding(lir) && inst.name === "casm_memcpy_words" && (form.value === "unroll" || form.value === "unroll-no-cld"))) illegal(form);
+    const noCld = form?.value === "no-cld";
     switch (inst.name) {
+      case "casm_shr_round8": {
+        if (preservesLegacyLirEncoding(lir))
+          failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM", message: "casm_shr_round8 requires modern LIR", span: origin?.span });
+        const count = args[1];
+        if (count.kind === "imm" && (count.value < 1 || count.value > 8))
+          failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM", message: "casm_shr_round8 count must be in 1..8", span: origin?.span });
+        // Reuse the ordinary variable-shift clobber handling. Its POP/MOV
+        // result transfer preserves the carry for ADC.
+        const start = insts.length;
+        selectShift({ kind: "shift", op: "shr", dst: inst.dst!, value: inst.args[0], count: inst.args[1], origin: inst.origin });
+        const shiftIndex = insts.findIndex((mi, i) => i >= start && mi.op === "shr");
+        if (shiftIndex < 0) throw new Error("missing rounded byte shift");
+        insts[shiftIndex] = { ...insts[shiftIndex], typedIntrinsic: "shr-round8" };
+        emit("adc", [dst!, imm(0)]);
+        return;
+      }
       case "dos_clear_direction_flag": emit("cld"); return;
       case "dos_set_direction_flag": typed("std", "std"); return;
       case "casm_repne_scasb": {
@@ -1478,22 +1808,83 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       case "casm_lodsb": {
         withClobbers([copy(dst!,ax),copy(dstHi!,si)], ["si","ax"], args, () => {
           move(si,args[0]);
-          typed("lodsb","lodsb");
+          typed("lodsb","lodsb",[],undefined,noCld);
           move(reg("ah"),imm(0));
         });
+        return;
+      }
+      case "casm_lodsb8": {
+        if (same(dst!, ax) && same(dstHi!, si)) {
+          move(si, args[0]);
+          typed("lodsb", "lodsb", [], undefined, noCld);
+        } else {
+          withClobbers([copy(dst!, ax), copy(dstHi!, si)], ["si", "ax"], args, () => {
+            move(si, args[0]);
+            typed("lodsb", "lodsb", [], undefined, noCld);
+          });
+        }
         return;
       }
       case "casm_stosb": case "casm_stosw": {
         requireEs();
         const byte = inst.name === "casm_stosb";
-        withClobbers(result(di), ["di","ax"], args, () => {
+        const axResident = same(args[1], byte ? al : ax);
+        const clobbered: Reg16[] = axResident ? ["di"] : ["di", "ax"];
+        withClobbers(result(di), clobbered, args, () => {
           const setup = (payload:MirOperand) => parallelMoves([copy(di,args[0]),copy(byte ? al : ax,payload)]);
           if (byte) lowByte(args[1], [di,ax,...args], setup); else setup(args[1]);
-          if (byte) typed("stosb","stosb"); else typed("stosw","stosw");
+          if (byte) typed("stosb","stosb",[],undefined,noCld); else typed("stosw","stosw",[],undefined,noCld);
         });
         // The explicit ES selector can designate memory aliased with frame slots.
         farBaseCache = undefined;
         prologueStackCopies.clear();
+        return;
+      }
+      case "casm_outsb": {
+        const dxResident = same(args[0], dx);
+        withClobbers(result(si), dxResident ? ["si"] : ["si", "dx"], args, () => {
+          parallelMoves([copy(dx, args[0]), copy(si, args[1])]);
+          typed("outsb", "outsb", [], undefined, noCld);
+        });
+        return;
+      }
+      case "casm_rep_outsb": {
+        const dxResident = same(args[0], dx);
+        withClobbers(result(si), dxResident ? ["si", "cx"] : ["si", "dx", "cx"], args, () => {
+          parallelMoves([copy(dx, args[0]), copy(si, args[1]), copy(cx, args[2])]);
+          typed("outsb", "rep-outsb", [], { rep: "rep" }, noCld);
+        });
+        return;
+      }
+      case "casm_insb": {
+        requireEs();
+        const dxResident = same(args[0], dx);
+        withClobbers(result(di), dxResident ? ["di"] : ["di", "dx"], args, () => {
+          parallelMoves([copy(dx, args[0]), copy(di, args[1])]);
+          typed("insb", "insb", [], undefined, noCld);
+        });
+        farBaseCache = undefined;
+        prologueStackCopies.clear();
+        return;
+      }
+      case "casm_make16": {
+        const [hi, lo] = args;
+        if (hi.kind === "reg8" && lo.kind === "reg8" &&
+            hi.reg[1] === "h" && lo.reg[1] === "l" && hi.reg[0] === lo.reg[0]) {
+          const parent = reg((lo.reg[0] + "x") as Reg16);
+          move(dst!, parent);
+        } else if (dst!.kind === "reg16" && REG16_LOW8[dst!.reg]) {
+          const loReg = reg(REG16_LOW8[dst!.reg]!);
+          const hiReg = reg((dst!.reg[0] + "h") as Reg8);
+          parallelMoves([copy(hiReg, hi), copy(loReg, lo)]);
+        } else {
+          scratch(2, [hi, lo, dst!], tmp => {
+            const loReg = reg(REG16_LOW8[tmp.reg]!);
+            const hiReg = reg((tmp.reg[0] + "h") as Reg8);
+            parallelMoves([copy(hiReg, hi), copy(loReg, lo)]);
+            move(dst!, tmp);
+          }, ["ax", "bx", "cx", "dx"]);
+        }
         return;
       }
       case "casm_adc16": case "casm_sbb16": case "casm_rcl16": case "casm_rcr16": {
@@ -1671,7 +2062,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         // Explicit selector assignment does not establish the identity of any
         // typed far pointer; discard both semantic and physical cache proofs.
         currentEs = UNKNOWN_ES;
-        explicitEsLive = true;
+        explicitEsLive = explicitEsObserved;
         farBaseCache = undefined;
         return;
       }
@@ -1686,10 +2077,93 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         prologueStackCopies.clear();
         return;
       }
+      case "dos_push_ds": {
+        emit("push", [sreg("ds")]);
+        return;
+      }
+      case "dos_pop_ds": {
+        emit("pop", [sreg("ds")]);
+        farBaseCache = undefined;
+        prologueStackCopies.clear();
+        return;
+      }
+      case "dos_ds_from_es": {
+        requireEs();
+        emit("push", [sreg("es")]);
+        emit("pop", [sreg("ds")]);
+        farBaseCache = undefined;
+        prologueStackCopies.clear();
+        return;
+      }
+      case "dos_lds_ptr": {
+        const [off, seg] = args;
+        const contiguous = off.kind === "mem" && seg.kind === "mem" &&
+          off.base === seg.base && (off.base === "bp" || (off.base === undefined && off.disp >= 0 && off.disp <= 65532)) &&
+          !off.index && !seg.index && off.seg === seg.seg && off.width === 2 && seg.width === 2 && seg.disp === off.disp + 2;
+        if (!contiguous)
+          failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM", message: "dos_lds_ptr requires a contiguous far-pointer slot", span: origin?.span });
+        const emitLds = (r: Register) => {
+          emit("lds", [r, off]);
+          farBaseCache = undefined;
+          prologueStackCopies.clear();
+        };
+        if (dst!.kind === "reg16") emitLds(dst!);
+        else scratch(2, [off, dst!], r => { emitLds(r); move(dst!, r); }, BASE_REGS);
+        return;
+      }
+      case "dos_lds_es": case "dos_lds_ds": {
+        const isEs = inst.name === "dos_lds_es";
+        if (isEs) requireEs();
+        const off = args[0];
+        const emitLds = (mem: MirMemOperand) => {
+          const m: MirMemOperand = { ...mem, width: 2, seg: isEs ? "es" : undefined };
+          if (dst!.kind === "reg16") {
+            emit("lds", [dst!, m]);
+          } else {
+            scratch(2, [m, dst!], r => { emit("lds", [r, m]); move(dst!, r); }, BASE_REGS);
+          }
+          farBaseCache = undefined;
+          prologueStackCopies.clear();
+        };
+        if (directEsMemory) {
+          emitLds(directEsMemory);
+        } else if (off.kind === "reg16" && BASE_REGS.some(r => r === off.reg)) {
+          emitLds({ kind: "mem", width: 2, base: off.reg as "bx" | "si" | "di", disp: 0 });
+        } else if (off.kind === "imm") {
+          emitLds({ kind: "mem", width: 2, disp: off.value & 65535 });
+        } else {
+          scratch(2, [off, dst!], base => {
+            move(base, off);
+            emitLds({ kind: "mem", width: 2, base: base.reg as "bx" | "si" | "di", disp: 0 });
+          }, BASE_REGS);
+        }
+        return;
+      }
+      case "dos_stack_push16": {
+        emit("push", [args[0]], !preservesLegacyLirEncoding(lir) && args[0].kind === "imm" &&
+          defaultRegDir === "r" && args[0].value >= -128 && args[0].value <= 127 ? {immWidth:1} : undefined);
+        return;
+      }
+      case "dos_stack_pop16": {
+        if (dst!.kind === "reg16" || dst!.kind === "mem") emit("pop", [dst!]);
+        else scratch(2, [dst!], tmp => { emit("pop", [tmp]); move(dst!, tmp); });
+        return;
+      }
+      case "casm_xchg_al_ah": {
+        implicit(dst!, ax, ["ax"], [args[0]], () => {
+          move(ax, args[0]);
+          emit("xchg", defaultRegDir === "r" ? [reg("ah"), reg("al")] : [reg("al"), reg("ah")]);
+        });
+        return;
+      }
       case "dos_ds_load16": {
         const off = args[0];
         if (directEsMemory) {
           move(dst!, { ...directEsMemory, seg: undefined });
+        } else if (off.kind === "imm") {
+          const before = insts.length;
+          move(dst!, { kind: "mem", width: 2, disp: off.value & 65535 });
+          for (let k = before; k < insts.length; k++) insts[k] = { ...insts[k], explicitDsAccess: true };
         } else if (off.kind === "reg16" && BASE_REGS.some(r => r === off.reg)) {
           move(dst!, { kind: "mem", width: 2, base: off.reg as "bx" | "si" | "di", disp: 0 });
         } else {
@@ -1697,6 +2171,37 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             move(base, off);
             move(dst!, { kind: "mem", width: 2, base: base.reg as "bx" | "si" | "di", disp: 0 });
           }, BASE_REGS);
+        }
+        return;
+      }
+      case "dos_ss_load8": case "dos_ss_load16":
+      case "dos_ss_store8": case "dos_ss_store16": {
+        const load = inst.name.startsWith("dos_ss_load");
+        const width = inst.name.endsWith("8") ? 1 : 2;
+        const off = args[0], data = load ? dst! : args[1];
+        const access = (mem: MirMemOperand): void => {
+          if (load) move(data, mem);
+          else move(mem, data);
+        };
+        if (directEsMemory) {
+          if (form) illegal(form);
+          access(directEsMemory);
+        } else if (off.kind === "imm") {
+          const disp = off.value & 65535;
+          if (disp + width > 65536)
+            failV2({pass:"select",code:"SELECT_ILLEGAL_FORM",message:"SS access extends outside its segment",span:origin?.span});
+          if (form) requireForm(form.value === "moffs" && data.kind === (width === 1 ? "reg8" : "reg16") &&
+            data.reg === (width === 1 ? "al" : "ax"), form);
+          access({kind:"mem",width,seg:"ss",disp});
+        } else {
+          if (form) illegal(form);
+          const readWrite = (base: Register): void => access({kind:"mem",width,seg:"ss",base:base.reg as "bx"|"si"|"di",disp:0});
+          if (off.kind === "reg16" && BASE_REGS.some(r=>r===off.reg)) readWrite(off);
+          else scratch(2,[off,data],base=>{move(base,off);readWrite(base);},BASE_REGS);
+        }
+        if (!load) {
+          farBaseCache = undefined;
+          prologueStackCopies.clear();
         }
         return;
       }
@@ -1773,7 +2278,19 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       case "dos_relocated_address": case "dos_make_far_ptr": {
         const [seg, off] = args;
-        parallelMoves([{ dst: dstHi!, src: seg, width: 2 }, { dst: dst!, src: off, width: 2 }]);
+        const start = insts.length;
+        // `(uint16_t)(dos_relocated_address(seg, off) >> 16)` reads only the
+        // segment word; a dead offset half needs no `mov reg, off`.
+        const deadLow = !preservesLegacyLirEncoding(lir) && inst.name === "dos_relocated_address" &&
+          inst.dst?.kind === "vreg" && (uses.get(inst.dst.id) ?? 0) === 0;
+        if (deadLow) move(dstHi!, seg);
+        else parallelMoves([{ dst: dstHi!, src: seg, width: 2 }, { dst: dst!, src: off, width: 2 }]);
+        if (!preservesLegacyLirEncoding(lir) && inst.name === "dos_relocated_address" && seg.kind === "imm") {
+          // Keep the loader's segment word distinct from the ordinary low
+          // word, even when the result isn't returned directly in DX:AX.
+          const i = insts.findIndex((op, i) => i >= start && op.op === "mov" && op.operands[1] === seg);
+          if (i >= 0) insts[i] = { ...insts[i], relocatedSegment: seg.value & 0xffff };
+        }
         return;
       }
       case "casm_cli": emit("cli"); return;
@@ -1788,7 +2305,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           emit("in", [al, immediate ? port : dx]);
           return;
         }
-        withClobbers(input ? result(byteResult) : [], immediate ? ["ax"] : ["ax", "dx"], args, () => {
+        const clobbered: Reg16[] = (immediate || same(port, dx)) ? ["ax"] : ["ax", "dx"];
+        withClobbers(input ? result(byteResult) : [], clobbered, args, () => {
           const setup = (val?: MirOperand): void => {
             const moves: Move[] = [];
             if (!immediate) moves.push(copy(dx, port));
@@ -1833,6 +2351,9 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const far = args.length === 4;
         const segment = far ? args[1] : sreg("ds");
         const payload = args[far ? 2 : 1], count = args[far ? 3 : 2];
+        const unroll = form?.value === "unroll" || form?.value === "unroll-no-cld";
+        const omitCld = noCld || form?.value === "unroll-no-cld";
+        if (unroll) requireForm(count.kind === "imm" && count.value >= 1 && count.value <= 3, form!);
         const work = memcpy ? si : words ? ax : al;
         const segHint = hints.consume("select", inst.origin.nodeId, "seg");
         const reuseEs = segHint === "reuse";
@@ -1841,15 +2362,24 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
         const runBody = (): void => {
           const setup = (src: MirOperand): void => {
-            parallelMoves([copy(di, args[0]), copy(work, src), copy(cx, count)]);
+            parallelMoves([copy(di, args[0]), copy(work, src), ...(!unroll ? [copy(cx, count)] : [])]);
           };
           if (!memcpy && !words) lowByte(payload, [...args, ax, cx, di], setup);
           else setup(payload);
-          if (form?.value !== "no-cld") emit("cld");
-          emit(memcpy ? words ? "movsw" : "movsb" : words ? "stosw" : "stosb", [], { rep: "rep" });
-          if (form?.value === "no-cld") insts[insts.length - 1] = { ...insts.at(-1)!, abiClearDf: true };
+          if (!omitCld) emit("cld");
+          if (unroll && count.kind === "imm") {
+            for (let n = 0; n < count.value; n++) {
+              emit("movsw");
+              if (omitCld) insts[insts.length - 1] = { ...insts.at(-1)!, abiClearDf: true };
+            }
+          } else {
+            emit(memcpy ? words ? "movsw" : "movsb" : words ? "stosw" : "stosb", [], { rep: "rep" });
+            if (omitCld) insts[insts.length - 1] = { ...insts.at(-1)!, abiClearDf: true };
+          }
         };
-        withClobbers([], memcpy ? ["si", "di", "cx"] : ["di", "cx", "ax"], args, () => {
+        const axResident = !memcpy && same(payload, words ? ax : al);
+        const clobbered: Reg16[] = memcpy ? unroll ? ["si", "di"] : ["si", "di", "cx"] : axResident ? ["di", "cx"] : ["di", "cx", "ax"];
+        withClobbers([], clobbered, args, () => {
           if (reuseEs) {
             requireEs();
             runBody();
@@ -1878,11 +2408,12 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
 
   const elidableBytePushHighZeros = new Set<MirInst>();
   const elidableZextHighZeros = new Set<MirInst>();
+  const guardedSwitchHighClears = new Set<MirInst>();
   const forcedZeroHighElide = new Map<MirInst, Form>();
-  const zeroHighRegSubst = new Map<MirInst, Form>();
+  const zeroHighRegSubst = new Map<MirInst, { form: Form; first: boolean }>();
   function pushByte(src: MirOperand, remaining: readonly MirOperand[], padded = false,
-                    pool: readonly GeneralReg[] = ["ax", "dx", "cx", "bx"]): void {
-    if (src.kind === "imm") { emit("push", [imm(src.value & 255)]); return; }
+                    pool: readonly GeneralReg[] = ["ax", "dx", "cx", "bx"], encoding?: MirEncoding): void {
+    if (src.kind === "imm") { emit("push", [imm(src.value & 255)], encoding); return; }
     // Zero-extend the high half of a low-byte register so the pushed word is
     // deterministic and its high lane is defined for structural verification.
     if (src.kind === "reg8" && REG16_LOW8[parentReg16(src.reg)] === src.reg) {
@@ -1932,9 +2463,54 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   // Record caller cleanups and prove their safety against the selected CFG
   // once all branches, scratch saves and epilogues are known.
   const callerCleanups: { block: MirInst[]; inst: MirInst }[] = [];
-  const terminalCleanups: { block: MirInst[]; call: MirInst; cleanup: MirInst; form: Form }[] = [];
+  const terminalCleanups: { block: MirInst[]; call: MirInst; cleanup: MirInst; form: Form; optional?: true }[] = [];
+  const explicitSharedResets = new Set<MirInst>();
+  const sharedResetInsts = new Set<MirInst>();
   const sharedTailCalls: MirInst[] = [];
-  const sharedBranchRequests: { inst: MirInst; encoding?: MirEncoding }[] = [];
+  const sharedTrailingPads = new Map<MirInst, (HintValueMap["pad"] | undefined)[]>();
+  const sharedTailAnchorCalls = new Set<MirInst>();
+  const sharedCallAnchors = new Map<MirInst, HintValueMap["anchor"]>();
+  const sharedBranchRequests: { inst: MirInst; encoding?: MirEncoding; anchorFirst?: boolean }[] = [];
+  // F51f/F52e: emitted `order=rtl stage=after-push` calls and their
+  // nested calls, for the shared scaled-index copy into SI/DI.
+  const f51fRtlAfterPushCalls = new Set<MirInst>();
+  const nestedAfterPushCalls = new Set<LirInst>();
+  const ternaryMergeCalls = new Set<LirInst>();
+  if (!preservesLegacyLirEncoding(lir)) for (const block of lir.blocks.values()) {
+    for (const call of block.insts) {
+      if (call.kind !== "call") continue;
+      if (block.label.startsWith("ternary_merge")) ternaryMergeCalls.add(call);
+      if (hints.peek("lir", call.origin.nodeId, "order") === "rtl") {
+        for (const n of rtlPlans.get(call)?.sliceSet ?? []) if (n.kind === "call") {
+          const wideCachedField = rtlPlans.get(n)?.argSlices.some(s => {
+            const [scale, lo, hi] = s.insts;
+            return s.insts.length === 3 && scale?.kind === "mul" &&
+              hints.peek("select", scale.hintNodeId ?? scale.origin.nodeId, "form") === "cache-index" &&
+              lo?.kind === "load-ind" && hi?.kind === "load-ind" &&
+              sameValue(lo.addr, scale.dst) && sameValue(hi.addr, scale.dst);
+          });
+          if (call.stage === "after-push" || wideCachedField && call.stage !== "before-push") {
+            nestedAfterPushCalls.add(n);
+            if (wideCachedField) nestedAfterPushCalls.add(call);
+          }
+        }
+      }
+    }
+  }
+  // F51g: distant targets of `branch=near` conditionals, by the label of
+  // the block whose compare lowering may continue in `<label>.lirN` blocks.
+  const f51gNearTargets = new Map<string, Set<number>>();
+  // F51e: `anchor=first` on a share-tail conditional prefers the earliest
+  // preceding identical tail, including one that falls into the fallback.
+  const shareTailAnchorFirst = (nodes: readonly (NodeId | undefined)[]): boolean => {
+    if (preservesLegacyLirEncoding(lir)) return false;
+    const node = nodes.find(n => n !== undefined && hints.peek("select", n, "anchor") !== undefined);
+    if (node === undefined) return false;
+    const anchor = hints.consume("select", node, "anchor");
+    if (anchor !== "first") failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM",
+      message: "share-tail only accepts anchor=first", nodeId: node });
+    return true;
+  };
   const foldedCallArgs = callArgumentFolds(lir);
   const selectedCallArgs = new Map<LirInst, CallArgFold[]>();
   const deferredEsLoadArgs = new Map<LirInst, Map<number, MirMemOperand>>();
@@ -1946,19 +2522,162 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
   const deferredMulWideRegArgs = new Map<LirInst, { inst: Extract<LirInst, { kind: "mul-wide" }>; left: MirMemOperand; right: MirMemOperand }>();
   const deferredSextRegArgs = new Map<LirInst, { inst: Extract<LirInst, { kind: "sext16to32" }>; src: MirMemOperand }>();
   const deferredRegArgSetup = new Map<LirInst, { steps: { inst: LirInst; dst: MirOperand; src: MirOperand; setEs?: true; emitNormal?: true; specialFn?: () => void; form?: Form }[]; deferredArgIndices: ReadonlySet<number>; preloadedRegIndices?: ReadonlySet<number> }>();
-  const rtlPlans = rtlCallArgSlices(lir, hints);
+  for (const [call, argSet] of diamondHoisted.byCall) {
+    hoistedCallImmArgs.set(call, new Set(argSet));
+  }
+  for (const [call,argSet] of earlyGlobal.byCall)
+    hoistedCallImmArgs.set(call,new Set([...hoistedCallImmArgs.get(call) ?? [],...argSet]));
+  if (!preservesLegacyLirEncoding(lir)) for (const block of lir.blocks.values())
+    for (const inst of block.insts) {
+      const pending = prePushedCallArgs(inst);
+      if (pending) hoistedCallImmArgs.set(inst, new Set(pending));
+    }
   const currentBlockInstLive = new Map<LirInst, ReadonlySet<RegLane>>();
   const currentSliceFolded = new Set<LirInst>();
   const currentBlockSpecial = new Map<LirInst, () => void>();
+  const currentBlockExplicitFarPairs = new Map<LirInst, { off: MirMemOperand; seg: MirMemOperand; privateFrame?: boolean }>();
+  const currentBlockRtlSliceInsts = new Set<LirInst>();
+  // An adjacent far read can leave ES:base ready for the call's stack
+  // push instead of materializing its single-use word result.
+  function deferFarLoadArg(load: LirInst, call: LirInst | undefined): boolean {
+    if (preservesLegacyLirEncoding(lir) || explicitEsLive ||
+        load.kind !== "load-far" || load.width !== 2 || hasMemoryHint(load) ||
+        call?.kind !== "call" || call.indirect || call.stage || rtlPlans.has(call) ||
+        currentBlockSpecial.has(call) || deferredEsLoadArgs.has(call)) return false;
+    const ai = call.args.findIndex((arg, i) =>
+      i >= call.callLayout.registers.length && arg.width === 2 && sole(load.dst, arg));
+    // The first stack push must consume the read: a far pointer can alias
+    // the stack, so do not sink the read across another outgoing push.
+    if (ai < 0 || ai !== call.args.length - 1) return false;
+    const pair = currentBlockExplicitFarPairs.get(load);
+    if (currentBlockSpecial.has(load) && !pair) return false;
+    const off = pair?.off ?? value(load.off), seg = pair?.seg ?? value(load.seg);
+    if (off.kind !== "mem" || seg.kind !== "mem" || off.width !== 2 || seg.width !== 2 ||
+        off.index || seg.index || off.base !== seg.base || off.seg !== seg.seg ||
+        (off.base !== "bp" && !(off.base === undefined && off.disp >= 0 && off.disp <= 65532)) ||
+        seg.disp !== off.disp + 2) return false;
+    if ([load.hintNodeId, load.origin.nodeId].some(n => n !== undefined && hints.peek("select", n, "seg"))) return false;
+    // Never leave a saved scratch word under an outgoing argument, or
+    // change the physical source of any other argument.
+    const inputs = [off, seg, ...call.args.filter((_, i) => i !== ai).map(value)];
+    const key = segmentKey(load.segKeyId);
+    const cache = farBaseCache;
+    const cachedBase = reuseFarBase && cache && same(cache.off, off) && same(cache.seg, seg) &&
+      (cache.key === key.identity || cache.privateFrame || pair && cache.globalPair)
+      ? BASE_REGS.find(r => r === cache.base.reg) : undefined;
+    const busy = protectedLanes();
+    const base = cachedBase ?? BASE_REGS.find(r => !intersects(lanesOfReg(r), busy) &&
+      !inputs.some(op => overlaps(reg(r), op)) && !intersects(lanesOfReg(r), reservedScratch));
+    if (!base) return false;
+    const mem: MirMemOperand = { kind: "mem", width: 2, seg: "es", base, disp: load.disp };
+    if (validateMirEffectiveAddress(mem)) return false;
+    if (!cachedBase) emit("les", [reg(base), off]);
+    esDefined = true;
+    currentEs = holdsEs(key);
+    deferredEsLoadArgs.set(call, new Map([[ai, mem]]));
+    return true;
+  }
+  // A global far pointer whose `les base, [global]` is still resident
+  // (ES:base unchanged since the load, and both global words unwritten)
+  // can be pushed from ES and the base register instead of rereading it.
+  function pushCachedFarGlobal(lo: MirOperand, hi: MirOperand): boolean {
+    const cache = farBaseCache;
+    if (preservesLegacyLirEncoding(lir) || !cache?.globalPair || !esDefined || explicitEsLive ||
+        cache.base.kind !== "reg16" || lo.kind !== "mem" || hi.kind !== "mem" ||
+        lo.base || lo.index || lo.seg || lo.width !== 2 || hi.width !== 2 ||
+        !same(cache.off, lo) || !same(cache.seg, hi)) return false;
+    emit("push", [sreg("es")]);
+    emit("push", [cache.base]);
+    return true;
+  }
+
+  // F51b: inside an argument-register setup run, a repeated word load of
+  // the same memory operand copies the register that already holds it
+  // (`mov ax, [g]; mov dx, [g]` -> `mov ax, [g]; mov dx, ax`). Stop at any
+  // write to the holding register, the address registers, or memory.
+  const f51VolatileGlobals = new Set([...lir.blocks.values()].flatMap(b => b.insts.flatMap(n =>
+    (n.kind === "load-global" || n.kind === "store-global") && n.volatile ? [n.address, n.address + 1] : [])));
+  function f51ReuseRepeatedLoads(list: MirInst[], from: number): void {
+    for (let k = from + 1; k < list.length; k++) {
+      const [d, s] = list[k].operands;
+      if (list[k].op !== "mov" || d?.kind !== "reg16" || s?.kind !== "mem" || s.width !== 2 ||
+          (s.seg !== undefined && s.seg !== "ss") || s.index !== undefined ||
+          (s.base !== undefined && s.base !== "bp") ||
+          (s.base === undefined && (f51VolatileGlobals.has(s.disp) || f51VolatileGlobals.has(s.disp + 1)))) continue;
+      const addrLanes = [...(s.base ? lanesOfReg(s.base) : []), ...(s.index ? lanesOfReg(s.index) : [])];
+      for (let j = k - 1; j >= from; j--) {
+        const [pd, ps] = list[j].operands;
+        if (list[j].op === "mov" && pd?.kind === "reg16" && ps && same(ps, s) &&
+            list.slice(j + 1, k).every(mi => !describeMirInst(mi).writesRegs.some(l => lanesOfReg(pd.reg).includes(l)))) {
+          if (pd.reg === d.reg) list.splice(k--, 1);
+          else list[k] = { ...list[k], operands: [d, pd] };
+          break;
+        }
+        const eff = describeMirInst(list[j]);
+        if (list[j].op === "call" || list[j].op === "int" || eff.memory === "write" || eff.memory === "read-write" ||
+            eff.writesRegs.some(l => addrLanes.includes(l))) break;
+      }
+    }
+  }
+  // F51a: an unhinted `mov si/di, reg16` saved-register copy or a
+  // `mov [bp-N], reg16` frame-local word store.
+  function f51SinkableTransfer(mi: MirInst | undefined): boolean {
+    const [d, s] = mi?.operands ?? [];
+    if (mi?.op !== "mov" || !mi.origin || hints.listForNode(mi.origin.nodeId).some(h => h.key !== "loc" &&
+          !(d?.kind === "mem" && h.key === "wide" && h.value === "stack" && h.targetKind === "decl"))) return false;
+    if (d?.kind === "reg16") {
+      return (d.reg === "si" || d.reg === "di") &&
+        s?.kind === "reg16" && ["ax", "bx", "cx", "dx", "si", "di"].includes(s.reg) && d.reg !== s.reg;
+    }
+    return d?.kind === "mem" && d.base === "bp" && !d.index && (!d.seg || d.seg === "ss") &&
+      d.disp < 0 && d.width === 2 &&
+      ((s?.kind === "reg16" && ["ax", "bx", "cx", "dx", "si", "di"].includes(s.reg)) ||
+       (s?.kind === "sreg" && (s.reg === "es" || s.reg === "ds")));
+  }
+  // F51a: whether `mi` may read or write the frame word `slot`. A direct
+  // [bp+disp] access overlaps by range; any other memory access may alias
+  // the slot only if a stack variable near it has its address taken.
+  function f51TouchesFrameSlot(mi: MirInst, slot: MirMemOperand): boolean {
+    const eff = describeMirInst(mi);
+    const mems = mi.operands.filter((o): o is MirMemOperand => o.kind === "mem");
+    if (!mems.length) return eff.memory !== "none" && mi.op !== "push" && mi.op !== "pop";
+    const aliased = [...addressTakenSpills].some(t => t <= slot.disp + 1 && slot.disp < t + 4);
+    return mems.some(o => o.base === "bp" && !o.index && (!o.seg || o.seg === "ss")
+      ? o.disp < slot.disp + 2 && slot.disp < o.disp + Math.max(1, o.width)
+      : o.base === "bp" || (mi.op !== "lea" && aliased && (o.base !== undefined || o.index !== undefined || o.seg !== undefined)));
+  }
+  // F51a: whether the transfer `g` can be moved after every inst in `past`.
+  function f51CanSinkPast(g: MirInst, past: readonly MirInst[]): boolean {
+    const eff = describeMirInst(g);
+    const dst = g.operands[0];
+    return past.every(mi => {
+      if (mi.op === "call" || mi.op === "int") return false;
+      const e = describeMirInst(mi);
+      if (e.writesRegs.some(l => eff.readsRegs.includes(l))) return false;
+      if (dst.kind === "reg16") {
+        const lanes = operandLanes(dst);
+        return !e.readsRegs.some(l => lanes.includes(l)) && !e.writesRegs.some(l => lanes.includes(l));
+      }
+      return dst.kind === "mem" && !f51TouchesFrameSlot(mi, dst);
+    });
+  }
+
   function selectCall(inst: Extract<LirInst, { kind: "call" }>, form?: Form): void {
     const layout = inst.callLayout;
     const stackSetupStart = insts.length;
+    const pinnedConstantStores = new Set<MirInst>();
+    const stagedCopy = stagedCopies.get(inst);
+    const stagedSourceLanes = stagedCopy ? operandLanes(value(stagedCopy.src)).filter(l => !reservedScratch.has(l)) : [];
+    for (const lane of stagedSourceLanes) reservedScratch.add(lane);
     const canResetFrame = useBpFrame && alloc.localStackBytes === 0 && !alloc.frameContract.saves.length;
     const mayDeferToLeave = useBpFrame && (retHint?.value === "leave" || (alloc.frameKind === "enter" && !retHint)) && !alloc.frameContract.saves.length;
+    const sharedKeepSp = !preservesLegacyLirEncoding(lir) && form?.value === "shared-call-keep-sp";
+    const sharedResetSp = !preservesLegacyLirEncoding(lir) && form?.value === "shared-call-reset-sp";
     const zeroPair = layout.stackBytes > 0 && ["ax","dx"].every(r => {
       const i = layout.registers.indexOf(r), a = inst.args[i];
       return i >= 0 && a?.kind === "imm" && a.width === 2 && a.value === 0;
-    }) && (form?.value === "sub-zero" || !form && layout.cleanup === "callee" && !preservesLegacyLirEncoding(lir));
+    }) && (form?.value === "sub-zero" || !preservesLegacyLirEncoding(lir) && layout.cleanup === "callee" &&
+      (!form || form.value === "shared-call" || form.value === "shared-call-anchor" || sharedKeepSp || sharedResetSp));
     let registerFormIndices = new Set<number>();
     if (form) {
       if (form.value === "lea" || form.value === "sub-zero" || form.value === "xor-zero") {
@@ -1979,16 +2698,24 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         registerFormIndices = new Set(zeroPair ? candidates.filter(i=>["ax","dx"].includes(layout.registers[i])) : candidates);
       } else if (form.value === "far") {
         requireForm(Boolean((inst.farTarget || inst.sameSegmentFar || inst.indirect) && layout.returnKind === "far"), form);
-      } else if (form.value === "reset-sp" || form.value === "shared-call" || form.value === "keep-sp") {
-        requireForm(form.value === "shared-call" ||
-          (form.value === "keep-sp" ? layout.cleanup === "caller" && layout.stackBytes > 0 :
-            (canResetFrame || mayDeferToLeave) && layout.cleanup === "caller" && layout.stackBytes > 0), form);
+      } else if (form.value === "reset-sp" || form.value === "shared-call" || form.value === "shared-call-anchor" || form.value === "keep-sp" || sharedKeepSp || sharedResetSp) {
+        requireForm(form.value === "shared-call" || form.value === "shared-call-anchor" ||
+          (form.value === "keep-sp" || sharedKeepSp ? layout.cleanup === "caller" && layout.stackBytes > 0 :
+            (canResetFrame || mayDeferToLeave || sharedResetSp && useBpFrame && !alloc.frameContract.saves.length) && layout.cleanup === "caller" && layout.stackBytes > 0), form);
+      } else if (form.value === "cwd") {
+        // F51b: `form=cwd` on a call loads an AX:DX immediate register pair
+        // whose high word is the sign of the low word as `mov ax, K; cwd`.
+        const axArg = inst.args[layout.registers.indexOf("ax")], dxArg = inst.args[layout.registers.indexOf("dx")];
+        requireForm(!preservesLegacyLirEncoding(lir) && layout.registers.includes("ax") && layout.registers.includes("dx") &&
+          axArg?.kind === "imm" && dxArg?.kind === "imm" && axArg.width === 2 && dxArg.width === 2 && (axArg.value & 0xffff) !== 0 &&
+          (dxArg.value & 0xffff) === (((axArg.value << 16) >> 16) < 0 ? 0xffff : 0), form);
       } else {
         requireForm((form.value === "imm16" || form.value === "imm8") &&
           inst.args.slice(layout.registers.length).some(a => a.width === 2 && a.kind === "imm"), form);
       }
     }
     const perArgForms = new Map<number, Form>();
+    const perStackArgForms = new Map<number, Form>();
     if (!preservesLegacyLirEncoding(lir) && inst.registerArgNodeIds) {
       for (let i = 0; i < layout.registers.length; i++) {
         const nid = inst.registerArgNodeIds[i];
@@ -2000,6 +2727,23 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           requireForm((a?.kind === "imm" && a.width === 2 && t?.kind === "ptr" && t.provenance !== "far") ||
             (a !== undefined && isStackArrayVal(a)), taken);
           perArgForms.set(i, taken);
+        } else if (af === "sub-zero") {
+          const a = inst.args[i];
+          if (a?.kind === "imm" && a.value === 0) perArgForms.set(i, takeForm(nid, undefined)!);
+        }
+      }
+    }
+    if (!preservesLegacyLirEncoding(lir) && inst.argNodeIds) {
+      for (let i = layout.registers.length; i < inst.args.length; i++) {
+        const nid = inst.argNodeIds[i];
+        if (nid === undefined) continue;
+        const af = formFor(nid);
+        if (af === "imm16" || af === "imm8") {
+          const a = inst.args[i];
+          if (a?.kind === "imm") {
+            const taken = takeForm(nid, undefined);
+            if (taken) perStackArgForms.set(i, taken);
+          }
         }
       }
     }
@@ -2060,7 +2804,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       return { operand: isArr ? value(arg) : prologueCopy(value(arg)), array: isArr };
     };
     const args = inst.args.map((a, idx) => argValue(a, idx));
-    const sharedTail = form?.value === "shared-call";
+    const sharedTail = form?.value === "shared-call" || form?.value === "shared-call-anchor" || sharedKeepSp || sharedResetSp;
     const rtlShared = sharedTail && hints.listForNode(inst.origin.nodeId).some(h => h.key === "order" && h.value === "rtl");
     if (sharedTail && preservesLegacyLirEncoding(lir)) requireForm(!rtlPlans.has(inst) &&
       args.slice(layout.registers.length).every(a =>
@@ -2071,7 +2815,40 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       (layout.registers.length > 0 || rtlShared || !intersects(lanesOfReg("ax"), live)), form!);
     const pushForm = form && (form.value === "imm8" || form.value === "imm16") ? form : undefined;
     const rtlPlan = rtlPlans.get(inst);
-    if (rtlPlan) {
+    // F56d: for this complete two-wide-argument slice, the temporary
+    // words are exclusively consumed by the call and the gross save.
+    // Stage them in CX/BX as the signed byte is widened in DX:AX.
+    const savedWide = rtlPlan && !preservesLegacyLirEncoding(lir) &&
+      rtlSignedByteSavedWide(lir,hints,inst,[...rtlPlan.sliceSet]);
+    const savedPointer = savedWide && (savedWide.pointer?.kind === "load-global"
+      ? {kind:"mem" as const,width:2 as const,disp:savedWide.pointer.address}
+      : value(savedWide.load.addr));
+    const savedWideSafe = savedWide && savedPointer && savedPointer.kind === "mem" &&
+      !savedPointer.index && (!savedPointer.base || savedPointer.base==="bp") &&
+      same(value(savedWide.right.src),reg("ax")) &&
+      same(value(savedWide.lo.dst),reg("si")) && same(value(savedWide.hi.dst),reg("di")) &&
+      !form && !hoistedCallImmArgs.get(inst)?.size &&
+      !["ax","dx","cx","bx"].some(r=>intersects(lanesOfReg(r as Reg16),live));
+    if (savedWideSafe && savedWide && savedPointer) {
+      origin = savedWide.right.origin;
+      emit("cwd");
+      emit("push",[reg("dx")]);
+      emit("push",[reg("ax")]);
+      origin = savedWide.load.origin;
+      move(reg("bx"),savedPointer);
+      move(reg("cx"),reg("ax"));
+      move(reg("al"),{kind:"mem",width:1,base:"bx",disp:savedWide.load.disp});
+      emit("cbw");
+      move(reg("bx"),reg("dx"));
+      emit("cwd");
+      emit("push",[reg("dx")]);
+      emit("push",[reg("ax")]);
+      origin = savedWide.lo.origin;
+      move(reg("si"),reg("cx"));
+      origin = savedWide.hi.origin;
+      move(reg("di"),reg("bx"));
+      origin = inst.origin;
+    } else if (rtlPlan) {
       type CachedBase =
         | { reg: "bx" | "si" | "di"; kind: "global"; address: number }
         | { reg: "bx" | "si" | "di"; kind: "var"; varId: number };
@@ -2091,17 +2868,85 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           }
         }
       };
+      // F55e: ES can change while the old offset word is still useful.
+      // Retain BX only for a later offset+constant argument of this call.
+      let retainedOffset: { off: MirOperand; seg: MirOperand; from: number } | undefined;
+      const futureOffsetUses = (from: number, off: MirOperand, seg: MirOperand): boolean =>
+        rtlPlan.argSlices.slice(from).some((high, j) => {
+          const pair = rtlFarOffsetPair(lir, inst, high, rtlPlan.argSlices[from + j + 1]);
+          return pair !== undefined && same(value(pair.off.left), off) && same(value(pair.seg.src), seg);
+        });
+      const retainedOffsetValid = (): boolean => !!retainedOffset && insts.slice(retainedOffset.from).every(n => {
+        const effect = describeMirInst(n);
+        return n.op !== "call" && n.op !== "int" && !effect.writesRegs.some(l => lanesOfReg("bx").includes(l)) &&
+          (n.op === "push" || (effect.memory !== "write" && effect.memory !== "read-write"));
+      });
       const callOrigin = origin;
       const slicedDefVregs = new Set(rtlPlan.argSlices.flatMap(s =>
         s.insts.flatMap(si => instEffects(si).defs.filter(d => d.kind === "vreg").map(d => d.id))));
       const slicedArgIndices = new Set(rtlPlan.argSlices
         .filter(s => s.insts.length > 0 || (inst.args[s.argIndex]?.kind === "vreg" && slicedDefVregs.has((inst.args[s.argIndex] as Extract<LirVal, { kind: "vreg" }>).id)))
         .map(s => s.argIndex));
+      let deferredZeroHi = false;
+      // Adjacent identical signed-byte stack arguments can share the
+      // current AX word. Only consider unhinted nonvolatile typed loads
+      // from a complete RTL slice; never infer volatility from MIR alone.
+      let prevSignedBytePush: { end: number; source: MirMemOperand } | undefined;
       for (let siIdx = 0; siIdx < rtlPlan.argSlices.length; siIdx++) {
-        const slice = rtlPlan.argSlices[siIdx];
+        const rawSlice = rtlPlan.argSlices[siIdx];
+        const slice = preservesLegacyLirEncoding(lir) ? rawSlice :
+          { ...rawSlice, insts: rtlSliceExecutionInsts(rawSlice, rtlPlans) };
         const i = slice.argIndex;
         if (hoistedCallImmArgs.get(inst)?.has(i)) continue;
         const arg = inst.args[i];
+        const nextSlicePre = rtlPlan.argSlices[siIdx + 1];
+        // Once every explicit ES argument has been consumed, ordinary
+        // typed far reads in the remaining outgoing argument setup may
+        // leave ES loaded: the call clobbers it. Reject segment-hinted
+        // reads, implicit segment observers, nested calls, and ES saves.
+        if (!preservesLegacyLirEncoding(lir) && explicitEsLive && !inst.indirect &&
+            i >= layout.registers.length && !deferredEsSaveBeforeCall.has(inst) && !deferredEsLoadArgs.has(inst) &&
+            !deferredByteRegArgs.has(inst) && !deferredShiftRegArgs.has(inst)) {
+          const tail = rtlPlan.argSlices.slice(siIdx).flatMap(s => [...s.insts]);
+          const setup = deferredRegArgSetup.get(inst)?.steps.map(s => s.inst) ?? [];
+          const noExplicitEs = (n: LirInst): boolean => {
+            if (n.kind === "load-far") return !hasMemoryHint(n) && [n.hintNodeId,n.origin.nodeId].every(id =>
+              id === undefined || hints.peek("select",id,"seg") === undefined);
+            return n.kind === "mov" || n.kind === "alu" || n.kind === "load-global" ||
+              n.kind === "load-ind" || n.kind === "near-to-far" && n.seg !== "es";
+          };
+          if (tail.some(n => n.kind === "load-far") && [...tail,...setup].every(noExplicitEs))
+            explicitEsLive = false;
+        }
+        // F57c: in a callee-cleaned 32-bit CRT helper call (e.g. crt_lmul_long),
+        // evaluate a zero-extended 16-bit low-word expression before pushing the
+        // constant 0 high word (`eval lo; push 0; push lo`).
+        if (!preservesLegacyLirEncoding(lir) && !deferredZeroHi && layout.cleanup === "callee" &&
+            !layout.registers.length && (i & 1) === 1 && slice.insts.length === 0 &&
+            arg.kind === "imm" && arg.value === 0 && nextSlicePre && nextSlicePre.argIndex === i - 1 &&
+            nextSlicePre.insts.length > 0 && !hoistedCallImmArgs.get(inst)?.has(i - 1) &&
+            !nextSlicePre.insts.some(n => n.kind === "call") &&
+            !(nextSlicePre.insts.length === 1 && (nextSlicePre.insts[0].kind === "load-global" || nextSlicePre.insts[0].kind === "load-ind") && nextSlicePre.insts[0].width === 2)) {
+          deferredZeroHi = true;
+          continue;
+        }
+        if (!preservesLegacyLirEncoding(lir) && i < layout.registers.length) {
+          // A nested register-argument call is evaluated after the stack
+          // arguments, but its result is consumed by the parallel reg setup.
+          for (const [partIndex, part] of slice.insts.entries()) {
+            origin = part.origin;
+            live = currentBlockInstLive.get(part) ?? EMPTY_LIVE;
+            if (currentSliceFolded.has(part)) continue;
+            const inner = slice.insts[partIndex + 1];
+            if (part.kind === "load-global" && inner?.kind === "call" &&
+                foldedCallArgs.get(inner)?.includes(part)) continue;
+            const before = insts.length;
+            const special = currentBlockSpecial.get(part);
+            if (special) special(); else selectInst(part);
+            checkClobber(before);
+          }
+          continue;
+        }
         // If this slice is a pure `push ds` (`dos_get_ds()`) and the immediately
         // following slice begins with a `[mov reg, [bp+d]; dos_set_es([bp+d+2])]`
         // `les` pair, emit `les` right before `push ds` (Borland far-ptr staging).
@@ -2128,10 +2973,121 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             continue;
           }
         }
+        // F57f: when a pure `push es` (`dos_get_es()`) precedes a single explicit
+        // `form=lea` `reg16 + imm` slice (`lea ax, [di+0x3c]`), compute the LEA
+        // right before `push es` (Borland far-pointer arg staging).
+        if (!preservesLegacyLirEncoding(lir) && slice.insts.length === 1 &&
+            slice.insts[0].kind === "intrinsic" && slice.insts[0].name === "dos_get_es" &&
+            slice.insts[0].dst && sameValue(slice.insts[0].dst, arg) && !hasMemoryHint(slice.insts[0]) &&
+            nextSlice && nextSlice.insts.length === 1 &&
+            nextSlice.insts[0].kind === "alu" && nextSlice.insts[0].op === "+" &&
+            formFor(nextSlice.insts[0].hintNodeId, nextSlice.insts[0].origin.nodeId) === "lea") {
+          const leaInst = nextSlice.insts[0];
+          const leaDst = value(leaInst.dst), leaL = value(leaInst.left), leaR = value(leaInst.right);
+          if (leaDst.kind === "reg16" && leaL.kind === "reg16" && leaR.kind === "imm") {
+            if (!esDefined) failV2({ pass: "select", code: "SELECT_UNPROVEN_SEG_REUSE",
+              message: "ES is undefined after a clobbering call", span: origin?.span });
+            origin = leaInst.origin;
+            live = currentBlockInstLive.get(leaInst) ?? EMPTY_LIVE;
+            selectInst(leaInst);
+            emit("push", [sreg("es")]);
+            (nextSlice.insts as LirInst[]).splice(0, 1);
+            continue;
+          }
+        }
         const deferredSetupRtl = deferredRegArgSetup.get(inst);
         const remaining = args.slice(0, i)
           .filter((_, idx) => !slicedArgIndices.has(idx) && !deferredSetupRtl?.deferredArgIndices.has(idx))
           .map(a => a.operand);
+        // Evaluate both words of an RTL wide assignment before storing
+        // either. Keep the computed pair in DX:AX through both pushes.
+        const wideAssignment = rtlWideAssignment(lir, inst, slice, nextSlice);
+        if (wideAssignment && !hasMemoryHint(wideAssignment.lo) && !hasMemoryHint(wideAssignment.hi)) {
+          const { lo, hi } = wideAssignment;
+          const loDst = value(lo.dst), hiDst = value(hi.dst);
+          const loSrc = value(lo.src), hiSrc = value(hi.src);
+          const ax = reg("ax"), dx = reg("dx");
+          const pairLanes = [...operandLanes(ax), ...operandLanes(dx)];
+          const isFrameWord = (o: MirOperand) => o.kind === "mem" && o.base === "bp" && !o.index && o.width === 2;
+          const safeSource = (o: MirOperand) => isFrameWord(o) || o.kind === "reg16" || o.kind === "imm";
+          const prefixLive = new Set([...(currentBlockInstLive.get(lo) ?? EMPTY_LIVE),
+            ...(currentBlockInstLive.get(hi) ?? EMPTY_LIVE),
+            ...[...afterCall].filter(l => !resultLanes.has(l))]);
+          if (isFrameWord(loDst) && isFrameWord(hiDst) && safeSource(loSrc) && safeSource(hiSrc) &&
+              !intersects(pairLanes, prefixLive) &&
+              !remaining.some(o => overlaps(ax, o) || overlaps(dx, o)) &&
+              !overlaps(loDst, hiSrc) && !overlaps(hiDst, loSrc)) {
+            parallelMoves([{ dst: ax, src: loSrc, width: 2 }, { dst: dx, src: hiSrc, width: 2 }]);
+            if (inst.stage === "after-push") {
+              emit("push", [dx]);
+              emit("push", [ax]);
+              move(loDst, ax);
+              move(hiDst, dx);
+            } else {
+              move(loDst, ax);
+              move(hiDst, dx);
+              emit("push", [dx]);
+              emit("push", [ax]);
+            }
+            cachedBase = undefined;
+            siIdx++;
+            continue;
+          }
+        }
+        // F55a: keep a cached wide field's shared scale in the high slice,
+        // then push the two words directly from the same base.
+        if (!preservesLegacyLirEncoding(lir) && nextSlice?.insts.length === 0 &&
+            slice.insts.length === 3) {
+          const [scale, lo, hi] = slice.insts;
+          if (scale.kind === "mul" && formFor(scale.hintNodeId, scale.origin.nodeId) === "cache-index" &&
+              lo.kind === "load-ind" && hi.kind === "load-ind" && !lo.volatile && !hi.volatile &&
+              lo.width === 2 && hi.width === 2 && hi.disp === lo.disp + 2 &&
+              sameValue(lo.addr, scale.dst) && sameValue(hi.addr, scale.dst) &&
+              sole(hi.dst, arg) && sole(lo.dst, inst.args[nextSlice.argIndex]) &&
+              !hasMemoryHint(lo) && !hasMemoryHint(hi)) {
+            const base = value(scale.dst);
+            if (base.kind === "reg16" && BASE_REGS.some(r => r === base.reg)) {
+              origin = scale.origin;
+              live = currentBlockInstLive.get(scale) ?? EMPTY_LIVE;
+              const before = insts.length;
+              selectInst(scale);
+              for (const load of [hi, lo])
+                emit("push", [{kind:"mem", width:2, base:base.reg as "bx" | "si" | "di", disp:load.disp}]);
+              checkClobber(before);
+              siIdx++;
+              continue;
+            }
+          }
+        }
+        // A far pointer plus constant is one DX:AX argument, not two
+        // independently staged words: load both, adjust AX, push the pair.
+        const farOffset = rtlFarOffsetPair(lir, inst, slice, nextSlice);
+        if (farOffset && !hasMemoryHint(farOffset.seg) && !hasMemoryHint(farOffset.off) &&
+            !currentSliceFolded.has(farOffset.seg) && !currentSliceFolded.has(farOffset.off) &&
+            !currentBlockSpecial.has(farOffset.seg) && !currentBlockSpecial.has(farOffset.off)) {
+          const { seg, off } = farOffset;
+          const ax = reg("ax"), dx = reg("dx");
+          const frameOff = value(off.left), segSrc = value(seg.src);
+          const offSrc = retainedOffset && retainedOffsetValid() &&
+            same(retainedOffset.off, frameOff) && same(retainedOffset.seg, segSrc) ? reg("bx") : frameOff;
+          const consumed = new Set([...operandLanes(value(seg.dst)), ...operandLanes(value(off.dst))]);
+          const prefixLive = new Set([...(currentBlockInstLive.get(seg) ?? EMPTY_LIVE),
+            ...(currentBlockInstLive.get(off) ?? EMPTY_LIVE)].filter(l => !consumed.has(l)));
+          for (const l of afterCall) if (!resultLanes.has(l)) prefixLive.add(l);
+          const k = (off.right as Extract<LirVal, { kind: "imm" }>).value;
+          if (!intersects([...operandLanes(ax), ...operandLanes(dx)], prefixLive) &&
+              !remaining.some(o => overlaps(ax, o) || overlaps(dx, o)) &&
+              !overlaps(offSrc, dx) && !overlaps(segSrc, ax)) {
+            origin = off.origin;
+            parallelMoves([{ dst: ax, src: offSrc, width: 2 }, { dst: dx, src: segSrc, width: 2 }]);
+            if (k !== 0) emit(off.op === "+" ? "add" : "sub", [ax, imm(k)]);
+            emit("push", [dx]);
+            emit("push", [ax]);
+            cachedBase = undefined;
+            siIdx++;
+            continue;
+          }
+        }
         // Fast path: 32-bit `near-to-far` (ds/ss + imm/reg/stack-array, or preceded by load-global)
         // in RTL slice emits `push ds/ss` for the high word and `push imm/reg/[global]` directly.
         if (!preservesLegacyLirEncoding(lir) && nextSlice && nextSlice.insts.length === 0) {
@@ -2184,6 +3140,37 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             siIdx++;
             continue;
           }
+          const cast = slice.insts.at(-1);
+          const assignment = slice.insts.at(-2);
+          if (cast?.kind === "near-to-far" && assignment?.kind === "alu" &&
+              assignment.op === "+" && assignment.dst.kind === "var" &&
+              sameValue(assignment.dst, cast.src) && same(value(assignment.dst), reg("cx")) &&
+              sameValue(cast.dstHi, arg) && sameValue(cast.dstLo, inst.args[nextSlice.argIndex]) &&
+              !hasMemoryHint(cast) &&
+              slice.insts.slice(0, -1).every(part => !currentBlockSpecial.has(part) && !currentSliceFolded.has(part)) &&
+              (slice.insts.length === 2 || slice.insts.length === 3 &&
+                slice.insts[0].kind === "load-global" && !hasMemoryHint(slice.insts[0]) &&
+                !slice.insts[0].volatile && sole(slice.insts[0].dst, assignment.left))) {
+            for (const part of slice.insts.slice(0, -1)) {
+              origin = part.origin;
+              live = currentBlockInstLive.get(part) ?? EMPTY_LIVE;
+              if (part === assignment && !hasMemoryHint(assignment) && !isStackArrayVal(assignment.left) &&
+                  (isImm(value(assignment.right), 1) || isImm(value(assignment.right), 2))) {
+                const base = value(assignment.left), cx = reg("cx");
+                const ea = effectiveAddress(base, value(assignment.right));
+                if (ea) emit("lea", [cx, ea]);
+                else {
+                  move(cx, base);
+                  emit("inc", [cx]);
+                  if (isImm(value(assignment.right), 2)) emit("inc", [cx]);
+                }
+              } else selectInst(part);
+            }
+            emit("push", [sreg(cast.seg)]);
+            emit("push", [reg("cx")]);
+            siIdx++;
+            continue;
+          }
           if (slice.insts.length === 3 &&
               slice.insts[0].kind === "load-global" && !slice.insts[0].volatile && slice.insts[0].width === 2 && !hasMemoryHint(slice.insts[0]) &&
               slice.insts[1].kind === "alu" && slice.insts[1].op === "+" && slice.insts[1].dst.width === 2 && slice.insts[1].right.kind === "imm" &&
@@ -2204,13 +3191,23 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
         // Fast path: `(g = imm)` or `(local1 = local2 = ... = imm)` absorbed into an RTL slice emits
         // `sub ax, ax` (for 0) or `mov ax, imm`, followed by `mov [dst], ax; ...; push ax`.
+        // F57c: also honor an explicit leading pinned-register zero/constant seed
+        // (`(slot = (/* @casm form=sub-zero */ (cx_val = 0)))`) using that register.
         if (!preservesLegacyLirEncoding(lir) && slice.insts.length >= 1 && arg.kind === "imm" && arg.width === 2) {
           const immMemDsts: MirMemOperand[] = [];
+          let pinnedSeed: { inst: Extract<LirInst, { kind: "mov" }>; reg: Register } | undefined;
           let allImmStores = true;
-          for (const st of slice.insts) {
+          for (let stIdx = 0; stIdx < slice.insts.length; stIdx++) {
+            const st = slice.insts[stIdx];
             if (slice.insts.length === 1 && st.kind === "store-global" && !st.volatile && st.width === 2 &&
                 st.src.kind === "imm" && st.src.value === arg.value && !hasMemoryHint(st)) {
               immMemDsts.push({ kind: "mem", width: 2, disp: st.address });
+            } else if (stIdx === 0 && slice.insts.length >= 2 && st.kind === "mov" && !isAddrOfInst(st) &&
+                st.dst.kind === "var" && st.dst.width === 2 && st.src.kind === "imm" && st.src.value === arg.value &&
+                value(st.dst).kind === "reg16" &&
+                (!hasMemoryHint(st) || (arg.value === 0 && formFor(st.hintNodeId, st.origin.nodeId) === "sub-zero" &&
+                  !hints.peek("select", st.origin.nodeId, "pad")))) {
+              pinnedSeed = { inst: st, reg: value(st.dst) as Register };
             } else if (st.kind === "mov" && !isAddrOfInst(st) && st.dst.kind === "var" &&
                 st.dst.width === 2 && st.src.kind === "imm" && st.src.value === arg.value &&
                 !hasMemoryHint(st) && value(st.dst).kind === "mem") {
@@ -2220,10 +3217,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               break;
             }
           }
-          if (allImmStores && immMemDsts.length === slice.insts.length) {
+          const expectedMemCount = slice.insts.length - (pinnedSeed ? 1 : 0);
+          if (allImmStores && immMemDsts.length === expectedMemCount && immMemDsts.length >= 1) {
             live = currentBlockInstLive.get(slice.insts[0]) ?? EMPTY_LIVE;
-            const { tmp, save } = chooseScratch(2, remaining);
-            if (!save) {
+            const scratchPick = pinnedSeed
+              ? (!remaining.some(o => overlaps(pinnedSeed!.reg, o)) ? { tmp: pinnedSeed.reg, save: undefined } : undefined)
+              : chooseScratch(2, remaining);
+            if (scratchPick && !scratchPick.save) {
+              const tmp = scratchPick.tmp;
+              if (pinnedSeed) takeForm(pinnedSeed.inst.hintNodeId, pinnedSeed.inst.origin.nodeId);
               const beforeStores = insts.length;
               if (arg.value === 0) emit(defaultRegDir === "r" ? "sub" : "xor", [tmp, tmp]);
               else emit("mov", [tmp, imm(arg.value)]);
@@ -2234,8 +3236,28 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             }
           }
         }
+        // RTL far pointer argument read from a global whose ES:base pair is
+        // still resident: both one-load slices become `push es; push base`.
+        if (!preservesLegacyLirEncoding(lir) && nextSlice?.argIndex === i - 1 && i - 1 >= layout.registers.length &&
+            !hoistedCallImmArgs.get(inst)?.has(i - 1) && slice.insts.length === 1 && nextSlice.insts.length === 1) {
+          const [hi, lo] = [slice.insts[0], nextSlice.insts[0]];
+          if (hi.kind === "load-global" && lo.kind === "load-global" && !hi.volatile && !lo.volatile &&
+              hi.width === 2 && lo.width === 2 && ((lo.address + 2) & 0xffff) === (hi.address & 0xffff) &&
+              !hasMemoryHint(hi) && !hasMemoryHint(lo) &&
+              sameValue(hi.dst, arg) && sameValue(lo.dst, inst.args[i - 1]) &&
+              pushCachedFarGlobal({ kind: "mem", width: 2, disp: lo.address }, { kind: "mem", width: 2, disp: hi.address })) {
+            siIdx++;
+            continue;
+          }
+        }
         const sliceStart = insts.length;
-        if ((layout.registers.length || compactWordArgs) && slice.insts.length === 1 &&
+        const pinnedConstantStore = rtlPinnedConstantStore(lir,hints,slice);
+        if ((layout.registers.length || compactWordArgs || ternaryMergeCalls.has(inst) &&
+            slice.insts[0]?.kind === "load-global" && sole(slice.insts[0].dst, arg) ||
+            !preservesLegacyLirEncoding(lir) && hints.peek("lir", inst.origin.nodeId, "order") === "rtl" &&
+            slice.insts[0]?.kind === "load-global" && sole(slice.insts[0].dst, arg) &&
+            rtlPlan.argSlices.some(s => s.insts.some(n => n.kind === "load-ind") ||
+              inst.stage === "after-push" && rtlPinnedConstantStore(lir,hints,s))) && slice.insts.length === 1 &&
             (slice.insts[0].kind === "load-global" || slice.insts[0].kind === "load-ind") &&
             slice.insts[0].width === 2 && !slice.insts[0].volatile && !hasMemoryHint(slice.insts[0]) &&
             sameValue(slice.insts[0].dst, arg) &&
@@ -2256,24 +3278,171 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           // same slice (e.g., `load-global` folded into a nested call's `push [addr]`
           // or `cmp-val` folded into a borrow-mask `special` emitter).
           if (currentSliceFolded.has(sinst)) continue;
+          if (!preservesLegacyLirEncoding(lir) && sinst.kind === "near-to-far" &&
+              si === slice.insts.length - 1 && nextSlice?.insts.length === 0 &&
+              sameValue(sinst.dstHi, arg) && sameValue(sinst.dstLo, inst.args[nextSlice.argIndex]) &&
+              sole(sinst.dstHi, arg) && sole(sinst.dstLo, inst.args[nextSlice.argIndex]) &&
+              same(value(sinst.src), reg("cx")) && !hasMemoryHint(sinst)) {
+            emit("push", [sreg(sinst.seg)]);
+            emit("push", [reg("cx")]);
+            pushedDirect = true;
+            siIdx++;
+            break;
+          }
           const innerCall = slice.insts[si + 1];
+          if (!preservesLegacyLirEncoding(lir) && sinst.kind === "mov" && !isAddrOfInst(sinst) &&
+              (sameValue(sinst.dst, arg) || sinst.dst.kind === "vreg" &&
+                uses.get(sinst.dst.id) === 2 && slice.insts.slice(si + 2).some(n =>
+                  instEffects(n).uses.some(u => sameValue(u, sinst.dst)))) &&
+              sinst.src.kind === "var" && value(sinst.src).kind !== "mem" &&
+              innerCall?.kind === "alu" && (innerCall.op === "+" || innerCall.op === "-") &&
+              sameValue(innerCall.dst, sinst.src) && sameValue(innerCall.left, sinst.dst) &&
+              innerCall.right.kind === "imm" && innerCall.right.value === 1 &&
+              !hasMemoryHint(sinst) && !hasMemoryHint(innerCall)) {
+            move(value(sinst.dst), value(sinst.src));
+            emit(innerCall.op === "+" ? "inc" : "dec", [value(sinst.src)]);
+            checkClobber(before);
+            si++;
+            continue;
+          }
           if (sinst.kind === "load-global" && innerCall?.kind === "call" &&
               foldedCallArgs.get(innerCall)?.includes(sinst)) {
             continue;
           }
+          if (!preservesLegacyLirEncoding(lir) &&
+              ((sinst.kind === "load-global" && !sinst.volatile && sinst.width === 1) ||
+               (sinst.kind === "load-far" && sinst.width === 1) ||
+               (sinst.kind === "load-ind" && !sinst.volatile && sinst.width === 1 && !currentBlockSpecial.has(sinst))) &&
+              !hasMemoryHint(sinst) && si + 1 < slice.insts.length) {
+            const nxt = slice.insts[si + 1];
+            if (nxt.kind === "extend" && nxt.mode === "zext" && nxt.src.width === 1 && nxt.dst.width === 2 &&
+                sole(sinst.dst, nxt.src) && !currentSliceFolded.has(nxt) && !currentBlockSpecial.has(nxt) &&
+                !hasMemoryHint(nxt)) {
+              const dst16 = value(nxt.dst);
+              if (dst16.kind === "reg16" && REG16_LOW8[dst16.reg]) {
+                const low = REG16_LOW8[dst16.reg]!, high = reg((low[0] + "h") as Reg8);
+                origin = nxt.origin;
+                live = currentBlockInstLive.get(nxt) ?? EMPTY_LIVE;
+                if (sinst.kind === "load-global") {
+                  move(reg(low), { kind: "mem", width: 1, disp: sinst.address });
+                } else if (sinst.kind === "load-ind") {
+                  withFoldMem(sinst, [reg(low)], mem => move(reg(low), mem));
+                } else {
+                  selectFar(sinst, mem => move(reg(low), mem), currentBlockExplicitFarPairs.get(sinst));
+                }
+                emit(defaultRegDir === "r" ? "sub" : "xor", [high, high]);
+                elidableZextHighZeros.add(insts.at(-1)!);
+                checkClobber(before);
+                si++;
+                continue;
+              }
+            }
+          }
+          if (deferFarLoadArg(sinst, innerCall)) {
+            checkClobber(before);
+            continue;
+          }
+          // A zero-extended byte plus a bounded constant cannot carry
+          // into the high word. The two adjacent outgoing words can use
+          // an immediate high word and a normal 16-bit add for the low.
+          if (!preservesLegacyLirEncoding(lir) && layout.cleanup === "callee" &&
+              nextSlice && nextSlice.insts.length === 0 && si === slice.insts.length - 1 &&
+              sinst.kind === "alu-pair" && sinst.op === "add" &&
+              sole(sinst.dstHi, arg) && sole(sinst.dstLo, inst.args[nextSlice.argIndex]) &&
+              isImm(value(sinst.leftHi), 0) && isImm(value(sinst.rightHi), 0) &&
+              sinst.rightLo.kind === "imm" && sinst.rightLo.value >= 0 &&
+              sinst.rightLo.value <= 0xffff - 0xff && !hasMemoryHint(sinst) &&
+              !currentBlockSpecial.has(sinst) && sinst.leftLo.kind === "vreg" &&
+              slice.insts.slice(0, si).some(part => part.kind === "extend" &&
+                part.mode === "zext" && part.src.width === 1 && sameValue(part.dst, sinst.leftLo))) {
+            emit("push", [imm(0)], defaultRegDir === "r" ? { immWidth: 1 } : undefined);
+            selectAlu({ kind: "alu", op: "+", dst: sinst.dstLo,
+              left: sinst.leftLo, right: sinst.rightLo, evalOrder: "ltr", origin: sinst.origin });
+            emit("push", [value(sinst.dstLo)]);
+            checkClobber(before);
+            pushedDirect = true;
+            siIdx++;
+            break;
+          }
+          // A preselected far-pair load normally runs its special emitter
+          // before the trailing-load push fold. In a deferred mixed call,
+          // consume the existing ES:base proof before that emitter stages
+          // the word in a register.
+          if (!preservesLegacyLirEncoding(lir) && deferredRegArgSetup.has(inst) &&
+              !explicitEsLive && farBaseCache && si === slice.insts.length - 1 &&
+              sinst.kind === "load-far" && sinst.width === 2 && sole(sinst.dst, arg) &&
+              !hasMemoryHint(sinst)) {
+            const segNode = [sinst.hintNodeId, sinst.origin.nodeId].find(n =>
+              n !== undefined && hints.peek("select", n, "seg"));
+            const segHint = segNode === undefined ? undefined : hints.peek("select", segNode, "seg");
+            const pair = currentBlockExplicitFarPairs.get(sinst);
+            const off = pair?.off ?? value(sinst.off), seg = pair?.seg ?? value(sinst.seg);
+            const cache = farBaseCache;
+            if ((segHint === "reuse" || !segHint && reuseFarBase) &&
+                (!currentBlockSpecial.has(sinst) || pair) &&
+                same(cache.off, off) && same(cache.seg, seg) &&
+                (cache.key === segmentKey(sinst.segKeyId).identity ||
+                  cache.privateFrame || pair && cache.globalPair)) {
+              const mem: MirMemOperand = { kind: "mem", width: 2, seg: "es",
+                base: cache.base.reg as "bx" | "si" | "di", disp: sinst.disp };
+              if (!validateMirEffectiveAddress(mem)) {
+                if (segNode !== undefined) hints.consume("select", segNode, "seg");
+                emit("push", [mem]);
+                pushedDirect = true;
+                break;
+              }
+            }
+          }
+          // A resident base needs no scratch or intermediate data
+          // register. Let the normal far selector establish ES while
+          // consuming the word directly with the outgoing stack push.
+          if (!preservesLegacyLirEncoding(lir) && !explicitEsLive &&
+              si === slice.insts.length - 1 && sinst.kind === "load-far" &&
+              sinst.width === 2 && sole(sinst.dst, arg) && !hasMemoryHint(sinst) &&
+              !currentBlockSpecial.has(sinst) && !currentBlockExplicitFarPairs.has(sinst) &&
+              ![sinst.hintNodeId, sinst.origin.nodeId].some(n => n !== undefined && hints.peek("select", n, "seg") === "ds")) {
+            const off = value(sinst.off), seg = value(sinst.seg);
+            if (off.kind === "reg16" && BASE_REGS.some(r => r === off.reg) &&
+                (seg.kind === "reg16" || seg.kind === "mem" && seg.width === 2) &&
+                !validateMirEffectiveAddress({kind:"mem", width:2, seg:"es",
+                  base:off.reg as "bx" | "si" | "di", disp:sinst.disp})) {
+              selectFar(sinst, mem => emit("push", [mem]));
+              checkClobber(before);
+              pushedDirect = true;
+              break;
+            }
+          }
           const sliceSpecial = currentBlockSpecial.get(sinst);
-          if (sliceSpecial) {
+          // F43a: a trailing word read through a global far-pointer pair
+          // (whose paired load-global words are already slice-folded) tries
+          // the direct `les; push word [es:base+disp]` fast path below first;
+          // the pair special remains the fallback when no scratch base fits.
+          const farPushFirst = Boolean(sliceSpecial) && !preservesLegacyLirEncoding(lir) &&
+            si === slice.insts.length - 1 && sinst.kind === "load-far" && sinst.width === 2 &&
+            sameValue(sinst.dst, arg) && !hasMemoryHint(sinst) && !explicitEsLive &&
+            currentBlockExplicitFarPairs.has(sinst);
+          if (sliceSpecial && !farPushFirst) {
             sliceSpecial();
             checkClobber(before);
             continue;
           }
+          if (!preservesLegacyLirEncoding(lir) && sinst.kind === "near-to-far" &&
+              si === slice.insts.length - 1 && sameValue(sinst.dstHi, arg) && !hasMemoryHint(sinst)) {
+            if (sinst.seg === "es" && !esDefined) {
+              failV2({ pass: "select", code: "SELECT_UNPROVEN_SEG_REUSE", message: "ES is undefined after a clobbering call", span: origin?.span });
+            }
+            moveVal(value(sinst.dstLo), sinst.src);
+            emit("push", [sreg(sinst.seg)]);
+            pushedDirect = true;
+            break;
+          }
           if (!preservesLegacyLirEncoding(lir) && sinst.kind === "intrinsic" &&
-              (sinst.name === "dos_get_ds" || sinst.name === "dos_get_es") &&
+              (sinst.name === "dos_get_ds" || sinst.name === "dos_get_es" || sinst.name === "dos_get_ss") &&
               si === slice.insts.length - 1 && sinst.dst && sameValue(sinst.dst, arg) && !hasMemoryHint(sinst)) {
             if (sinst.name === "dos_get_es" && !esDefined) {
               failV2({ pass: "select", code: "SELECT_UNPROVEN_SEG_REUSE", message: "ES is undefined after a clobbering call", span: origin?.span });
             }
-            emit("push", [sreg(sinst.name === "dos_get_ds" ? "ds" : "es")]);
+            emit("push", [sreg(sinst.name === "dos_get_ds" ? "ds" : sinst.name === "dos_get_ss" ? "ss" : "es")]);
             pushedDirect = true;
             break;
           }
@@ -2343,13 +3512,17 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             }
           }
           // Fast path: trailing 2-byte far load with a live matching ES:base cache
-          // folds directly into `push word [es:base+disp]`.
+          // (or fresh contiguous far-pointer pair) folds directly into `push word [es:base+disp]`.
           if (!preservesLegacyLirEncoding(lir) && si === slice.insts.length - 1 &&
               sinst.kind === "load-far" && sinst.width === 2 && sameValue(sinst.dst, arg) &&
-              !hasMemoryHint(sinst) && farBaseCache && !explicitEsLive) {
+              !hasMemoryHint(sinst) && !explicitEsLive) {
             const fOff = value(sinst.off), fSeg = value(sinst.seg);
             const fKey = segmentKey(sinst.segKeyId);
-            if (same(farBaseCache.off, fOff) && same(farBaseCache.seg, fSeg) &&
+            const fSegHint = hints.peek("select", sinst.hintNodeId ?? sinst.origin.nodeId, "seg");
+            // An explicit `seg=es` asks for a reload: the pair fast path
+            // never answers it from the cached ES:base.
+            if (!(farPushFirst && fSegHint !== undefined) &&
+                farBaseCache && same(farBaseCache.off, fOff) && same(farBaseCache.seg, fSeg) &&
                 (farBaseCache.key === fKey.identity || farBaseCache.privateFrame || farBaseCache.globalPair)) {
               const fMem: MirMemOperand = {
                 kind: "mem", width: 2, seg: "es",
@@ -2361,6 +3534,56 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
                 break;
               }
             }
+            const fPair = currentBlockExplicitFarPairs.get(sinst);
+            const pOff = fPair ? fPair.off : fOff;
+            const pSeg = fPair ? fPair.seg : fSeg;
+            const isContigPair = pOff.kind === "mem" && pSeg.kind === "mem" &&
+              pOff.base === pSeg.base && (pOff.base === "bp" || (pOff.base === undefined && pOff.disp >= 0 && pOff.disp <= 65532)) &&
+              !pOff.index && !pSeg.index && pOff.seg === pSeg.seg && pOff.width === 2 && pSeg.width === 2 &&
+              pSeg.disp === pOff.disp + 2;
+            if (isContigPair && fSegHint !== "ds" && fSegHint !== "reuse" &&
+                (!farPushFirst || fSegHint === undefined || fSegHint === "es")) {
+              const preserveOffset = farBaseCache?.privateFrame && farBaseCache.base.reg === "bx" &&
+                !same(farBaseCache.off, pOff) && futureOffsetUses(siIdx + 1, farBaseCache.off, farBaseCache.seg) &&
+                hints.peek("lir", inst.origin.nodeId, "order") === "rtl";
+              // Do not grow the prologue for a one-byte saving: use SI
+              // only when the existing frame already preserves it.
+              const siFree = alloc.frameContract.saves.includes("si") &&
+                !intersects(lanesOfReg("si"), protectedLanes()) &&
+                !intersects(lanesOfReg("si"), reservedScratch) &&
+                ![pOff, pSeg, ...remaining].some(o => overlaps(o, reg("si")));
+              if (preserveOffset && siFree && farBaseCache) {
+                retainedOffset = { off: farBaseCache.off, seg: farBaseCache.seg, from: insts.length };
+              }
+              const { tmp, save } = preserveOffset && siFree ? { tmp: reg("si"), save: undefined } :
+                chooseScratch(2, [pOff, pSeg], BASE_REGS);
+              if (!save && (tmp.reg === "bx" || tmp.reg === "si" || tmp.reg === "di")) {
+                const fMem: MirMemOperand = { kind: "mem", width: 2, seg: "es", base: tmp.reg, disp: sinst.disp };
+                if (!validateMirEffectiveAddress(fMem)) {
+                  if (farPushFirst && fSegHint === "es") {
+                    // Consumed exactly as selectFarInstruction would.
+                    if (sinst.hintNodeId === undefined || !hints.consume("select", sinst.hintNodeId, "seg"))
+                      hints.consume("select", sinst.origin.nodeId, "seg");
+                  }
+                  emit("les", [tmp, pOff]);
+                  esDefined = true;
+                  currentEs = holdsEs(fKey);
+                  const globalPair = pOff.base === undefined;
+                  farBaseCache = {
+                    base: tmp, off: pOff, seg: pSeg, key: fKey.identity, globalPair,
+                    privateFrame: fPair ? Boolean(fPair.privateFrame) : privateWord(sinst.off, pOff) && privateWord(sinst.seg, pSeg),
+                  };
+                  emit("push", [fMem]);
+                  pushedDirect = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (farPushFirst) {
+            sliceSpecial!();
+            checkClobber(before);
+            continue;
           }
           // Fast path: trailing 2-byte indirect load folded directly into `push word [base+disp]`.
           if (si === slice.insts.length - 1 && sinst.kind === "load-ind" &&
@@ -2392,7 +3615,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           }
           const nextInst = slice.insts[si + 1];
           if (!preservesLegacyLirEncoding(lir) && sinst.kind === "alu" && sinst.op === "+" && sinst.dst.width === 2 &&
-              nextInst?.kind === "load-ind" && !hasMemoryHint(sinst) && !hasMemoryHint(nextInst) &&
+              (nextInst?.kind === "load-ind" || nextInst?.kind === "store-ind") &&
+              !hasMemoryHint(sinst) && !hasMemoryHint(nextInst) &&
               sole(sinst.dst, nextInst.addr)) {
             let mem: MirMemOperand | undefined;
             if ((sinst.left.kind === "imm") !== (sinst.right.kind === "imm")) {
@@ -2420,6 +3644,14 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               }
             }
             if (mem) {
+              if (nextInst.kind === "store-ind") {
+                origin = nextInst.origin;
+                live = currentBlockInstLive.get(nextInst) ?? EMPTY_LIVE;
+                move(mem, value(nextInst.src));
+                checkClobber(before);
+                si++;
+                continue;
+              }
               if (si + 1 === slice.insts.length - 1 && nextInst.width === 2 && sameValue(nextInst.dst, arg)) {
                 origin = nextInst.origin;
                 live = currentBlockInstLive.get(nextInst) ?? EMPTY_LIVE;
@@ -2451,6 +3683,40 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               continue;
             }
           }
+          // F57f: a single-use frame-slot snapshot `[mov vreg, [bp+disp]]` inside
+          // an RTL argument slice pushes `word [bp+disp]` directly (-1 B).
+          if (!preservesLegacyLirEncoding(lir) && slice.insts.length === 1 &&
+              sinst.kind === "mov" && !isAddrOfInst(sinst) && sinst.src.kind === "var" &&
+              sameValue(sinst.dst, arg) && arg.kind === "vreg" && uses.get(arg.id) === 1 &&
+              !hasMemoryHint(sinst)) {
+            const mem = value(sinst.src);
+            if (mem.kind === "mem" && mem.base === "bp" && !mem.index && mem.width === 2) {
+              emit("push", [mem]);
+              pushedDirect = true;
+              continue;
+            }
+          }
+          // Consume a private frame local's old value before updating its slot.
+          if (!preservesLegacyLirEncoding(lir) && sinst.kind === "mov" && !isAddrOfInst(sinst) &&
+              sinst.src.kind === "var" && sameValue(sinst.dst, arg) &&
+              si + 2 === slice.insts.length && !hasMemoryHint(sinst)) {
+            const al = slice.insts[si + 1], mem = value(sinst.src);
+            if (al.kind === "alu" && (al.op === "+" || al.op === "-") &&
+                sameValue(al.dst, sinst.src) && sameValue(al.left, arg) &&
+                al.right.kind === "imm" && al.right.value === 1 &&
+                mem.kind === "mem" && mem.base === "bp" && !mem.index && mem.width === 2 &&
+                !addressTakenVars(lir).has(sinst.src.varId) &&
+                arg.kind === "vreg" && uses.get(arg.id) === 2 &&
+                (!hasMemoryHint(al) || formFor(al.hintNodeId, al.origin.nodeId) === (al.op === "+" ? "inc" : "dec")) &&
+                ![al.hintNodeId, al.origin.nodeId].some(n => n !== undefined && hints.peek("select", n, "pad"))) {
+              takeForm(al.hintNodeId, al.origin.nodeId);
+              emit("push", [mem]);
+              emit(al.op === "+" ? "inc" : "dec", [mem]);
+              pushedDirect = true;
+              si++;
+              continue;
+            }
+          }
           // Fast path: post-inc/dec global RMW inside RTL slice `[load-global(addr)->v1, alu(+/- imm), store-global(addr)]`
           // lowers directly to `mov dst(v1), [addr]; inc/dec/add/sub [addr]`.
           if (!preservesLegacyLirEncoding(lir) && sinst.kind === "load-global" && !sinst.volatile &&
@@ -2473,6 +3739,85 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               checkClobber(before);
               si += 2;
               continue;
+            }
+          }
+          // F32-D: Fold `[load-global(w=2, !volatile), alu(+|-|&|||^)]`,
+          // `[load-global(w=2, !volatile), mul(w=2)]`, and
+          // `[load-global(w=1, !volatile) | load-far(w=1), extend(zext, 1->2)]`
+          // directly inside `order=rtl` stack-arg slices.
+          if (!preservesLegacyLirEncoding(lir) && sinst.kind === "load-global" && !sinst.volatile &&
+              sinst.width === 2 && !hasMemoryHint(sinst) && si + 1 < slice.insts.length) {
+            const nxt = slice.insts[si + 1];
+            const gmem: MirMemOperand = { kind: "mem", width: 2, disp: sinst.address };
+            if (nxt.kind === "alu" && ["+", "-", "&", "|", "^"].includes(nxt.op) && nxt.dst.width === 2 &&
+                !currentSliceFolded.has(nxt) && !currentBlockSpecial.has(nxt) && !hasMemoryHint(nxt)) {
+              const side = sole(sinst.dst, nxt.right) ? "right"
+                : (nxt.op !== "-" && sole(sinst.dst, nxt.left)) ? "left" : undefined;
+              const otherVal = side === "right" ? nxt.left : side === "left" ? nxt.right : undefined;
+              const otherOp = otherVal ? value(otherVal) : undefined;
+              const dstOp = value(nxt.dst);
+              if (side && otherOp && otherOp.kind !== "imm" && (isRegister(otherOp) || isRegister(dstOp))) {
+                origin = nxt.origin;
+                live = currentBlockInstLive.get(nxt) ?? EMPTY_LIVE;
+                selectAlu(nxt, takeForm(nxt.hintNodeId, nxt.origin.nodeId), { left: otherOp, right: gmem });
+                checkClobber(before);
+                si++;
+                continue;
+              }
+            } else if (nxt.kind === "mul" && nxt.dst.width === 2 &&
+                !currentSliceFolded.has(nxt) && !currentBlockSpecial.has(nxt)) {
+              const otherVal = sole(sinst.dst, nxt.right) ? nxt.left
+                : sole(sinst.dst, nxt.left) ? nxt.right : undefined;
+              const mulForm = formFor(nxt.hintNodeId, nxt.origin.nodeId);
+              if (otherVal) {
+                const dstOp = value(nxt.dst), otherOp = value(otherVal);
+                if (otherOp.kind === "imm" && dstOp.kind === "reg16" && (!mulForm || mulForm === "imul")) {
+                  origin = nxt.origin;
+                  live = currentBlockInstLive.get(nxt) ?? EMPTY_LIVE;
+                  takeForm(nxt.hintNodeId, nxt.origin.nodeId);
+                  emit("imul", [dstOp, gmem, otherOp]);
+                  checkClobber(before);
+                  si++;
+                  continue;
+                }
+                if (!mulForm && same(otherOp, reg("ax"))) {
+                  origin = nxt.origin;
+                  live = currentBlockInstLive.get(nxt) ?? EMPTY_LIVE;
+                  implicit(dstOp, reg("ax"), ["ax", "dx"], [otherOp], () => {
+                    move(reg("ax"), otherOp);
+                    emit(nxt.signed ? "imul" : "mul", [gmem]);
+                  });
+                  checkClobber(before);
+                  si++;
+                  continue;
+                }
+              }
+            }
+          }
+          if (!preservesLegacyLirEncoding(lir) &&
+              ((sinst.kind === "load-global" && !sinst.volatile && sinst.width === 1) ||
+               (sinst.kind === "load-far" && sinst.width === 1)) &&
+              !hasMemoryHint(sinst) && si + 1 < slice.insts.length) {
+            const nxt = slice.insts[si + 1];
+            if (nxt.kind === "extend" && nxt.mode === "zext" && nxt.src.width === 1 && nxt.dst.width === 2 &&
+                sole(sinst.dst, nxt.src) && !currentSliceFolded.has(nxt) && !currentBlockSpecial.has(nxt) &&
+                !hasMemoryHint(nxt)) {
+              const dst16 = value(nxt.dst);
+              if (dst16.kind === "reg16" && REG16_LOW8[dst16.reg]) {
+                const low = REG16_LOW8[dst16.reg]!, high = reg((low[0] + "h") as Reg8);
+                origin = nxt.origin;
+                live = currentBlockInstLive.get(nxt) ?? EMPTY_LIVE;
+                if (sinst.kind === "load-global") {
+                  move(reg(low), { kind: "mem", width: 1, disp: sinst.address });
+                } else {
+                  selectFar(sinst, mem => move(reg(low), mem), currentBlockExplicitFarPairs.get(sinst));
+                }
+                emit(defaultRegDir === "r" ? "sub" : "xor", [high, high]);
+                elidableZextHighZeros.add(insts.at(-1)!);
+                checkClobber(before);
+                si++;
+                continue;
+              }
             }
           }
           if (sinst.kind === "load-global" && !sinst.volatile && sinst.width === 2 && !hasMemoryHint(sinst)) {
@@ -2509,10 +3854,38 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
                 checkClobber(before);
               }
             }
+          } else if (!preservesLegacyLirEncoding(lir) && sinst.kind === "load-ind" && !sinst.volatile &&
+              sinst.width === 2 && !hasMemoryHint(sinst) && si + 1 < slice.insts.length && directMem(sinst)) {
+            const nxt = slice.insts[si + 1];
+            const mem = directMem(sinst)!;
+            if (nxt.kind === "alu" && (nxt.op === "+" || nxt.op === "-") && !hasMemoryHint(nxt) &&
+                !currentSliceFolded.has(nxt) && !currentBlockSpecial.has(nxt) && nxt.dst.width === 2 &&
+                (sole(sinst.dst, nxt.right) || (nxt.op === "+" && sole(sinst.dst, nxt.left)))) {
+              const other = sole(sinst.dst, nxt.right) ? value(nxt.left) : value(nxt.right);
+              if (other.kind === "reg16") {
+                origin = nxt.origin;
+                live = currentBlockInstLive.get(nxt) ?? EMPTY_LIVE;
+                selectAlu(nxt, undefined, { left: other, right: mem });
+                checkClobber(before);
+                si++;
+                continue;
+              }
+            }
+            selectInst(sinst);
+            checkClobber(before);
           } else {
             selectInst(sinst);
             checkClobber(before);
           }
+        }
+        if (!preservesLegacyLirEncoding(lir) && layout.cleanup === "callee" && !layout.registers.length &&
+            sliceStart < insts.length) {
+          f51ReuseRepeatedLoads(insts, sliceStart);
+        }
+        if (pinnedConstantStore) {
+          const store = insts.at(-1);
+          if (store?.op === "mov" && same(store.operands[0],value(pinnedConstantStore.dst)))
+            pinnedConstantStores.add(store);
         }
         if (pushedDirect) continue;
         origin = callOrigin;
@@ -2539,11 +3912,26 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             cachedBase?.kind === "var" && cachedBase.varId === arg.varId && operand.kind === "mem" && arg.width === 2) {
           operand = reg(cachedBase.reg);
         }
+        // F56c: an in-place frame update followed by a copy to AX
+        // has already produced the exact outgoing word in AX.
+        const rmwCopy = slice.insts.at(-1), rmwUpdate = slice.insts.at(-2);
+        if (!preservesLegacyLirEncoding(lir) && !array &&
+            operand.kind === "mem" && operand.base === "bp" && !operand.index && operand.disp < 0 &&
+            rmwCopy?.kind === "mov" && !isAddrOfInst(rmwCopy) &&
+            sameValue(rmwCopy.src, arg) && same(value(rmwCopy.dst), reg("ax")) &&
+            rmwUpdate?.kind === "alu" && sameValue(rmwUpdate.dst, arg) &&
+            sameValue(rmwUpdate.left, arg) &&
+            insts.at(-1)?.op === "mov" && same(insts.at(-1)!.operands[0], reg("ax")) &&
+            same(insts.at(-1)!.operands[1], operand))
+          operand = reg("ax");
         // A disposable-register ALU selected directly into a frame spill
         // has already left the result in that register. A following push
         // consumes the same value without reloading its just-written slot.
         const spillStore = insts.at(-1);
-        if (!array && insts.length > sliceStart && spillStore && spilledAluResultStores.has(spillStore) &&
+        if (!array && insts.length > sliceStart && spillStore &&
+            (spilledAluResultStores.has(spillStore) ||
+             (!preservesLegacyLirEncoding(lir) && spillStore.op === "mov" &&
+              operand.kind === "mem" && operand.base === "bp" && !operand.index && operand.width === 2)) &&
             same(spillStore.operands[0], operand) && spillStore.operands[1]?.kind === "reg16")
           operand = spillStore.operands[1];
         // For an assignment used as a stack argument, keep a just-computed
@@ -2602,22 +3990,54 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             emit("pop", [reg("bp")]); emit("pop", [reg(save)]);
           } else emit("push", [tmp]);
         } else if (arg.width === 2) {
-          const encoding = operand.kind === "imm" ? (pushForm ? immediateEncoding(pushForm, 2, operand) :
+          if (deferredZeroHi) {
+            emit("push", [imm(0)], defaultRegDir === "r" ? { immWidth: 1 } : undefined);
+            deferredZeroHi = false;
+          }
+          const argPushForm = perStackArgForms.get(i) ?? pushForm;
+          const encoding = operand.kind === "imm" ? (argPushForm ? immediateEncoding(argPushForm, 2, operand) :
             defaultRegDir === "r" && operand.value >= -128 && operand.value <= 127 ? { immWidth: 1 as const } : undefined) : undefined;
           emit("push", [operand], encoding);
-        } else pushByte(operand, remaining, paddedByte(i), bytePushRegs);
+        } else {
+          const argPushForm = perStackArgForms.get(i) ?? pushForm;
+          const encoding = operand.kind === "imm"
+            ? (argPushForm ? immediateEncoding(argPushForm, 2, operand)
+              : defaultRegDir === "r" && (operand.value & 255) <= 127 ? { immWidth: 1 as const } : undefined)
+            : undefined;
+          pushByte(operand, remaining, paddedByte(i), bytePushRegs, encoding);
+        }
         checkClobber(beforePush);
+        if (!preservesLegacyLirEncoding(lir) && inst.stage === "after-push" &&
+            layout.registers.length > 0 && insts.length === sliceStart + 3 &&
+            slice.insts.filter(n => n.kind === "load-ind" && !n.volatile && n.width === 1).length === 1 &&
+            slice.insts.every(n => !hasMemoryHint(n) &&
+              (n.kind === "load-ind" && !n.volatile || n.kind === "extend" ||
+               n.kind === "alu" || n.kind === "mov"))) {
+          const [load, extend, push] = insts.slice(sliceStart);
+          const source = load.operands[1];
+          if (load.op === "mov" && same(load.operands[0], reg("al")) &&
+              source?.kind === "mem" && source.width === 1 && !source.seg &&
+              !!source.base && source.base !== "bp" && !source.dispLabel &&
+              !load.encoding?.segOverride && !load.explicitDsAccess &&
+              extend.op === "cbw" && push.op === "push" && same(push.operands[0], reg("ax"))) {
+            if (prevSignedBytePush?.end === sliceStart && same(prevSignedBytePush.source, source))
+              insts.splice(sliceStart, 2);
+            prevSignedBytePush = { end: insts.length, source };
+          } else prevSignedBytePush = undefined;
+        } else prevSignedBytePush = undefined;
       }
       origin = callOrigin;
       live = new Set([...afterCall].filter(lane => !resultLanes.has(lane)));
     } else {
       const deferredSetup = deferredRegArgSetup.get(inst);
       for (let i = inst.args.length - 1; i >= layout.registers.length; i--) {
+      if (hoistedCallImmArgs.get(inst)?.has(i)) continue;
       const arg = inst.args[i];
       const { operand, array } = args[i];
       const remaining = args.slice(0, i)
         .filter((_, idx) => !deferredSetup?.deferredArgIndices.has(idx) &&
-          !((deferredMulWideRegArgs.has(inst) || deferredSextRegArgs.has(inst)) && idx < layout.registers.length))
+          !(deferredMulWideRegArgs.has(inst) && idx < layout.registers.length) &&
+          !(deferredSextRegArgs.has(inst) && ["ax", "dx"].includes(layout.registers[idx])))
         .map(a => a.operand);
       if (operand.kind === "sreg" && operand.reg === "ss" && i > layout.registers.length &&
           args[i - 1].array) {
@@ -2651,6 +4071,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         } else emit("push", [tmp]);
       } else if (arg.width === 2) {
         if (sharedTail && !rtlShared && !layout.registers.length && operand.kind === "imm" &&
+            !stagedSourceLanes.some(l => operandLanes(reg("ax")).includes(l)) &&
             !remaining.some(o => overlaps(reg("ax"), o))) {
           if (operand.value === 0) emit("sub", [reg("ax"), reg("ax")]);
           else move(reg("ax"), operand);
@@ -2660,10 +4081,132 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (operand.kind === "sreg" && operand.reg === "es" && !esDefined) {
           failV2({ pass: "select", code: "SELECT_UNPROVEN_SEG_REUSE", message: "ES is undefined after a clobbering call", span: origin?.span });
         }
-        const encoding = operand.kind === "imm" ? (pushForm ? immediateEncoding(pushForm, 2, operand) :
+        if (i > layout.registers.length && !hoistedCallImmArgs.get(inst)?.has(i - 1) &&
+            args[i - 1].operand && !args[i - 1].array && inst.args[i - 1].width === 2 &&
+            pushCachedFarGlobal(args[i - 1].operand, operand)) { i--; continue; }
+        const argPushForm = perStackArgForms.get(i) ?? pushForm;
+        const encoding = operand.kind === "imm" ? (argPushForm ? immediateEncoding(argPushForm, 2, operand) :
           defaultRegDir === "r" && operand.value >= -128 && operand.value <= 127 ? { immWidth: 1 as const } : undefined) : undefined;
         emit("push", [operand], encoding);
-      } else pushByte(operand, remaining, paddedByte(i), bytePushRegs);
+      } else {
+        const argPushForm = perStackArgForms.get(i) ?? pushForm;
+        const encoding = operand.kind === "imm"
+          ? (argPushForm ? immediateEncoding(argPushForm, 2, operand)
+            : defaultRegDir === "r" && (operand.value & 255) <= 127 ? { immWidth: 1 as const } : undefined)
+          : undefined;
+        pushByte(operand, remaining, paddedByte(i), bytePushRegs, encoding);
+      }
+      }
+    }
+    // Capture the actual outgoing divisor pushes before later staging
+    // rewrites change their positions in the instruction list.
+    const divisor = inst.args.slice(-2);
+    const divisorPushes = !preservesLegacyLirEncoding(lir) && inst.callee === "crt_signed_long_divide" &&
+      inst.args.length === 4 && !layout.registers.length &&
+      !inst.indirect && hints.peek("lir", inst.origin.nodeId, "order") === "rtl" &&
+      inst.stackArgBytes?.at(-1) === 4 && divisor.length === 2 && divisor.every(a => a.kind === "imm") &&
+      !hoistedCallImmArgs.get(inst)?.has(2) && !hoistedCallImmArgs.get(inst)?.has(3) &&
+      insts[stackSetupStart]?.op === "push" && insts[stackSetupStart + 1]?.op === "push" &&
+      same(insts[stackSetupStart].operands[0], value(divisor[1])) &&
+      same(insts[stackSetupStart + 1].operands[0], value(divisor[0]))
+      ? insts.slice(stackSetupStart, stackSetupStart + 2) : undefined;
+    if (stagedCopy) {
+      for (const lane of stagedSourceLanes) reservedScratch.delete(lane);
+      const previousOrigin = origin;
+      origin = stagedCopy.origin;
+      move(value(stagedCopy.dst), value(stagedCopy.src));
+      origin = previousOrigin;
+      // F57b: with `stage=after-push` and a staged saved-register copy,
+      // pure constant RTL pushes precede the register copy feeding `stagedCopy.src`
+      // (`push 0; push 100; mov cx, ax; imul ...; mov si, cx; call`), and a
+      // temporary `mov tmp, ax` before `mov ax, cx; sar cx, 1; push tmp; push imm`
+      // folds directly into `push ax; push imm; mov ax, cx; sar cx, 1`.
+      if (!preservesLegacyLirEncoding(lir) && inst.stage === "after-push" &&
+          hints.peek("lir", inst.origin.nodeId, "order") === "rtl" && stackSetupStart > 0) {
+        const srcOp = value(stagedCopy.src);
+        let immEnd = stackSetupStart;
+        while (immEnd < insts.length && insts[immEnd].op === "push" && insts[immEnd].operands[0]?.kind === "imm") immEnd++;
+        const prev = insts[stackSetupStart - 1];
+        if (immEnd > stackSetupStart && prev.op === "mov" &&
+            same(prev.operands[0], srcOp) && prev.operands[1]?.kind === "reg16") {
+          const immPushes = insts.splice(stackSetupStart, immEnd - stackSetupStart);
+          insts.splice(stackSetupStart - 1, 0, ...immPushes);
+        } else if (stackSetupStart >= 3 && stackSetupStart + 2 <= insts.length) {
+          const [saveTmp, copyAx, shiftCx] = insts.slice(stackSetupStart - 3, stackSetupStart);
+          const [pushTmp, pushImm] = insts.slice(stackSetupStart, stackSetupStart + 2);
+          if (saveTmp.op === "mov" && saveTmp.operands[0]?.kind === "reg16" &&
+              same(saveTmp.operands[1], reg("ax")) &&
+              copyAx.op === "mov" && same(copyAx.operands[0], reg("ax")) &&
+              same(copyAx.operands[1], reg("cx")) && same(srcOp, reg("ax")) &&
+              shiftCx.op === "sar" && same(shiftCx.operands[0], reg("cx")) &&
+              pushTmp.op === "push" && same(pushTmp.operands[0], saveTmp.operands[0]) &&
+              pushImm.op === "push" && pushImm.operands[0]?.kind === "imm") {
+            const tmpLanes = operandLanes(saveTmp.operands[0]);
+            const tail = insts.slice(stackSetupStart + 2);
+            const usedAfter = tail.some(mi => describeMirInst(mi).readsRegs.some(l => tmpLanes.includes(l))) ||
+              tmpLanes.some(l => afterCall.has(l) && !resultLanes.has(l));
+            if (!usedAfter) {
+              insts.splice(stackSetupStart - 3, 5,
+                { ...pushTmp, operands: [reg("ax")] }, pushImm, copyAx, shiftCx);
+            }
+          }
+        }
+      }
+    }
+    // F51a: with `stage=after-push`, a contiguous group of independent
+    // saved-register copies and frame-local stores (for example the
+    // `mov di, ax; mov [bp-N], di; mov [bp-N+2], dx` wide save) that sits
+    // immediately before the outgoing stack pushes is delayed past all of
+    // them, including trailing constant pushes. Single-instruction shapes
+    // keep the original staging below.
+    const f51aAfterPush = !stagedCopy && !preservesLegacyLirEncoding(lir) && layout.stackBytes > 0 &&
+      inst.stage === "after-push";
+    let f51aMovedGroup = false;
+    if (f51aAfterPush) {
+      const outgoing = insts.slice(stackSetupStart);
+      const firstCall = outgoing.findIndex(mi => mi.op === "call" || mi.op === "int");
+      const sinkSpan = firstCall >= 0 ? outgoing.slice(0, firstCall) : outgoing;
+      if (sinkSpan.some(mi => mi.op === "push") && sinkSpan.every(mi => mi.op !== "call" && mi.op !== "int")) {
+        let start = stackSetupStart;
+        while (start > 0 && stackSetupStart - start < 5 && f51SinkableTransfer(insts[start - 1])) start--;
+        for (; stackSetupStart - start >= 2; start++) {
+          const group = insts.slice(start, stackSetupStart);
+          const stores = group.map(g => g.operands[0]).filter((d): d is MirMemOperand => d?.kind === "mem");
+          if (!stores.some(lo => stores.some(hi => hi.disp === lo.disp + 2)) ||
+              !group.every(g => f51CanSinkPast(g, sinkSpan))) continue;
+          insts.splice(start, group.length);
+          const insertAt = firstCall >= 0 ? start + firstCall : insts.length;
+          insts.splice(insertAt, 0, ...group);
+          // F57f: when a nested-call save group moved past leading independent
+          // `[bp+disp]` pushes, hoist those pushes above pure register setup.
+          if (firstCall > 0 && start > 0 && hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+            let leadEnd = start;
+            while (leadEnd < start + firstCall && insts[leadEnd].op === "push") {
+              const op = insts[leadEnd].operands[0];
+              if (op?.kind !== "mem" || op.base !== "bp" || op.index || (op.seg && op.seg !== "ss") || op.width !== 2) break;
+              leadEnd++;
+            }
+            if (leadEnd > start) {
+              const leadPushes = insts.slice(start, leadEnd);
+              let hoistTo = start;
+              while (hoistTo > 0) {
+                const prev = insts[hoistTo - 1];
+                const eff = describeMirInst(prev);
+                if (!["mov", "add", "sub", "lea"].includes(prev.op) ||
+                    eff.memory === "write" || eff.memory === "read-write" ||
+                    eff.writesRegs.some(l => l === "sp" || l === "bp" || l === "ss" || l === "es" || l === "ds") ||
+                    eff.readsRegs.includes("sp")) break;
+                hoistTo--;
+              }
+              if (hoistTo < start) {
+                insts.splice(start, leadPushes.length);
+                insts.splice(hoistTo, 0, ...leadPushes);
+              }
+            }
+          }
+          f51aMovedGroup = true;
+          break;
+        }
       }
     }
     // An explicitly RTL call permits an independent saved-register
@@ -2672,7 +4215,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // of PUSH instructions; neither the old destination nor its address
     // may be read by any of the pushes. Do not cross scratch setup, another
     // memory effect, labels, or an intervening write to the source register.
-    if (!preservesLegacyLirEncoding(lir) && layout.stackBytes > 0 &&
+    if (!f51aMovedGroup && !stagedCopy && !preservesLegacyLirEncoding(lir) && layout.stackBytes > 0 &&
         inst.stage !== "before-push" &&
         (inst.stage === "after-push" || hints.listForNode(inst.origin.nodeId).some(h => h.key === "order" && h.value === "rtl"))) {
       const checkSimpleRegSave = (t: MirInst | undefined) => {
@@ -2680,7 +4223,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         return t?.op === "mov" && t.origin &&
           !hints.listForNode(t.origin.nodeId).some(h => h.key !== "loc") &&
           d?.kind === "reg16" && (d.reg === "si" || d.reg === "di") &&
-          s?.kind === "reg16" && s.reg !== d.reg && ["ax", "bx", "cx", "dx", "si", "di"].includes(s.reg);
+          (s?.kind === "reg16" && s.reg !== d.reg && ["ax", "bx", "cx", "dx", "si", "di"].includes(s.reg) ||
+           s?.kind === "sreg" && s.reg === "es");
       };
       let movedSimpleCount = 0;
       let curStart = stackSetupStart;
@@ -2689,9 +4233,14 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const [d, s] = transfer?.operands ?? [];
         const outgoing = insts.slice(curStart, insts.length - movedSimpleCount);
         if (checkSimpleRegSave(transfer) &&
-            outgoing.filter(mi => mi.op === "push").length * 2 === layout.stackBytes &&
+            outgoing.filter(mi => mi.op === "push").length * 2 === layout.stackBytes -
+              (!layout.registers.length && inst.stage === "after-push" && diamondHoisted.byCall.has(inst) &&
+                [...diamondHoisted.byCall.get(inst)!].every(ai => inst.args[ai].kind === "imm")
+                ? diamondHoisted.byCall.get(inst)!.size * 2 : 0) &&
             outgoing.every(mi => (mi.op === "push" || mi.op === "lea" || mi.op === "mov" ||
                 (inst.stage === "after-push" && mi.op !== "call" && mi.op !== "int")) &&
+              // PUSH reads its operand: delaying a write to SI/DI would
+              // pass the old value, even with an explicit stage hint.
               !describeMirInst(mi).readsRegs.some(lane => operandLanes(d).includes(lane)) &&
               !describeMirInst(mi).writesRegs.some(lane => operandLanes(d).includes(lane) || operandLanes(s).includes(lane)))) {
           insts.splice(curStart - 1, 1);
@@ -2701,6 +4250,19 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           continue;
         }
         break;
+      }
+      if (movedSimpleCount > 0 && inst.stage === "after-push" && curStart > 0 &&
+          hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+        const slidSrc = insts[insts.length - movedSimpleCount]?.operands[1];
+        const prev = insts[curStart - 1];
+        let immEnd = curStart;
+        while (immEnd < insts.length - movedSimpleCount &&
+               insts[immEnd].op === "push" && insts[immEnd].operands[0]?.kind === "imm") immEnd++;
+        if (immEnd > curStart && prev.op === "mov" && slidSrc && same(prev.operands[0], slidSrc) &&
+            prev.operands[1]?.kind === "reg16") {
+          const immPushes = insts.splice(curStart, immEnd - curStart);
+          insts.splice(curStart - 1, 0, ...immPushes);
+        }
       }
       if (movedSimpleCount === 0 && inst.stage === "after-push" && insts.length >= stackSetupStart + 2) {
         const prev = insts[insts.length - 2];
@@ -2723,8 +4285,29 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         !hints.listForNode(transfer.origin.nodeId).some(h => h.key !== "loc") &&
         d?.kind === "reg16" && (d.reg === "si" || d.reg === "di") &&
         s?.kind === "mem" && s.base === "bp" && !s.index && s.width === 2;
+      const isBpFrameStore = inst.stage === "after-push" && transfer?.op === "mov" && transfer.origin &&
+        !hints.listForNode(transfer.origin.nodeId).some(h => h.key !== "loc") &&
+        d?.kind === "mem" && d.base === "bp" && !d.index && d.disp < 0 && d.width === 2 &&
+        s?.kind === "reg16" && ["ax", "bx", "cx", "dx", "si", "di"].includes(s.reg);
       if (movedSimpleCount > 0) {
         // Already slid simple register saves past outgoing pushes.
+      } else if (isBpFrameStore && d.kind === "mem" && s?.kind === "reg16" &&
+          outgoing.every(mi => {
+            if (mi.op === "call" || mi.op === "int") return false;
+            const eff = describeMirInst(mi);
+            if (eff.writesRegs.some(lane => operandLanes(s).includes(lane))) return false;
+            if (mi.operands.some(op => op.kind === "mem" && op.base === "bp" && !op.index && op.disp === d.disp)) return false;
+            if (eff.memory !== "none" && mi.operands.some(op => op.kind === "mem" && op.base !== "bp" && op.base !== undefined)) {
+              const matchingVar = lir.vars.find(v => {
+                const slot = value({ kind: "var", varId: v.id, width: 2, signed: true });
+                return slot.kind === "mem" && slot.base === "bp" && !slot.index && slot.disp === d.disp;
+              });
+              if (!matchingVar || addressTakenVars(lir).has(matchingVar.id)) return false;
+            }
+            return true;
+          })) {
+        insts.splice(stackSetupStart - 1, 1);
+        insts.push(transfer);
       } else if (isBpFrameSave && s.kind === "mem" &&
           outgoing.every(mi => {
             if (mi.op === "int") return false;
@@ -2760,8 +4343,21 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           if (cd?.kind !== "reg16" || (cd.reg !== "si" && cd.reg !== "di")) continue;
           if (cs?.kind !== "reg16" || cs.reg === cd.reg || !["ax", "bx", "cx", "dx", "si", "di"].includes(cs.reg)) continue;
           const tail = insts.slice(k + 1, insertAt);
-          const firstCallOffset = tail.findIndex(mi => mi.op === "call" || mi.op === "int");
+          let firstCallOffset = tail.findIndex(mi => mi.op === "call" || mi.op === "int");
+          if (firstCallOffset > 0 && tail[firstCallOffset - 1].op === "push" &&
+              tail[firstCallOffset - 1].operands[0]?.kind === "sreg" &&
+              tail[firstCallOffset - 1].operands[0].reg === "cs") {
+            firstCallOffset--;
+          }
+          // F58a: stop before a register-arg zeroing (`sub ax, ax` / `xor ax, ax`)
+          // immediately preceding a nested call so `mov si/di, ax` lands right before it.
+          if (firstCallOffset > 0 && (tail[firstCallOffset - 1].op === "sub" || tail[firstCallOffset - 1].op === "xor") &&
+              same(tail[firstCallOffset - 1].operands[0], cs) && same(tail[firstCallOffset - 1].operands[1], cs)) {
+            firstCallOffset--;
+          }
           const checkSlice = firstCallOffset >= 0 ? tail.slice(0, firstCallOffset) : tail;
+          if (firstCallOffset >= 0 && !checkSlice.some(mi => mi.op === "push") &&
+              checkSlice.some(mi => mi.op === "mov" && mi.operands[0]?.kind === "mem" && mi.operands[0].base === "bp")) continue;
           const dLanes = operandLanes(cd);
           let effectiveSrc = cs;
           const canSlideWith = (srcOp: MirOperand) => {
@@ -2772,6 +4368,34 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
                 !eff.writesRegs.some(l => dLanes.includes(l) || sLanes.includes(l));
             });
           };
+          // F58a: if the only blocker in `checkSlice` is a trailing `lea ax, [bp+d]; push ss/ds; push ax`
+          // and CX is completely unused in `checkSlice`, retarget that scratch LEA to CX so `mov si/di, ax` slides cleanly.
+          if (!canSlideWith(effectiveSrc) && firstCallOffset >= 3 && cs.reg === "ax") {
+            const cxLanes = operandLanes(reg("cx"));
+            const leaIdx = checkSlice.length - 3;
+            const [mLea, mPushSeg, mPushReg] = checkSlice.slice(leaIdx);
+            if (mLea.op === "lea" && same(mLea.operands[0], reg("ax")) &&
+                mPushSeg.op === "push" && mPushSeg.operands[0]?.kind === "sreg" &&
+                mPushReg.op === "push" && same(mPushReg.operands[0], reg("ax")) &&
+                checkSlice.every(mi => {
+                  const eff = describeMirInst(mi);
+                  return !eff.readsRegs.some(l => cxLanes.includes(l)) && !eff.writesRegs.some(l => cxLanes.includes(l));
+                })) {
+              const prevSlice = checkSlice.slice(0, leaIdx);
+              const sLanes = operandLanes(cs);
+              if (prevSlice.every(mi => {
+                const eff = describeMirInst(mi);
+                return !eff.readsRegs.some(l => dLanes.includes(l)) &&
+                  !eff.writesRegs.some(l => dLanes.includes(l) || sLanes.includes(l));
+              })) {
+                const absLea = k + 1 + leaIdx;
+                insts[absLea] = { ...mLea, operands: [reg("cx"), mLea.operands[1]] };
+                insts[absLea + 2] = { ...mPushReg, operands: [reg("cx")] };
+                checkSlice[leaIdx] = insts[absLea];
+                checkSlice[leaIdx + 2] = insts[absLea + 2];
+              }
+            }
+          }
           if (!canSlideWith(effectiveSrc) && k > stackSetupStart) {
             const prev = insts[k - 1];
             const [pd, ps] = prev.operands;
@@ -2793,6 +4417,114 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
       }
     }
+    // F51a: a single independent frame-local store emitted inside the
+    // outgoing argument sequence (an RTL assignment-chain argument such as
+    // `(slot = (v = x + 1))`) is delayed until after the last push.
+    if (f51aAfterPush && !f51aMovedGroup) {
+      for (let k = insts.length - 2; k >= stackSetupStart; k--) {
+        const cand = insts[k];
+        if (pinnedConstantStores.has(cand) || !f51SinkableTransfer(cand) || cand.operands[0]?.kind !== "mem") continue;
+        const tail = insts.slice(k + 1);
+        if (!tail.some(mi => mi.op === "push") || tail.some(mi => mi.op === "call" || mi.op === "int") ||
+            !f51CanSinkPast(cand, tail)) continue;
+        insts.splice(k, 1);
+        insts.push(cand);
+        break;
+      }
+    }
+    // A split RTL wide assignment can leave its low store immediately
+    // before the pair of pushes and its high store immediately afterward.
+    // Move only across register pushes, which neither read the frame slot
+    // nor change the source value.
+    if (!preservesLegacyLirEncoding(lir) && inst.stage === "after-push" && hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+      const frameStore = (n: MirInst, r: Reg16): MirMemOperand | undefined => {
+        const [d, src] = n.operands;
+        return n.op === "mov" && d?.kind === "mem" && d.base === "bp" && !d.index &&
+          d.disp < 0 && d.width === 2 && same(src, reg(r)) &&
+          !hints.listForNode(n.origin?.nodeId ?? 0).some(h => h.key !== "loc" &&
+            !(h.key === "wide" && h.value === "stack" && h.targetKind === "decl")) ? d : undefined;
+      };
+      for (let k = Math.max(0, stackSetupStart - 3); k + 3 < insts.length; k++) {
+        const window = insts.slice(k, k + 4);
+        const pushes = window.filter(n => n.op === "push");
+        const stores = window.filter(n => n.op !== "push");
+        if (pushes.length !== 2 || stores.length !== 2 ||
+            !same(pushes[0].operands[0], reg("dx")) || !same(pushes[1].operands[0], reg("ax"))) continue;
+        const [lo, hi] = stores;
+        const low = frameStore(lo, "ax") ?? frameStore(lo, "di") ?? frameStore(lo, "si");
+        const high = frameStore(hi, "dx");
+        if (!low || !high || high.disp !== low.disp + 2 || low.seg !== high.seg) continue;
+        // A preceding saved-register copy of AX can travel with the
+        // low store as long as the only intervening operations are pushes.
+        let copyAt = k - 1;
+        while (copyAt >= 0 && insts[copyAt].op === "push") copyAt--;
+        const copy = insts[copyAt];
+        const src = lo.operands[1];
+        const moveCopy = src.kind === "reg16" && (src.reg === "si" || src.reg === "di") &&
+          copy?.op === "mov" && same(copy.operands[0], src) && same(copy.operands[1], reg("ax")) &&
+          !hints.listForNode(copy.origin?.nodeId ?? 0).some(h => h.key !== "loc") &&
+          f51CanSinkPast(copy, [...insts.slice(copyAt + 1, k), ...pushes]);
+        if (moveCopy) {
+          const priorPushes = insts.slice(copyAt + 1, k);
+          insts.splice(copyAt, k + 4 - copyAt, ...priorPushes, ...pushes, copy, lo, hi);
+        } else insts.splice(k, 4, ...pushes, lo, hi);
+        k += 3;
+      }
+    }
+    // F54d: the CX clamp's frame writeback belongs immediately
+    // before its own push. Only the independent AX-to-SI copy is staged.
+    if (!preservesLegacyLirEncoding(lir) && inst.stage === "after-push" &&
+        diamondHoisted.byCall.has(inst) && insts.length >= 3) {
+      const [push, copy, store] = insts.slice(-3);
+      if (push.op === "push" && same(push.operands[0], reg("cx")) &&
+          copy.op === "mov" && same(copy.operands[0], reg("si")) && same(copy.operands[1], reg("ax")) &&
+          f51SinkableTransfer(store) && store.operands[0].kind === "mem" && same(store.operands[1], reg("cx")))
+        insts.splice(-3, 3, store, push, copy);
+    }
+    // F51b: Borland evaluates an `order=rtl` call's independent stack
+    // arguments before its register arguments. When the register-argument
+    // setup (`mov ax, K; cwd`, `inc ax; cwd`, `mov ax, [g]; mov dx, ax;
+    // sub dx, K`) was emitted ahead of the pushes, move that pure run after
+    // them. The run may only write argument registers and read memory; the
+    // pushes (and their scratch setup) must neither read its results nor
+    // overwrite its inputs.
+    if (!preservesLegacyLirEncoding(lir) && !stagedCopy && inst.stage !== "before-push" &&
+        layout.registers.length > 0 && layout.stackBytes > 0 &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+      const argLanes = new Set(layout.registers.flatMap(r => lanesOfReg(r as Reg16)));
+      const outgoing = insts.slice(stackSetupStart);
+      const pureOps = new Set(["mov", "add", "sub", "inc", "dec", "cwd", "cbw", "neg", "not", "shl", "shr", "sar", "and", "or", "xor"]);
+      let start = stackSetupStart;
+      while (start > 0) {
+        const mi = insts[start - 1];
+        const eff = describeMirInst(mi);
+        if (!pureOps.has(mi.op) || !mi.origin || eff.memory === "write" || eff.memory === "read-write" ||
+            !eff.writesRegs.length || eff.writesRegs.some(l => !argLanes.has(l)) ||
+            mi.operands.some(o => o.kind === "mem" && o.seg === "es")) break;
+        start--;
+      }
+      const run = insts.slice(start, stackSetupStart);
+      const written = new Set<RegLane>(), liveIn = new Set<RegLane>();
+      for (const mi of run) {
+        const eff = describeMirInst(mi);
+        for (const l of eff.readsRegs) if (!written.has(l)) liveIn.add(l);
+        for (const l of eff.writesRegs) written.add(l);
+      }
+      const setsUpArgs = run.some(mi => mi.op === "cwd" || mi.op === "inc" || mi.op === "dec" ||
+        (mi.op === "sub" || mi.op === "add") && mi.operands[1]?.kind === "imm");
+      if (run.length && setsUpArgs && outgoing.some(mi => mi.op === "push") &&
+          outgoing.every(mi => {
+            if (mi.op !== "push" && mi.op !== "lea" && mi.op !== "mov") return false;
+            if (mi.op === "mov" && mi.operands[0]?.kind !== "reg16") return false;
+            const eff = describeMirInst(mi);
+            return !eff.readsRegs.some(l => written.has(l)) && !eff.writesRegs.some(l => liveIn.has(l));
+          })) {
+        insts.splice(start, run.length);
+        f51ReuseRepeatedLoads(run, 0);
+        insts.push(...run);
+      }
+    }
+    const f51RegSetupStart = insts.length;
     const deferredMul = deferredMulWideRegArgs.get(inst);
     const deferredSext = deferredSextRegArgs.get(inst);
     const deferredSetup = deferredRegArgSetup.get(inst);
@@ -2808,7 +4540,25 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       move(reg("ax"), deferredSext.src);
       emit("cwd");
       origin = prevOrigin;
+      for (const [i, r] of layout.registers.entries()) {
+        if (r === "ax" || r === "dx") continue;
+        move(reg(r as Reg16), args[i].operand);
+      }
     } else {
+      const preZeroPair = !preservesLegacyLirEncoding(lir) && !!deferredSetup && zeroPair &&
+        layout.registers.length >= 3 && layout.registers[0] === "ax" && layout.registers[1] === "dx" &&
+        !deferredSetup.deferredArgIndices.has(0) && !deferredSetup.deferredArgIndices.has(1) &&
+        deferredSetup.steps.every(step => {
+          const eff = instEffects(step.inst);
+          return ![...eff.uses, ...eff.defs].some(v => {
+            const op = value(v);
+            return overlaps(op, reg("ax")) || overlaps(op, reg("dx"));
+          });
+        });
+      if (preZeroPair) {
+        emit("sub", [reg("ax"), reg("ax")]);
+        emit("cwd", []);
+      }
       if (deferredSetup) {
         const prevOrigin = origin;
         const prevLive = live;
@@ -2832,14 +4582,56 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
         origin = prevOrigin;
         live = prevLive;
+        // F57e: when a stack-arg slice copied `r1` to `r2`, added/subtracted an
+        // immediate into `r2`, pushed `r2`, and then deferred reg setup reloads
+        // `mov r2, r1` while `r1` is overwritten before any further read, update
+        // `r1` in place (`mov r2, r1; add/sub r1, imm; push r1`) and drop the
+        // redundant `mov r2, r1` (-2 B).
+        if (!preservesLegacyLirEncoding(lir) && f51RegSetupStart > stackSetupStart + 2 &&
+            f51RegSetupStart < insts.length) {
+          const reload = insts[f51RegSetupStart];
+          if (reload.op === "mov" && reload.operands[0]?.kind === "reg16" &&
+              reload.operands[1]?.kind === "reg16" && !same(reload.operands[0], reload.operands[1])) {
+            const r2 = reload.operands[0], r1 = reload.operands[1];
+            const r1Lanes = operandLanes(r1), r2Lanes = operandLanes(r2);
+            // Scan backwards from f51RegSetupStart-1 across pushes not touching r1/r2.
+            let pIdx = f51RegSetupStart - 1;
+            while (pIdx > stackSetupStart && insts[pIdx].op === "push" &&
+                !operandLanes(insts[pIdx].operands[0]!).some(l => r1Lanes.includes(l) || r2Lanes.includes(l))) {
+              pIdx--;
+            }
+            if (pIdx >= stackSetupStart + 2) {
+              const pushR2 = insts[pIdx], aluR2 = insts[pIdx - 1], copyR2 = insts[pIdx - 2];
+              if (pushR2.op === "push" && same(pushR2.operands[0], r2) &&
+                  (aluR2.op === "add" || aluR2.op === "sub") && same(aluR2.operands[0], r2) &&
+                  aluR2.operands[1]?.kind === "imm" &&
+                  copyR2.op === "mov" && same(copyR2.operands[0], r2) && same(copyR2.operands[1], r1)) {
+                // Verify r1 is overwritten before any read in insts[f51RegSetupStart+1..end].
+                let r1Killed = false;
+                for (let q = f51RegSetupStart + 1; q < insts.length; q++) {
+                  const eff = describeMirInst(insts[q]);
+                  if (eff.readsRegs.some(l => r1Lanes.includes(l))) break;
+                  if (r1Lanes.every(l => eff.writesRegs.includes(l))) { r1Killed = true; break; }
+                }
+                if (r1Killed) {
+                  insts[pIdx - 1] = { ...aluR2, operands: [r1, aluR2.operands[1]] };
+                  insts[pIdx] = { ...pushR2, operands: [r1] };
+                  insts.splice(f51RegSetupStart, 1);
+                }
+              }
+            }
+          }
+        }
       }
-      const cwdPair = !preservesLegacyLirEncoding(lir) && layout.cleanup === "callee" && layout.stackBytes > 0 &&
-        (!form || form.value === "far") && layout.registers.includes("ax") && layout.registers.includes("dx");
+      const cwdPair = !preservesLegacyLirEncoding(lir) && (form?.value === "cwd" ||
+        layout.cleanup === "callee" && layout.stackBytes > 0 && (!form || form.value === "far")) &&
+        layout.registers.includes("ax") && layout.registers.includes("dx");
       const compactZero = !preservesLegacyLirEncoding(lir) && layout.cleanup === "callee" && layout.stackBytes > 0 &&
         (!form || form.value === "lea") && defaultRegDir === "r" &&
         (form?.value === "lea" || layout.registers.length >= 3);
-      parallelMoves(layout.registers.flatMap((r, i) => {
+      const registerMoves = layout.registers.flatMap((r, i) => {
         if (deferredSetup?.preloadedRegIndices?.has(i)) return [];
+        if (preZeroPair && (i === 0 || i === 1)) return [];
         const a = inst.args[i];
         const dst = reg(a.width === 1 ? REG16_LOW8[r as Reg16]! : r as Reg16);
         const byteLoad = deferredByteRegArgs.get(inst)?.get(i);
@@ -2848,7 +4640,19 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           ...(byteLoad ? {zeroExtendByte:true} : {}), ...(shift ? {shiftLeft:shift.count} : {}),
           ...(!byteLoad && !shift && args[i].array ? {lea:true} : {}),
           ...(registerFormIndices.has(i) ? {form} : perArgForms.has(i) ? {form: perArgForms.get(i)} : {}) }];
-      }), defaultRegDir === "r" && layout.registers.length > 0 && layout.stackParamCount > 0, zeroPair, cwdPair, compactZero);
+      });
+      // Borland stages an explicitly requested address in BX before the
+      // independent immediate DX coordinate. Both are register-only moves;
+      // parallelMoves still resolves any dependencies on the old registers.
+      if (!preservesLegacyLirEncoding(lir) && inst.stage === "after-push" &&
+          hints.peek("lir", inst.origin.nodeId, "order") === "rtl" &&
+          layout.cleanup === "callee" && layout.stackBytes > 0 &&
+          layout.registers.join(",") === "ax,dx,bx" && registerMoves.length === 3 &&
+          registerMoves[1].src.kind === "imm" && !registerMoves[1].form &&
+          registerMoves[2].src.kind === "imm" && perArgForms.get(2)?.value === "lea") {
+        [registerMoves[1], registerMoves[2]] = [registerMoves[2], registerMoves[1]];
+      }
+      parallelMoves(registerMoves, defaultRegDir === "r" && layout.registers.length > 0 && layout.stackParamCount > 0, preZeroPair ? false : zeroPair, cwdPair, compactZero, !preservesLegacyLirEncoding(lir) && layout.registers.includes("ax"));
     }
     const esSaves = deferredEsSaveBeforeCall.get(inst);
     if (esSaves) {
@@ -2859,13 +4663,17 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         emit("mov", [sv.dst, sv.src]);
       }
     }
-    // On an explicit `order=rtl` call with register args, also allow an independent
-    // `mov si/di, reg` save-before-call to slide past register-arg setup right before `call`.
-    if (!preservesLegacyLirEncoding(lir) && layout.registers.length > 0 &&
-        inst.stage !== "before-push" &&
-        (inst.stage === "after-push" || ((layout.cleanup === "callee" || layout.stackBytes === 0) &&
+    // On an explicit `order=rtl` call with register args, also allow independent
+    // `mov si/di, reg` save-before-call transfers to slide past stack/register-arg
+    // setup right before `call`, preserving their original order.
+    if (!stagedCopy && !preservesLegacyLirEncoding(lir) && layout.registers.length > 0 &&
+        ((inst.stage !== "before-push" &&
+          (inst.stage === "after-push" || ((layout.cleanup === "callee" || layout.stackBytes === 0) &&
+            hints.listForNode(inst.origin.nodeId).some(h => h.key === "order" && h.value === "rtl")))) ||
+         (inst.stage === "before-push" && layout.cleanup === "callee" &&
           hints.listForNode(inst.origin.nodeId).some(h => h.key === "order" && h.value === "rtl")))) {
-      const scanStart = Math.max(0, stackSetupStart - 1);
+      const scanStart = Math.max(0, stackSetupStart - (inst.stage === "before-push" ? 2 : 1));
+      const movedSaves: MirInst[] = [];
       for (let k = insts.length - 2; k >= scanStart; k--) {
         const cand = insts[k];
         const [cd, cs] = cand.operands;
@@ -2881,9 +4689,464 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             !eff.writesRegs.some(l => dLanes.includes(l) || sLanes.includes(l));
         })) {
           insts.splice(k, 1);
-          insts.push(cand);
+          movedSaves.unshift(cand);
+          if (inst.stage !== "before-push" || movedSaves.length >= 2) break;
+        }
+      }
+      if (movedSaves.length > 0) insts.push(...movedSaves);
+    }
+    if (!preservesLegacyLirEncoding(lir) && layout.registers.length > 0 && layout.stackBytes > 0 &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+      let from = f51RegSetupStart;
+      while (from > stackSetupStart && insts[from - 1].op !== "push" && insts[from - 1].op !== "call") from--;
+      f51ReuseRepeatedLoads(insts, from);
+    }
+    // F53c/e: hoist an independent outgoing word across a contiguous
+    // pure setup, without crossing another push, call, or unknown store.
+    if (!preservesLegacyLirEncoding(lir) &&
+        !stagedCopy && (hints.peek("lir", inst.origin.nodeId, "order") === "rtl" || inst.stage === "before-push")) {
+      const volatileNodes = new Set([...lir.blocks.values()].flatMap(b => b.insts
+        .filter(n => (n.kind === "load-global" || n.kind === "load-ind") && n.volatile)
+        .map(n => n.origin.nodeId)));
+      const pureOps = new Set(["mov","lea","add","sub","inc","dec","shl","shr","sar","and","or","xor","cwd","cbw"]);
+      const canCross = (push: MirInst, setup: MirInst): boolean => {
+        if (!setup.origin || !pureOps.has(setup.op) || volatileNodes.has(setup.origin.nodeId) ||
+            hints.listForNode(setup.origin.nodeId).some(h => h.key === "pad" || h.key === "form")) return false;
+        const arg = push.operands[0], eff = describeMirInst(setup);
+        if (arg.kind === "sreg" && setup.op === "lea") return false;
+        if (eff.writesRegs.some(l => l === "sp" || l === "bp" || l === "ds" || l === "ss" || l === "es" || operandLanes(arg).includes(l)) ||
+            eff.readsRegs.includes("sp")) return false;
+        if (eff.memory === "write" || eff.memory === "read-write") {
+          const dst = setup.operands[0];
+          if (eff.memory === "write" && inst.stage !== "before-push") return false;
+          if (dst.kind !== "mem" || dst.base !== "bp" || dst.index || dst.disp >= 0 || (dst.seg && dst.seg !== "ss") ||
+              arg.kind !== "mem" || arg.base !== "bp" || f51TouchesFrameSlot(setup, arg)) return false;
+        }
+        return true;
+      };
+      // Only process actual argument pushes (no saved scratch words).
+      const tail = insts.slice(stackSetupStart);
+      if (tail.filter(n => n.op === "push").length * 2 === layout.stackBytes &&
+          !tail.some(n => n.op === "pop" || n.op === "call" || n.op === "int")) {
+        for (const push of tail.filter(n => n.op === "push")) {
+          const arg = push.operands[0];
+          const independent = arg.kind === "imm" || arg.kind === "mem" && arg.width === 2 &&
+            !arg.index && (arg.base === "bp" && (!arg.seg || arg.seg === "ss") ||
+              !arg.base && (!arg.seg || arg.seg === "ds")) ||
+            layout.registers.length > 0 && inst.stage === "after-push" && arg.kind === "sreg" && (arg.reg === "ds" || arg.reg === "ss");
+          if (!independent) continue;
+          const at = insts.indexOf(push);
+          let dest = at;
+          while (dest > 0 && canCross(push, insts[dest - 1])) dest--;
+          const crossed = insts.slice(dest, at);
+          const addressSetup = crossed.some(n => n.op === "lea" ||
+            ["shl", "shr", "sar"].includes(n.op) && n.operands[0]?.kind === "reg16" &&
+            BASE_REGS.some(r => r === (n.operands[0] as Register).reg));
+          const arithmeticSetup = crossed.some(n => !["mov", "lea", "shl", "shr", "sar"].includes(n.op));
+          // Keep a standalone scalar shift in its original position;
+          // the new shift-hoist rule is for effective-address setup.
+          if (dest < at && (arg.kind === "sreg" || addressSetup || arithmeticSetup ||
+              arg.kind === "mem" && arg.base === "bp" && arg.disp < 0)) {
+            insts.splice(at, 1);
+            insts.splice(dest, 0, push);
+          }
+        }
+      }
+    }
+    // F58e: consume stack values before recycling their AX register for
+    // later register arguments. Restrict these schedules to explicitly RTL,
+    // mixed callee-cleaned calls with a complete, local argument setup.
+    if (!preservesLegacyLirEncoding(lir) && defaultRegDir === "r" && !inst.indirect &&
+        !stagedCopy && layout.cleanup === "callee" && layout.registers.length > 0 &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+      const ax = reg("ax"), dx = reg("dx"), bx = reg("bx");
+      const ownPushes = insts.map((n, i) => n.op === "push" ? i : -1).filter(i => i >= 0);
+      const count = layout.stackBytes / 2;
+      const first = ownPushes.at(-count) ?? -1;
+      const noNested = count > 0 && first >= 0 && insts.slice(first).every(n =>
+        n.op !== "call" && n.op !== "int" && n.op !== "pop" && n.op !== "jmp" && n.op !== "jcc");
+      const overwriteBeforeUse = (start: number, r: Register): boolean => {
+        const pending = new Set(operandLanes(r));
+        for (const n of insts.slice(start)) {
+          const e = describeMirInst(n);
+          if (e.readsRegs.some(l => pending.has(l))) return false;
+          for (const l of e.writesRegs) pending.delete(l);
+          if (!pending.size) return true;
+        }
+        return !layout.registers.some(r => lanesOfReg(r as Reg16).some(l => pending.has(l))) &&
+          ![...pending].some(l => afterCall.has(l) && !resultLanes.has(l));
+      };
+      const volatileNodes = new Set([...lir.blocks.values()].flatMap(b => b.insts
+        .filter(n => (n.kind === "load-global" || n.kind === "load-ind") && n.volatile)
+        .map(n => n.origin.nodeId)));
+      const pure = (n: MirInst): boolean => {
+        const e = describeMirInst(n);
+        return ["mov", "lea", "add", "sub", "shl", "shr", "sar", "inc", "dec", "cbw"].includes(n.op) &&
+          e.memory !== "write" && e.memory !== "read-write" && e.stackDelta === 0 &&
+          !e.readsRegs.includes("sp") &&
+          !e.writesRegs.some(l => ["sp", "bp", "ss", "ds", "cs"].includes(l)) &&
+          !hints.listForNode(n.origin?.nodeId ?? 0).some(h => h.key === "pad") &&
+          !volatileNodes.has(n.origin?.nodeId ?? 0);
+      };
+      const plainPush = (n: MirInst): boolean => n.op === "push" && !n.byteArgumentPush && !n.encoding?.segOverride;
+      const bpWord = (o: MirOperand): boolean => o.kind === "mem" && o.width === 2 &&
+        o.base === "bp" && !o.index && !o.seg;
+      // A sign-extended byte supplies two consecutive arguments. The
+      // preceding address and frame argument do not need to keep it live.
+      if (noNested && count >= 4 && first >= 3) {
+        const [load, ext, lea, pushAddr, pushFrame, p1, p2] = insts.slice(first - 3, first + 4);
+        if (p2 && load.op === "mov" && same(load.operands[0], reg("al")) &&
+            load.operands[1]?.kind === "mem" && !load.operands[1].seg &&
+            ext.op === "cbw" && lea.op === "lea" && same(lea.operands[0], dx) && bpWord(lea.operands[1]) &&
+            [pushAddr, pushFrame, p1, p2].every(plainPush) &&
+            same(pushAddr.operands[0], dx) && bpWord(pushFrame.operands[0]) &&
+            same(p1.operands[0], ax) && same(p2.operands[0], ax) &&
+            [load, ext, lea].every(pure) && overwriteBeforeUse(first + 4, dx)) {
+          const prev = insts[first - 4];
+          const baseLoad = load.operands[1].base === "bx" && prev?.op === "mov" &&
+            same(prev.operands[0], bx) && bpWord(prev.operands[1]) && pure(prev);
+          const at = first - (baseLoad ? 4 : 3);
+          insts.splice(at, first + 2 - at, { ...lea, operands: [ax, lea.operands[1]] },
+            { ...pushAddr, operands: [ax] }, pushFrame, ...(baseLoad ? [prev] : []), load, ext);
+        }
+      }
+      // A one-word immediate may be pushed ahead of the independent
+      // frame load and INC that prepare a register argument. Keep the
+      // preceding frame write before the push (stage=before-push).
+      if (noNested && count === 1 && inst.stage === "before-push" && first >= 2) {
+        const [load, increment, push] = insts.slice(first - 2, first + 1);
+        if (load.op === "mov" && load.operands[0]?.kind === "reg16" &&
+            bpWord(load.operands[1]) && increment.op === "inc" &&
+            same(increment.operands[0], load.operands[0]) &&
+            plainPush(push) && push.operands[0].kind === "imm" &&
+            layout.registers.includes(load.operands[0].reg) && [load, increment].every(pure)) {
+          insts.splice(first - 2, 3, push, load, increment);
+        }
+      }
+      // Four independent surface words precede a computed endpoint and a
+      // constant (or a padded frame byte). Push the endpoint in AX before the later AX/BX setup,
+      // eliminating the temporary DX copy once DX is redefined.
+      if (noNested && count === 6 && inst.stage === "after-push" &&
+          layout.registers.join(",") === "ax,dx,bx") {
+        const pushIndices = insts.map((n, i) => n.op === "push" ? i : -1).filter(i => i >= 0).slice(-6);
+        const [p, , , q, r, t] = pushIndices;
+        const surface = insts.slice(p, q + 1);
+        const endpoint = insts[r], constant = insts[t];
+        const colorLoad = t === r + 2 ? insts[r + 1] : undefined;
+        const frameColor = colorLoad?.operands[1];
+        const byteColor = constant.byteArgumentPush && same(constant.operands[0], dx) &&
+          colorLoad?.op === "mov" && same(colorLoad.operands[0], reg("dl")) &&
+          frameColor?.kind === "mem" && frameColor.width === 1 && frameColor.base === "bp" &&
+          !frameColor.index && !frameColor.seg && pure(colorLoad);
+        const constantColor = t === r + 1 && plainPush(constant) && constant.operands[0].kind === "imm";
+        if (q === p + 3 && (constantColor || byteColor) && surface.every(n => {
+          const o = n.operands[0];
+          return plainPush(n) && o.kind === "mem" && o.width === 2 && !o.base && !o.index && !o.seg;
+        }) && plainPush(endpoint) && same(endpoint.operands[0], dx) &&
+            overwriteBeforeUse(t + 1, dx)) {
+          const before = insts.slice(0, r);
+          const copyAt = before.findLastIndex(n => n.op === "mov" &&
+            same(n.operands[0], dx) && same(n.operands[1], ax));
+          if (copyAt >= 0 && (copyAt < p || copyAt > q) &&
+              insts.slice(copyAt + 1, r).every(n => surface.includes(n) ||
+                pure(n) && !describeMirInst(n).readsRegs.some(l => operandLanes(dx).includes(l)) &&
+                !describeMirInst(n).writesRegs.some(l => operandLanes(dx).includes(l))) &&
+              // Require the prefix to be an isolated ES-address setup;
+              // the surface pushes read DS and cannot depend on ES.
+              insts.slice(0, p).every(pure) && insts.slice(0, p).some(n =>
+                n.op === "mov" && n.operands[0]?.kind === "sreg" && n.operands[0].reg === "es")) {
+            const prefix = insts.slice(0, copyAt).filter(n => !surface.includes(n));
+            const later = insts.slice(copyAt + 1, r).filter(n => !surface.includes(n));
+            // When retargeting the padded byte, the later setup must
+            // completely redefine AX before observing the new low lane.
+            let axReplaced = !byteColor;
+            if (byteColor) {
+              const firstAxUse = later.find(n => {
+                const e = describeMirInst(n);
+                return [...e.readsRegs, ...e.writesRegs].some(l => operandLanes(ax).includes(l));
+              });
+              axReplaced = firstAxUse
+                ? !describeMirInst(firstAxUse).readsRegs.some(l => operandLanes(ax).includes(l)) &&
+                  operandLanes(ax).every(l => describeMirInst(firstAxUse).writesRegs.includes(l))
+                : overwriteBeforeUse(t + 1, ax);
+            }
+            if (axReplaced) insts.splice(0, t + 1, ...surface, ...prefix,
+              { ...endpoint, operands: [ax] },
+              ...(byteColor ? [{ ...colorLoad!, operands: [reg("al"), frameColor!] },
+                { ...constant, operands: [ax] }] : [constant]), ...later);
+          }
+        }
+      }
+    }
+    // F55d: hoist a constant long divisor as one pair across pure
+    // numerator setup, including IMUL and carry chains. Never cross
+    // another call, outgoing push, volatile access, or frame write.
+    if (divisorPushes) {
+      const at = insts.indexOf(divisorPushes[0]);
+      if (at >= 0 && insts[at + 1] === divisorPushes[1]) {
+        const volatileNodes = new Set([...lir.blocks.values()].flatMap(b => b.insts
+          .filter(n => (n.kind === "load-global" || n.kind === "load-ind") && n.volatile)
+          .map(n => n.origin.nodeId)));
+        const pureOps = new Set(["mov", "lea", "add", "sub", "inc", "dec", "shl", "shr", "sar",
+          "and", "or", "xor", "cwd", "cbw", "imul", "mul", "adc", "sbb", "neg", "not"]);
+        let dest = at;
+        while (dest > 0) {
+          const setup = insts[dest - 1], eff = describeMirInst(setup);
+          if (!setup.origin || !pureOps.has(setup.op) || volatileNodes.has(setup.origin.nodeId) ||
+              hints.listForNode(setup.origin.nodeId).some(h => h.key === "pad") ||
+              eff.memory === "write" || eff.memory === "read-write" || eff.readsRegs.includes("sp") ||
+              eff.writesRegs.some(l => ["sp", "bp", "ds", "ss", "es"].includes(l))) break;
+          dest--;
+        }
+        if (dest < at && insts.slice(dest, at).some(n => !["mov", "lea", "shl", "shr", "sar"].includes(n.op))) {
+          insts.splice(at, 2);
+          insts.splice(dest, 0, ...divisorPushes);
+        }
+      }
+    }
+    // F58c: a staged RTL outer call can have its nested call's register
+    // setup (or index setup for its memory arguments) emitted before the
+    // outer constant pushes. Move only the leading immediate words across
+    // pure setup; never cross a memory write, a stack access or another call.
+    if (!preservesLegacyLirEncoding(lir) && inst.stage &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl" && !stagedCopy &&
+        insts.slice(stackSetupStart).some(n => n.op === "call")) {
+      let end = stackSetupStart;
+      while (insts[end]?.op === "push" && insts[end].operands[0]?.kind === "imm") end++;
+      if (end > stackSetupStart) {
+        const volatileNodes = new Set([...lir.blocks.values()].flatMap(b => b.insts
+          .filter(n => (n.kind === "load-global" || n.kind === "load-ind") && n.volatile)
+          .map(n => n.origin.nodeId)));
+        let start = stackSetupStart;
+        while (start > 0) {
+          const n = insts[start - 1], eff = describeMirInst(n);
+          if (!n.origin || volatileNodes.has(n.origin.nodeId) ||
+              hints.listForNode(n.origin.nodeId).some(h => h.key === "pad") ||
+              !["mov", "lea", "add", "sub", "shl", "shr", "sar", "imul"].includes(n.op) ||
+              eff.memory === "write" || eff.memory === "read-write" ||
+              eff.readsRegs.includes("sp") || eff.writesRegs.some(l => ["sp", "bp", "ss", "ds", "es"].includes(l))) break;
+          start--;
+        }
+        if (start < stackSetupStart) {
+          const pushes = insts.splice(stackSetupStart, end - stackSetupStart);
+          insts.splice(start, 0, ...pushes);
+        }
+      }
+    }
+    // An outer staged call may save an AX coordinate before its pushes,
+    // then call a string-width-like helper with a stack address and zero
+    // in AX. Keep the coordinate in AX until that helper's zeroing; CX
+    // can hold the transient stack address instead. The inner call must
+    // consume AX only and clobber CX, and no crossed setup may touch AX
+    // or the saved register.
+    if (!preservesLegacyLirEncoding(lir) && inst.stage === "before-push" && rtlPlan &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl" &&
+        !layout.registers.length && stackSetupStart > 0) {
+      const ax = reg("ax"), cx = reg("cx");
+      const saveAt = stackSetupStart - 1, save = insts[saveAt];
+      const [dst, src] = save.operands;
+      const innerAt = insts.findIndex((n, i) => i >= stackSetupStart && n.op === "call");
+      if (save.op === "mov" && dst?.kind === "reg16" && ["si", "di"].includes(dst.reg) &&
+          same(src, ax) && innerAt >= stackSetupStart + 4 &&
+          insts[innerAt].callLayout?.registers.join(",") === "ax" &&
+          insts[innerAt].callLayout?.cleanup === "callee" &&
+          lanesOfReg("cx").every(l => describeMirInst(insts[innerAt]).writesRegs.includes(l))) {
+        const [lea, seg, push, zero] = insts.slice(innerAt - 4, innerAt);
+        const addr = lea.operands[1];
+        const lanes = [...operandLanes(ax), ...operandLanes(dst)];
+        if (lea.op === "lea" && same(lea.operands[0], ax) && addr?.kind === "mem" &&
+            addr.base === "bp" && !addr.index && !addr.seg &&
+            seg.op === "push" && seg.operands[0]?.kind === "sreg" && seg.operands[0].reg === "ss" &&
+            push.op === "push" && same(push.operands[0], ax) && !push.byteArgumentPush &&
+            (zero.op === "sub" || zero.op === "xor") && same(zero.operands[0], ax) && same(zero.operands[1], ax) &&
+            insts.slice(stackSetupStart, innerAt - 4).every(n => {
+              const e = describeMirInst(n);
+              return ["push", "mov", "inc"].includes(n.op) &&
+                ![...e.readsRegs, ...e.writesRegs].some(l => lanes.includes(l)) &&
+                !e.writesRegs.some(l => ["bp", "ss", "ds"].includes(l)) &&
+                (n.op === "push" || e.memory !== "write" && e.memory !== "read-write");
+            }) && ![save,lea,push].some(n => hints.listForNode(n.origin?.nodeId ?? 0).some(h =>
+              h.key === "loc" || h.key === "pad" || h.key === "seg"))) {
+          insts[innerAt - 4] = { ...lea, operands: [cx, addr] };
+          insts[innerAt - 2] = { ...push, operands: [cx] };
+          insts.splice(innerAt - 1, 0, save);
+          insts.splice(saveAt, 1);
+        }
+      }
+    }
+    // A staged two-word indexed argument may have materialized BX+SI/DI
+    // immediately before the two pushes. The direct-call ABI clobbers BX
+    // and flags, so use the original effective address instead. Restrict
+    // this to exactly one wide argument with no register arguments.
+    if (!preservesLegacyLirEncoding(lir) && inst.stage === "after-push" &&
+        !inst.indirect && !layout.registers.length && layout.stackBytes === 4 &&
+        inst.stackArgBytes?.length === 1 && inst.stackArgBytes[0] === 4 && insts.length >= 3) {
+      const [add, hi, lo] = insts.slice(-3);
+      const [base, index] = add.operands;
+      const h = hi.operands[0], l = lo.operands[0];
+      if (add.op === "add" && same(base, reg("bx")) && index?.kind === "reg16" &&
+          (index.reg === "si" || index.reg === "di") && hi.op === "push" && lo.op === "push" &&
+          h?.kind === "mem" && l?.kind === "mem" && h.width === 2 && l.width === 2 &&
+          h.base === "bx" && l.base === "bx" && !h.index && !l.index && !h.seg && !l.seg &&
+          h.disp === l.disp + 2 && !intersects(lanesOfReg("bx"), afterCall)) {
+        insts.splice(-3, 3, { ...hi, operands: [{ ...h, index: index.reg }] },
+          { ...lo, operands: [{ ...l, index: index.reg }] });
+      }
+    }
+    // A near-to-far offset already held in a saved register needs no AX
+    // staging copy when only the pushed word consumes AX. The direct
+    // stack-only call clobbers AX; preserve the original SI/DI value.
+    if (!preservesLegacyLirEncoding(lir) && inst.stage === "before-push" &&
+        !inst.indirect && !layout.registers.length && insts.length >= 3 &&
+        !lanesOfReg("ax").some(l => afterCall.has(l) && !resultLanes.has(l))) {
+      for (let k = Math.max(0, stackSetupStart - 1); k + 2 < insts.length; k++) {
+        const [copy, seg, push] = insts.slice(k, k + 3);
+        const [dst, src] = copy.operands;
+        if (copy.op === "mov" && same(dst, reg("ax")) && src?.kind === "reg16" &&
+            (src.reg === "si" || src.reg === "di") && seg.op === "push" && seg.operands[0]?.kind === "sreg" && seg.operands[0].reg === "ds" &&
+            push.op === "push" && same(push.operands[0], dst) &&
+            insts.slice(k + 3).every(n => n.op === "push" && !describeMirInst(n).readsRegs.some(l => lanesOfReg("ax").includes(l)))) {
+          insts.splice(k, 3, seg, { ...push, operands: [src] });
           break;
         }
+      }
+    }
+    // For an explicitly staged mixed call, a direct BX address setup is
+    // independent of the two BP-relative coordinate loads. Similarly a
+    // borrow-to-bool DX setup can follow the two pure frame-word pushes.
+    // The matched MOV/LEA/PUSH instructions neither write flags nor touch
+    // the compared DS word, and no other argument or control flow moves.
+    if (!preservesLegacyLirEncoding(lir) && !inst.indirect && inst.stage === "after-push" &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl") {
+      const frame = (op: MirOperand | undefined) => op?.kind === "mem" && op.width === 2 &&
+        op.base === "bp" && !op.index && (!op.seg || op.seg === "ss");
+      const direct = (op: MirOperand | undefined) => op?.kind === "mem" && op.width === 2 &&
+        !op.base && !op.index && (!op.seg || op.seg === "ds");
+      // Several typed far stack arguments can share one temporary ES
+      // scope. The ordinary selector saves/restores ES for each read so
+      // an explicit ES consumer after the pushes observes its original
+      // value. For identical frame-based LES reads, keep the original ES
+      // in dead AX instead, push words directly, and use CL for byte
+      // arguments (whose high stack byte is unspecified by the ABI).
+      let scopedEsStaged = false;
+      if (layout.registers.join(",") === "ax,dx,bx" && inst.stackArgBytes) {
+        const widths = [...inst.stackArgBytes].reverse().flatMap(w=>w===4?[2,2]:[w]);
+        const deadUntilCall = (lanes: readonly RegLane[], from: number): boolean => {
+          const pending = new Set(lanes);
+          for (const n of insts.slice(from)) {
+            const e = describeMirInst(n);
+            if (e.readsRegs.some(l=>pending.has(l)) || n.op === "call" || n.op === "int" || e.isTerminator) return false;
+            for (const l of e.writesRegs) pending.delete(l);
+          }
+          return !layout.registers.some(r=>lanesOfReg(r as Reg16).some(l=>pending.has(l)));
+        };
+        for (let at=stackSetupStart; at+9<insts.length; at++) {
+          const setup = insts[at+1];
+          if (setup?.op !== "les" || !same(setup.operands[0],reg("si")) || !frame(setup.operands[1])) continue;
+          const before = insts.slice(stackSetupStart,at);
+          if (before.some(n=>n.op === "call" || n.op === "int" || n.op === "pop" || describeMirInst(n).isTerminator)) continue;
+          const firstWord=before.filter(n=>n.op === "push").length;
+          const reads: {load:MirInst; mem:MirMemOperand; byte:boolean}[]=[];
+          let after=at;
+          while (after+4<insts.length) {
+            const [save,les,load,restore,push]=insts.slice(after,after+5);
+            const mem=load.operands[1];
+            if (save.op!=="push" || !(save.operands[0]?.kind==="sreg" && save.operands[0].reg==="es") || les.op!=="les" ||
+                !same(les.operands[0],setup.operands[0]) || !same(les.operands[1],setup.operands[1]) ||
+                load.op!=="mov" || mem?.kind!=="mem" || mem.seg!=="es" || mem.base!=="si" || mem.index ||
+                !same(load.operands[0],reg(mem.width===1?"al":"ax")) ||
+                restore.op!=="pop" || !(restore.operands[0]?.kind==="sreg" && restore.operands[0].reg==="es") || push.op!=="push" ||
+                !same(push.operands[0],reg("ax")) || widths[firstWord+reads.length]!==mem.width ||
+                [save,les,load,restore,push].some(n=>hints.listForNode(n.origin?.nodeId??0).some(h=>h.key==="pad"))) break;
+            reads.push({load,mem,byte:mem.width===1}); after+=5;
+          }
+          if (reads.length<3 || !reads.some(r=>r.byte) || !deadUntilCall(lanesOfReg("ax"),after) ||
+              !deadUntilCall(["cl"],after) || insts.slice(after).some(n=>n.op==="pop") ||
+              firstWord+reads.length+insts.slice(after).filter(n=>n.op==="push").length!==widths.length) continue;
+          let restoreAt=after;
+          while (restoreAt<insts.length && insts[restoreAt].op==="push" && insts[restoreAt].operands[0]?.kind==="imm") restoreAt++;
+          const groups:MirInst[]=[{op:"mov",operands:[reg("ax"),sreg("es")],origin:setup.origin},setup];
+          for (const r of reads) {
+            if (r.byte) groups.push({...r.load,operands:[reg("cl"),r.mem]}, {op:"push",operands:[reg("cx")],byteArgumentPush:true,origin:r.load.origin});
+            else groups.push({op:"push",operands:[r.mem],origin:r.load.origin});
+          }
+          insts.splice(at,restoreAt-at,...groups,...insts.slice(after,restoreAt),{op:"mov",operands:[sreg("es"),reg("ax")],origin:setup.origin});
+          scopedEsStaged = true;
+          break;
+        }
+      }
+      // The restored ES feeds the DX coordinate. Complete that read and
+      // its arithmetic before the independent AX frame coordinate. Both
+      // DEC instructions preserve CF; the following BX INCs and call
+      // consume no intervening flag result.
+      if (scopedEsStaged && insts.length>=8) {
+        const [a,ad,d,da,dd,b,bi1,bi2]=insts.slice(-8);
+        const isDec=(n:MirInst,r:Reg16)=>n.op==="dec" && same(n.operands[0],reg(r));
+        const isInc=(n:MirInst,r:Reg16)=>n.op==="inc" && same(n.operands[0],reg(r));
+        if (a.op==="mov" && same(a.operands[0],reg("ax")) && frame(a.operands[1]) && isDec(ad,"ax") &&
+            d.op==="mov" && same(d.operands[0],reg("dx")) && d.operands[1]?.kind==="mem" && d.operands[1].seg==="es" &&
+            d.operands[1].base==="bx" && !d.operands[1].index && da.op==="add" && same(da.operands[0],reg("dx")) &&
+            frame(da.operands[1]) && isDec(dd,"dx") && b.op==="mov" && same(b.operands[0],reg("bx")) && frame(b.operands[1]) &&
+            isInc(bi1,"bx") && isInc(bi2,"bx")) insts.splice(-8,8,d,da,dd,a,ad,b,bi1,bi2);
+      }
+      // A segment transfer used by later ES-based geometry can follow
+      // independent direct DS surface words; neither operand depends on ES.
+      if (layout.registers.join(",") === "ax,dx,bx") for (let at=Math.max(0,stackSetupStart-layout.stackBytes/2-1); at<insts.length;at++) {
+        const n=insts[at];
+        if (n.op!=="mov" || n.operands[0]?.kind!=="sreg" || n.operands[0].reg!=="es" ||
+            !same(n.operands[1],reg("dx")) || hints.listForNode(n.origin?.nodeId??0).some(h=>h.key==="pad")) continue;
+        let end=at+1;
+        while (end<insts.length && insts[end].op==="push" && direct(insts[end].operands[0])) end++;
+        if (end-at>=3) { insts.splice(at,end-at,...insts.slice(at+1,end),n); break; }
+      }
+      // A resident LES used only for final stack-memory arguments can
+      // follow independent frame/constant pushes in an explicitly staged
+      // call. A final pair of private frame copies may remain after the
+      // pushes. Do not cross any other use of ES or of the LES base.
+      if (!layout.registers.length && layout.stackBytes >= 4) {
+        const words = layout.stackBytes / 2;
+        let end = insts.length;
+        while (end > 0 && insts.length - end < 2 && f51SinkableTransfer(insts[end-1]) &&
+            frame(insts[end-1].operands[0])) end--;
+        const lesAt = end - words - 1;
+        const les = insts[lesAt];
+        const pushes = insts.slice(lesAt + 1,end);
+        if (les?.op === "les" && les.operands[0]?.kind === "reg16" && frame(les.operands[1]) &&
+            pushes.length === words && pushes.every(n=>n.op === "push") &&
+            !hints.listForNode(les.origin?.nodeId ?? 0).some(h=>h.key === "pad")) {
+          const base = les.operands[0].reg;
+          const count = pushes.findIndex(n => {
+            const op = n.operands[0];
+            return !(op.kind === "imm" || frame(op) ||
+              op.kind === "sreg" && (op.reg === "ds" || op.reg === "ss") ||
+              op.kind === "reg16" && op.reg !== base && op.reg !== "sp");
+          });
+          if (count > 0 && pushes.slice(count).every(n=> {
+            const op = n.operands[0];
+            return op.kind === "mem" && op.seg === "es" && op.base === base && !op.index;
+          })) insts.splice(lesAt, words+1, ...pushes.slice(0,count),les,...pushes.slice(count));
+        }
+      }
+      if (registerFormIndices.has(2) && layout.registers.join(",") === "ax,dx,bx" &&
+          insts.length >= stackSetupStart + 3) {
+        const [a,d,b] = insts.slice(-3);
+        if (a.op === "mov" && same(a.operands[0],reg("ax")) &&
+            d.op === "mov" && same(d.operands[0],reg("dx")) && frame(d.operands[1]) &&
+            b.op === "lea" && same(b.operands[0],reg("bx")) && direct(b.operands[1])) {
+          if (frame(a.operands[1])) insts.splice(-3,3,b,a,d);
+          else if (a.operands[1]?.kind==="mem" && a.operands[1].seg==="es" && a.operands[1].base==="bx" && !a.operands[1].index)
+            insts.splice(-3,3,a,b,d);
+        }
+      }
+      if (layout.registers.join(",") === "ax,dx" && layout.stackBytes === 4 && insts.length >= 6) {
+        const [cmp,sbb,neg,hi,lo,a] = insts.slice(-6);
+        if (cmp.op === "cmp" && direct(cmp.operands[0]) && isImm(cmp.operands[1],1) &&
+            sbb.op === "sbb" && sbb.operands.every(o=>same(o,reg("dx"))) &&
+            neg.op === "neg" && same(neg.operands[0],reg("dx")) &&
+            hi.op === "push" && frame(hi.operands[0]) && lo.op === "push" && frame(lo.operands[0]) &&
+            a.op === "mov" && same(a.operands[0],reg("ax")) && frame(a.operands[1]) &&
+            [cmp,sbb,neg,hi,lo,a].every(n=>!hints.listForNode(n.origin?.nodeId ?? 0).some(h=>h.key === "pad")))
+          insts.splice(-6,6,hi,lo,cmp,sbb,neg,a);
       }
     }
     const segHint = hints.peek("select", inst.origin.nodeId, "seg")
@@ -2926,19 +5189,37 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       insts.push({ op: "call", operands: [target], callLayout: layout, callRegisterBytes: layout.registers.map((_, i) => inst.args[i].width), callStackArgBytes: inst.stackArgBytes, callReturnBytes, origin });
     }
     const emittedCall = insts.at(-1)!;
-    if (sharedTail) sharedTailCalls.push(emittedCall);
+    if (!preservesLegacyLirEncoding(lir) && (nestedAfterPushCalls.has(inst) || inst.stage === "after-push" &&
+        hints.peek("lir", inst.origin.nodeId, "order") === "rtl")) f51fRtlAfterPushCalls.add(emittedCall);
+    if (sharedTail) {
+      sharedTailCalls.push(emittedCall);
+      if (sharedResetSp) explicitSharedResets.add(emittedCall);
+      if (form?.value === "shared-call-anchor") sharedTailAnchorCalls.add(emittedCall);
+      if (!preservesLegacyLirEncoding(lir)) {
+        const anchor = hints.consume("select", inst.origin.nodeId, "anchor");
+        if (anchor) sharedCallAnchors.set(emittedCall, anchor);
+      }
+    }
     farBaseCache = undefined;
     currentEs = applyEsEffect(currentEs, DEFAULT_CALL_EFFECT);
     esDefined = false;
     explicitEsLive = false;
     live = afterCall;
     if (layout.cleanup === "caller" && layout.stackBytes > 0) {
-      if (form?.value === "reset-sp" && mayDeferToLeave) {
+      const inOuterRtlSlice = !preservesLegacyLirEncoding(lir) && currentBlockRtlSliceInsts.has(inst);
+      if (sharedKeepSp) {
         emit("add", [reg("sp"), imm(layout.stackBytes)]);
-        terminalCleanups.push({block:insts,call:emittedCall,cleanup:insts.at(-1)!,form});
+      } else if (sharedResetSp) {
+        requireForm(!inOuterRtlSlice, form!);
+        emit("mov", [reg("sp"), reg("bp")]);
+        sharedResetInsts.add(insts.at(-1)!);
+      } else if ((form?.value === "reset-sp" && mayDeferToLeave) ||
+          (sharedTail && canResetFrame && alloc.frameKind === "enter" && mayDeferToLeave)) {
+        emit("add", [reg("sp"), imm(layout.stackBytes)]);
+        terminalCleanups.push({block:insts,call:emittedCall,cleanup:insts.at(-1)!,form:form!,...(sharedTail ? {optional:true as const} : {})});
       } else if (form?.value === "reset-sp" || sharedTail && canResetFrame) {
         emit("mov", [reg("sp"), reg("bp")]);
-      } else if (sharedTail && !rtlShared && layout.stackBytes === 2 && inst.args[layout.registers.length]?.width === 2 &&
+      } else if (sharedTail && !rtlShared && !inOuterRtlSlice && layout.stackBytes === 2 && inst.args[layout.registers.length]?.width === 2 &&
           !inst.stackArgBytes?.includes(1)) {
         // A discarded caller word can be popped into the clobbered CX
         // without disturbing the return pair or saved-register stack.
@@ -2958,8 +5239,22 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
 
   function selectInst(inst: LirInst): void {
     const hintNode = "hintNodeId" in inst ? inst.hintNodeId : undefined;
+    // A pad on a shared-call site trails the site's call/jump tail rather
+    // than leading its argument setup, so the shared prefix still matches.
+    // Defer it to the shared-call rewrite, which keeps trailing pads.
+    const sharedPadNodes = !preservesLegacyLirEncoding(lir) && inst.kind === "call" &&
+      SHARED_CALL_FORMS.has(String(formFor(hintNode, inst.origin.nodeId)))
+      ? [hintNode, inst.origin.nodeId].filter((id): id is NodeId => id !== undefined && id !== lir.nodeId &&
+          !termPadNodes.has(id) && hints.peekAttachment("select", id, "pad")?.consumed === false)
+      : [];
+    const sharedPads = [...new Set(sharedPadNodes)].map(id => hints.consume("select", id, "pad"));
     takePad(...[hintNode, inst.origin.nodeId].filter(id => id !== undefined && !termPadNodes.has(id)));
-    const form = takeForm(hintNode, inst.origin.nodeId);
+    const testedLater = (id: NodeId | undefined): boolean => {
+      const tested = id === undefined ? undefined : orTruthNodes.get(id);
+      return !!tested && instEffects(inst).defs.some(d => sameValue(d, tested));
+    };
+    const form = takeForm(testedLater(hintNode) ? undefined : hintNode,
+      testedLater(inst.origin.nodeId) ? undefined : inst.origin.nodeId);
     switch (inst.kind) {
       case "mov":
         if (isAddrOfInst(inst)) {
@@ -2968,8 +5263,9 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM", message: "address-of local requires stack storage", span: origin?.span, nodeId: origin?.nodeId });
           }
           const dst = value(inst.dst);
-          if (form) requireForm(form.value === "lea" && dst.kind === "reg16", form);
-          if (dst.kind === "reg16") emit("lea", [dst, slot]);
+          const wideDisp = !preservesLegacyLirEncoding(lir) && form?.value === "lea-imm16";
+          if (form) requireForm((form.value === "lea" || wideDisp) && dst.kind === "reg16", form);
+          if (dst.kind === "reg16") emit("lea", [dst, wideDisp ? { ...slot, dispWidth: 2 } : slot]);
           else scratch(2, [dst], tmp => { emit("lea", [tmp, slot]); move(dst, tmp); });
           return;
         }
@@ -2991,6 +5287,17 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       case "mul": selectMul(inst, form); return;
       case "cmp-val": {
         const dst = value(inst.dst), left = value(inst.left), right = value(inst.right);
+        if (!preservesLegacyLirEncoding(lir) && !form && !inst.signed &&
+            dst.kind === "reg8" && left.kind !== "imm" &&
+            (inst.op === "<" || inst.op === ">=" && isImm(right, 1) ||
+             inst.op === "!=" && isImm(right, 0))) {
+          // x != 0 is the complement of the unsigned borrow from x - 1.
+          const nonzero = inst.op !== "<";
+          compare("<", false, left, nonzero ? imm(1) : right, inst.left.width);
+          emit("sbb", [dst, dst]);
+          emit(nonzero ? "inc" : "neg", [dst]);
+          return;
+        }
         if (defaultRegDir === "r" && !inst.signed && inst.op === "<" && dst.kind === "reg16" &&
             (!preservesLegacyLirEncoding(lir) || same(dst, left) || same(dst, right))) {
           compare(inst.op, false, left, right, inst.left.width, form);
@@ -3043,7 +5350,13 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         else move(mem, data);
         return;
       }
-      case "call": selectCall(inst, form); return;
+      case "call": {
+        selectCall(inst, form);
+        const emitted = sharedTailCalls.at(-1);
+        if (sharedPads.length && emitted && insts.includes(emitted)) sharedTrailingPads.set(emitted, sharedPads);
+        else for (const pad of sharedPads) emitPad(pad);
+        return;
+      }
       case "intrinsic": selectIntrinsic(inst, form); return;
       case "divmod": selectDivmod(inst, form); return;
       case "store-ind":
@@ -3062,15 +5375,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           });
         } else indirect(value(inst.addr), value(inst.src), inst.width, inst.disp, false);
         return;
-      default: if (form) illegal(form);
+      default: if (form && !(!preservesLegacyLirEncoding(lir) && (inst.kind === "sext16to32" && form.value === "cwd" && inst.src.kind === "imm" || inst.kind === "shift-pair" && form.value === "sub-zero" || inst.kind === "mul-wide" && form.value === "shift-add"))) illegal(form);
     }
     switch (inst.kind) {
       case "near-to-far": selectNearToFar(inst); break;
-      case "mul-wide": selectMulWide(inst); break;
+      case "mul-wide": selectMulWide(inst, form); break;
       case "shift-pair-var": selectShiftPairVar(inst); break;
       case "divmod-wide": selectDivmodWide(inst); break;
       case "alu-pair": selectAluPair(inst); break;
-      case "shift-pair": selectShiftPair(inst); break;
+      case "shift-pair": selectShiftPair(inst, form); break;
       case "sext16to32": selectSignPair(inst); break;
       case "load-far": case "store-far": selectFar(inst); break;
       case "load-ind":
@@ -3201,7 +5514,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       for (const inst of lir.blocks.get(id)!.insts) {
         if (inst.kind === "call" || inst.kind === "intrinsic" && (inst.name === "dos_get_version" || inst.name === "dos_int86_ax" || inst.name === "dos_int_ax" ||
             inst.name === "dos_alloc_paragraphs" || inst.name === "dos_free_block" || inst.name === "dos_resize_block" || inst.name === "dos_query_max_conventional_bytes")) outgoing = unknownEs;
-        else if (inst.kind === "intrinsic" && inst.name === "dos_set_es") outgoing = { defined: true, explicit: true, proof: UNKNOWN_ES };
+        else if (inst.kind === "intrinsic" && inst.name === "dos_set_es") outgoing = { defined: true, explicit: explicitEsObserved, proof: UNKNOWN_ES };
         else if (inst.kind === "load-far" || inst.kind === "store-far") {
           const segmentHint = (inst.hintNodeId === undefined ? undefined : hints.peek("select",inst.hintNodeId,"seg"))
             ?? hints.peek("select",inst.origin.nodeId,"seg");
@@ -3254,9 +5567,18 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     const privateDefault = new Set<number>();
     function visitDefault(b: number): void {
       if (privateDefault.has(b) || shared.has(b) || b === id || b === entries[0]) return;
+      // An explicit label reached independently of the switch is not a
+      // private default body. Keep it in source order, including when an
+      // empty default arm jumps to that label.
+      if (!preservesLegacyLirEncoding(lir) && lir.blocks.get(b)?.label.startsWith("label_") &&
+          (predecessors.get(b) ?? []).some(p => p !== id && !privateDefault.has(p))) return;
       privateDefault.add(b); successorsOf(b).forEach(visitDefault);
     }
     visitDefault(term.defaultTarget);
+    if (!preservesLegacyLirEncoding(lir)) {
+      const entryPos0 = selectionOrder.indexOf(entries[0]);
+      for (const b of [...privateDefault]) if (selectionOrder.indexOf(b) < entryPos0) privateDefault.delete(b);
+    }
     const region = selectionOrder.filter(b => privateDefault.has(b));
     if (region.includes(term.defaultTarget)) {
       region.splice(region.indexOf(term.defaultTarget), 1);
@@ -3274,6 +5596,10 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         continuation.add(b); successorsOf(b).forEach(visitTail);
       }
       visitTail(defaultTarget);
+      if (!preservesLegacyLirEncoding(lir)) {
+        const idPos = selectionOrder.indexOf(id);
+        for (const b of [...continuation]) if (selectionOrder.indexOf(b) < idPos) continuation.delete(b);
+      }
       const tail = selectionOrder.filter(b => continuation.has(b));
       selectionOrder = selectionOrder.filter(b => !continuation.has(b));
       let anchor = -1;
@@ -3281,6 +5607,21 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       selectionOrder.splice(Math.max(anchor, selectionOrder.indexOf(id)) + 1, 0, ...tail);
     }
   }
+  // Only a switch's private, unhinted empty default block can disappear.
+  // Keep the original LIR for allocation and ES dataflow; redirect both the
+  // range check and any table holes that referenced the removed block.
+  const threadedSwitchDefaults = new Map<number, number>();
+  if (!preservesLegacyLirEncoding(lir)) for (const id of selectionOrder) {
+    const term = lir.blocks.get(id)!.term;
+    if (term.kind !== "switch-table") continue;
+    const def = lir.blocks.get(term.defaultTarget);
+    if (!def || def.id === entryId || def.insts.length !== 0 || def.term.kind !== "jump" ||
+        def.term.target === def.id || !(predecessors.get(def.id) ?? []).every(p => p === id) ||
+        [def.term.controlNodeId, def.term.origin.nodeId].some(n => n !== undefined &&
+          hints.listForNode(n).some(h => h.key === "pad" || h.key === "branch" || h.key === "form"))) continue;
+    threadedSwitchDefaults.set(def.id, def.term.target);
+  }
+  selectionOrder = selectionOrder.filter(id => !threadedSwitchDefaults.has(id));
   const uses = valueUses(lir);
   const sole = (def: LirVal, use: LirVal) => def.kind === "vreg" && uses.get(def.id) === 1 && sameValue(def, use);
   const indexedAdds = indexedAddressAdds(lir);
@@ -3387,16 +5728,20 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
 
   for (const [index, id] of selectionOrder.entries()) {
     const block = lir.blocks.get(id)!;
+    const plannedBranchLoad = branchLoadFold(lir, block, hints, uses);
     const skipped = new Set<LirInst>();
     const rtlSliceInsts = new Set<LirInst>();
     currentBlockInstLive.clear();
     currentSliceFolded.clear();
     currentBlockSpecial.clear();
+    currentBlockExplicitFarPairs.clear();
+    currentBlockRtlSliceInsts.clear();
     const liveAfterList = alloc.livePhysAfter.get(id);
     block.insts.forEach((binst, bi) => {
       if (liveAfterList?.[bi]) currentBlockInstLive.set(binst, liveAfterList[bi]);
       const plan = rtlPlans.get(binst);
-      if (plan) for (const s of plan.sliceSet) { skipped.add(s); rtlSliceInsts.add(s); }
+      if (plan) for (const s of plan.sliceSet) { skipped.add(s); rtlSliceInsts.add(s); currentBlockRtlSliceInsts.add(s); }
+      if (stagedCopySet.has(binst)) skipped.add(binst);
     });
     const foldedAlu = new Map<LirInst,
       { load: FoldLoad; rhs: MirOperand; rmw: boolean }>();
@@ -3404,19 +5749,48 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     const special = currentBlockSpecial;
     const sliceFolded = currentSliceFolded;
     const explicitEsMem = new Map<LirInst, MirMemOperand>();
-    const explicitFarPairs = new Map<LirInst,{off:MirMemOperand;seg:MirMemOperand}>();
+    const esCompareOffsets = new Map<LirInst, { offset: MirOperand; disp: number }>();
+    const explicitFarPairs = currentBlockExplicitFarPairs;
+    for (let i = 0; i + 2 < block.insts.length; i++) {
+      const unpack = xchgByteUnpack(lir, block, i, hints);
+      if (!unpack || [unpack.lo, unpack.shift, unpack.hi].some(x => skipped.has(x))) continue;
+      skipped.add(unpack.lo);
+      skipped.add(unpack.shift);
+      // AL and AH are the two lanes of the same word; no shift is needed.
+      special.set(unpack.hi, () => move(reg("ax"), value(unpack.lo.src)));
+    }
     // A computed offset consumed by an immediately following explicit ES
     // access can be represented directly as a base/index/displacement EA.
     // Skip only an unhinted single-use addition; no address read crosses
     // a store, call, or another source evaluation.
-    if (explicitEsObserved) for (let i = 0; i + 1 < block.insts.length; i++) {
+    const explicitSsObserved = [...lir.blocks.values()].some(b => b.insts.some(inst =>
+      inst.kind === "intrinsic" && (inst.name.startsWith("dos_ss_load") || inst.name.startsWith("dos_ss_store") ||
+        inst.name === "dos_lds_ds" || inst.name === "dos_lds_es" || inst.name === "dos_ds_load16")));
+    // Both single-add and base+index+displacement EAs can feed a word ALU.
+    const foldExplicitEsAlu = (access: Extract<LirInst, { kind: "intrinsic" }>,
+                               mem: MirMemOperand, nextAlu: LirInst | undefined): boolean => {
+      if (preservesLegacyLirEncoding(lir) || (access.name !== "dos_es_load16" && access.name !== "dos_ds_load16") || !access.dst ||
+          nextAlu?.kind !== "alu" || !["+", "-", "|", "&", "^"].includes(nextAlu.op) ||
+          skipped.has(nextAlu) || special.has(nextAlu) || hasMemoryHint(nextAlu)) return false;
+      const otherVal = sole(access.dst, nextAlu.right) ? nextAlu.left
+        : nextAlu.op !== "-" && sole(access.dst, nextAlu.left) ? nextAlu.right : undefined;
+      if (!otherVal || !isRegister(value(nextAlu.dst)) || !isRegister(value(otherVal))) return false;
+      const effMem = access.name === "dos_ds_load16" ? { ...mem, seg: undefined } : mem;
+      skipped.add(access);
+      special.set(nextAlu, () => selectAlu(nextAlu, undefined, { left: value(otherVal), right: effMem }));
+      return true;
+    };
+    if (explicitEsObserved || explicitSsObserved) for (let i = 0; i + 1 < block.insts.length; i++) {
       const [add, access] = block.insts.slice(i, i + 2);
-      if (add.kind !== "alu" || add.op !== "+" || access.kind !== "intrinsic" ||
-          !(access.name.startsWith("dos_es_load") || access.name.startsWith("dos_es_store") || access.name === "dos_ds_load16") ||
+      const isSsAccess = access.kind === "intrinsic" && (access.name.startsWith("dos_ss_load") || access.name.startsWith("dos_ss_store"));
+      const isEsAccess = access.kind === "intrinsic" && (access.name.startsWith("dos_es_load") || access.name.startsWith("dos_es_store") ||
+        access.name === "dos_ds_load16" || access.name === "dos_lds_es" || access.name === "dos_lds_ds");
+      if (add.kind !== "alu" || add.op !== "+" || (!isEsAccess && !isSsAccess) ||
           !sole(add.dst, access.args[0]) || skipped.has(add) || skipped.has(access) ||
           [...hints.listForNode(add.origin.nodeId), ...(add.hintNodeId === undefined ? [] : hints.listForNode(add.hintNodeId)),
             ...hints.listForNode(access.origin.nodeId)].length) continue;
-      // Also recognize a two-step `(base + index) + imm` chain into `[es:bx+di+disp]`.
+      const accessSeg: "es" | "ss" = isSsAccess ? "ss" : "es";
+      // Also recognize a two-step `(base + index) + imm` chain into `[es/ss:bx+di+disp]`.
       const prevAdd = i > 0 ? block.insts[i - 1] : undefined;
       if (prevAdd?.kind === "alu" && prevAdd.op === "+" && !skipped.has(prevAdd) &&
           !hints.listForNode(prevAdd.origin.nodeId).length &&
@@ -3426,12 +5800,13 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const baseEa = effectiveAddress(value(prevAdd.left), value(prevAdd.right));
         if (baseEa && baseEa.disp === 0) {
           const disp = ((immVal.value) << 16) >> 16;
-          const mem: MirMemOperand = { ...baseEa, disp, width: access.name.endsWith("8") ? 1 : 2, seg: "es" };
+          const mem: MirMemOperand = { ...baseEa, disp, width: access.name.endsWith("8") ? 1 : 2, seg: accessSeg };
           if (!validateMirEffectiveAddress(mem)) {
             skipped.add(prevAdd);
             skipped.add(add);
             explicitEsMem.set(access, mem);
-            special.set(access, () => selectIntrinsic(access, undefined, mem));
+            if (!foldExplicitEsAlu(access, mem, block.insts[i + 2]))
+              special.set(access, () => selectIntrinsic(access, undefined, mem));
             continue;
           }
         }
@@ -3444,36 +5819,88 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           const disp = ((immSide.value) << 16) >> 16;
           const w: 1 | 2 = access.name.endsWith("8") ? 1 : 2;
           skipped.add(add);
+          if (plannedBranchLoad?.load === access) {
+            esCompareOffsets.set(access, { offset: baseOp, disp });
+            continue;
+          }
           special.set(access, () => {
             const extraKeep = access.args.slice(1).map(value);
             scratch(2, [baseOp, ...extraKeep], tmp => {
               move(tmp, baseOp);
-              const mem: MirMemOperand = { kind: "mem", width: w, seg: "es", base: tmp.reg as "bx" | "si" | "di", disp };
+              const mem: MirMemOperand = { kind: "mem", width: w, seg: accessSeg, base: tmp.reg as "bx" | "si" | "di", disp };
               selectIntrinsic(access, undefined, mem);
             }, BASE_REGS);
           });
         }
         continue;
       }
-      const mem:MirMemOperand = {...ea, width: access.name.endsWith("8") ? 1 : 2, seg:"es"};
+      const mem:MirMemOperand = {...ea, width: access.name.endsWith("8") ? 1 : 2, seg: accessSeg};
       if (validateMirEffectiveAddress(mem)) continue;
       skipped.add(add);
       explicitEsMem.set(access, mem);
-      // If a 16-bit dos_es_load16 immediately feeds an ALU `+`/`-`/`|`/`&`/`^`
-      // into a register, fold it directly into `op reg, [es:ea]`.
-      const nextAlu = block.insts[i + 2];
-      if (!preservesLegacyLirEncoding(lir) && access.name === "dos_es_load16" && access.dst &&
-          nextAlu?.kind === "alu" && (nextAlu.op === "+" || nextAlu.op === "-" || nextAlu.op === "|" || nextAlu.op === "&" || nextAlu.op === "^") &&
-          !skipped.has(nextAlu) && !special.has(nextAlu) && !hasMemoryHint(nextAlu)) {
-        const side = sole(access.dst, nextAlu.right) ? "right" : (nextAlu.op !== "-" && sole(access.dst, nextAlu.left)) ? "left" : undefined;
-        const otherVal = side === "right" ? nextAlu.left : side === "left" ? nextAlu.right : undefined;
-        if (side && otherVal && isRegister(value(nextAlu.dst)) && isRegister(value(otherVal))) {
-          skipped.add(access);
-          special.set(nextAlu, () => selectAlu(nextAlu, undefined, { left: value(otherVal), right: mem }));
-          continue;
+      if (foldExplicitEsAlu(access, mem, block.insts[i + 2])) continue;
+      special.set(access, () => selectIntrinsic(access, undefined, mem));
+    }
+    // A single-use word load immediately consumed by the explicit stack
+    // snapshot intrinsic can be pushed from memory without a scratch lane.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const [load, push] = block.insts.slice(i,i+2);
+      if (push.kind !== "intrinsic" || push.name !== "dos_stack_push16" ||
+          skipped.has(load) || skipped.has(push) || special.has(push) ||
+          hasMemoryHint(load) || hasMemoryHint(push)) continue;
+      let mem: MirMemOperand | undefined;
+      if (load.kind === "load-global" && load.width === 2 && !load.volatile &&
+          sole(load.dst,push.args[0]) && !special.has(load))
+        mem = {kind:"mem",width:2,disp:load.address};
+      if (load.kind === "load-ind" && load.width === 2 && !load.volatile &&
+          sole(load.dst,push.args[0]) && !special.has(load))
+        mem = directMem(load);
+      if (load.kind === "intrinsic" && load.name === "dos_es_load16" && load.dst &&
+          sole(load.dst,push.args[0])) {
+        mem = explicitEsMem.get(load);
+        if (!mem && !special.has(load)) {
+          const base = value(load.args[0]);
+          if (base.kind === "reg16" && BASE_REGS.some(r => r === base.reg))
+            mem = {kind:"mem",width:2,seg:"es",base:base.reg as "bx"|"si"|"di",disp:0};
         }
       }
-      special.set(access, () => selectIntrinsic(access, undefined, mem));
+      if (!mem) continue;
+      const operand = mem;
+      skipped.add(load); special.delete(load);
+      special.set(push, () => {
+        if (operand.seg === "es" && !esDefined)
+          failV2({pass:"select",code:"SELECT_UNPROVEN_SEG_REUSE",message:"ES is undefined after a clobbering call",span:origin?.span});
+        emit("push",[operand]);
+      });
+    }
+    // F54a: an adjacent explicit ES word read can feed a pinned
+    // accumulator directly, without a separate allocated result.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const [load, alu] = block.insts.slice(i, i + 2);
+      if (load.kind !== "intrinsic" || load.name !== "dos_es_load16" || load.dst?.kind !== "vreg" ||
+          alu.kind !== "alu" || alu.dst.kind !== "var" || alu.dst.width !== 2 ||
+          [load, alu].some(n => skipped.has(n) || special.has(n) || hasMemoryHint(n)) ||
+          !["+", "-", "|", "&", "^"].includes(alu.op) ||
+          !(sameValue(alu.dst, alu.left) && sole(load.dst, alu.right) ||
+            alu.op !== "-" && sameValue(alu.dst, alu.right) && sole(load.dst, alu.left))) continue;
+      const dst = value(alu.dst);
+      if (dst.kind !== "reg16" || !["ax", "cx", "dx"].includes(dst.reg)) continue;
+      const off = value(load.args[0]);
+      skipped.add(load);
+      special.set(alu, () => {
+        if (!esDefined) failV2({pass:"select",code:"SELECT_UNPROVEN_SEG_REUSE",message:"ES is undefined after a clobbering call",span:origin?.span});
+        const apply = (mem: MirMemOperand) => selectAlu(alu, undefined, { left: dst, right: mem });
+        if (off.kind === "imm") {
+          const disp = off.value & 65535;
+          if (disp === 65535) failV2({pass:"select",code:"SELECT_ILLEGAL_FORM",message:"ES access extends outside its segment",span:origin?.span});
+          apply({kind:"mem",width:2,seg:"es",disp});
+        } else if (off.kind === "reg16" && BASE_REGS.some(r => r === off.reg)) {
+          apply({kind:"mem",width:2,seg:"es",base:off.reg as "bx"|"si"|"di",disp:0});
+        } else scratch(2, [off, dst], base => {
+          move(base, off);
+          apply({kind:"mem",width:2,seg:"es",base:base.reg as "bx"|"si"|"di",disp:0});
+        }, BASE_REGS);
+      });
     }
     // Fold explicit-ES read-modify-write `[dos_es_load(mem), alu(op, rhs), dos_es_store(mem)]`
     // directly into `op [es:ea], rhs` (e.g. `inc word [es:si+24]`).
@@ -3488,7 +5915,11 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const store = block.insts[stIdx];
       const expectedStore = load.name === "dos_es_load16" ? "dos_es_store16" : "dos_es_store8";
       if (!store || store.kind !== "intrinsic" || store.name !== expectedStore ||
-          !sole(alu.dst, store.args[1]) || hasMemoryHint(store)) continue;
+          !sole(alu.dst, store.args[1])) continue;
+      const storeForm = formFor(store.origin.nodeId);
+      const storeIncDec = store.name === "dos_es_store16" && (storeForm === "inc" || storeForm === "dec");
+      if (hasMemoryHint(store) && (!storeIncDec ||
+          hints.listForNode(store.origin.nodeId).some(h => h.key === "pad"))) continue;
       const getEsMem = (acc: Extract<LirInst, { kind: "intrinsic" }>): MirMemOperand | undefined => {
         const m = explicitEsMem.get(acc);
         if (m) return m;
@@ -3521,16 +5952,27 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (!m2) m2 = getEsMem(store);
       }
       const rhs = value(alu.right);
-      if (!m1 || !m2 || !same(m1, m2) || rhs.kind === "mem") continue;
+      const directOffset = storeIncDec && !m1 && !m2 && !special.has(load) && !special.has(store) &&
+        sameValue(load.args[0], store.args[0]) ? value(load.args[0]) : undefined;
+      if ((!directOffset && (!m1 || !m2 || !same(m1, m2))) || rhs.kind === "mem") continue;
       const aluForm = formFor(alu.hintNodeId, alu.origin.nodeId);
       if (aluForm && !["inc", "dec", "add", "sub", "imm8", "imm16"].includes(aluForm)) continue;
+      if (storeIncDec && (aluForm || alu.op !== (storeForm === "inc" ? "+" : "-") || !isImm(rhs, 1))) continue;
       if (storeAddrAdd) skipped.add(storeAddrAdd);
       skipped.add(load);
       skipped.add(alu);
       special.delete(load);
       special.set(store, () => {
         if (!esDefined) failV2({ pass: "select", code: "SELECT_UNPROVEN_SEG_REUSE", message: "ES is undefined after a clobbering call", span: origin?.span });
-        selectAlu(alu, takeForm(alu.hintNodeId, alu.origin.nodeId), { dst: m1, left: m1, right: rhs });
+        const form = storeIncDec ? takeForm(store.origin.nodeId, undefined) :
+          takeForm(alu.hintNodeId, alu.origin.nodeId);
+        const update = (mem: MirMemOperand) => selectAlu(alu, form, { dst: mem, left: mem, right: rhs });
+        if (directOffset) {
+          scratch(2, [directOffset], base => {
+            move(base, directOffset);
+            update({ kind: "mem", width: 2, seg: "es", base: base.reg as "bx" | "si" | "di", disp: 0 });
+          }, BASE_REGS);
+        } else update(m1!);
         farBaseCache = undefined;
         prologueStackCopies.clear();
       });
@@ -3611,7 +6053,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
       const [add, segMv, access] = block.insts.slice(i, i + 3);
       if (add.kind !== "alu" || add.op !== "+" || segMv.kind !== "mov" ||
-          (access.kind !== "load-far" && access.kind !== "store-far") ||
+          (access.kind !== "load-far" && access.kind !== "store-far") || plannedBranchLoad?.load === access ||
           !sole(add.dst, access.off) || !sole(segMv.dst, access.seg) ||
           [add, segMv, access].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
       const segOp = value(segMv.src);
@@ -3631,14 +6073,24 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // effect to reorder. Consume the load directly as a memory ALU operand;
     // preserve any segment setup/reuse proof and the exact ALU flags.
     if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
-      const [load, combine, store] = block.insts.slice(i, i + 3);
-      if (load.kind !== "load-far" || combine.kind !== "alu" || store.kind !== "store-far" ||
+      const load = block.insts[i];
+      const rhsLoad = block.insts[i + 1];
+      const withGlobalRhs = load.kind === "load-far" && load.width === 2 &&
+        rhsLoad.kind === "load-global" && !rhsLoad.volatile && rhsLoad.width === 2 &&
+        !skipped.has(rhsLoad) && !special.has(rhsLoad) && !hasMemoryHint(rhsLoad) &&
+        block.insts[i + 2]?.kind === "alu";
+      const combine = block.insts[i + (withGlobalRhs ? 2 : 1)];
+      const store = block.insts[i + (withGlobalRhs ? 3 : 2)];
+      if (!store || load.kind !== "load-far" || combine.kind !== "alu" || store.kind !== "store-far" ||
           load.width !== store.width || combine.dst.width !== load.width ||
           combine.right.width !== load.width || !sole(load.dst, combine.left) ||
           !sole(combine.dst, store.src) || !sameValue(load.off, store.off) ||
           !sameValue(load.seg, store.seg) || load.disp !== store.disp ||
           load.segKeyId !== store.segKeyId || [load, combine, store].some(x => skipped.has(x) || special.has(x)) ||
           hasMemoryHint(load)) continue;
+      const wordBitwise = load.width === 2 && ["|", "&", "^"].includes(combine.op) &&
+        !hasMemoryHint(combine) && !hasMemoryHint(store);
+      if (withGlobalRhs && (!wordBitwise || !sole(rhsLoad.dst, combine.right))) continue;
       const storeHints = [store.hintNodeId, store.origin.nodeId].flatMap(n => n === undefined ? [] : hints.listForNode(n));
       const form = formFor(combine.hintNodeId, combine.origin.nodeId);
       const loadSeg = [load.hintNodeId, load.origin.nodeId].flatMap(n => n === undefined ? [] : hints.listForNode(n))
@@ -3651,11 +6103,25 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           (form && !["inc", "dec", "add", "sub", "imm8", "imm16"].includes(form))) continue;
       // Keep ALU/store-attached forms if they are the same consumed hint.
       if (storeHints.some(h => h.key === "form" && h.nodeId !== combine.hintNodeId && h.nodeId !== combine.origin.nodeId)) continue;
+      let pointerPair: {off: MirMemOperand; seg: MirMemOperand} | undefined;
+      const [offWord, segWord] = block.insts.slice(Math.max(0, i - 2), i);
+      if (wordBitwise && i >= 2 && offWord.kind === "load-global" && segWord.kind === "load-global" &&
+          !offWord.volatile && !segWord.volatile && offWord.width === 2 && segWord.width === 2 &&
+          offWord.address >= 0 && offWord.address <= 65532 && segWord.address === offWord.address + 2 &&
+          sameValue(offWord.dst, load.off) && sameValue(segWord.dst, load.seg) &&
+          offWord.dst.kind === "vreg" && segWord.dst.kind === "vreg" &&
+          uses.get(offWord.dst.id) === 2 && uses.get(segWord.dst.id) === 2 &&
+          [offWord, segWord].every(x => !skipped.has(x) && !special.has(x) && !hasMemoryHint(x))) {
+        pointerPair = { off: {kind:"mem",width:2,disp:offWord.address},
+          seg: {kind:"mem",width:2,disp:segWord.address} };
+        skipped.add(offWord); skipped.add(segWord);
+      }
       skipped.add(load); skipped.add(combine);
+      if (withGlobalRhs) skipped.add(rhsLoad);
       special.set(store, () => {
-        const rhs = value(combine.right);
+        const rhs: MirOperand = withGlobalRhs ? {kind:"mem",width:2,disp:rhsLoad.address} : value(combine.right);
         const aluForm = takeForm(combine.hintNodeId, combine.origin.nodeId);
-        selectFar(load, mem => selectAlu(combine, aluForm, {dst:mem,left:mem,right:rhs}), undefined, [rhs]);
+        selectFar(load, mem => selectAlu(combine, aluForm, {dst:mem,left:mem,right:rhs}), pointerPair, [rhs]);
       });
     }
     // A packed wide far null test may read its two adjacent words through
@@ -3839,11 +6305,23 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           !skipped.has(prev) && !special.has(prev) && !hasMemoryHint(prev) ? prev : undefined;
         const src = value(valSide), dst = value(b.dst);
         if (dst.kind !== "reg16" || !REG16_LOW8[dst.reg]) continue;
+        // F43c: `(uint8_t)(uint16_t)byte & imm8` -- the word produced by a
+        // single-use byte zext is only truncated back for the mask. The
+        // final `and dst, imm` (high byte 0x00) clears the high byte, so the
+        // zext's `sub high, high` is dead: read the byte source directly.
+        const prev2 = truncFold && i > 1 ? block.insts[i - 2] : undefined;
+        const zextFold = prev2?.kind === "extend" && prev2.mode === "zext" && prev2.src.width === 1 &&
+          prev2.dst.width === 2 && sole(prev2.dst, truncFold!.src) &&
+          !skipped.has(prev2) && !special.has(prev2) && !hasMemoryHint(prev2) &&
+          ![prev2.origin.nodeId, prev2.hintNodeId].some(n => n !== undefined && hints.listForNode(n).length)
+          ? prev2 : undefined;
         if (truncFold) skipped.add(truncFold);
+        if (zextFold) skipped.add(zextFold);
         skipped.add(a);
         special.set(b, () => {
           const low = reg(REG16_LOW8[dst.reg]!);
-          if (truncFold) lowByte(value(truncFold.src), [dst], lb => move(low, lb));
+          if (zextFold) move(low, value(zextFold.src));
+          else if (truncFold) lowByte(value(truncFold.src), [dst], lb => move(low, lb));
           else move(low, src);
           emit("and", [dst, imm(mask.value & 255)]);
         });
@@ -3896,6 +6374,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
                   if (b.dst.width === 2) emit("cbw");
                 } else {
                   emit("sub", [ah, ah]);
+                  elidableZextHighZeros.add(insts.at(-1)!);
                   emit("div", [rhs]);
                   if (b.dst.width === 2) emit("sub", [ah, ah]);
                 }
@@ -3965,12 +6444,12 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const all = [ext, op, trunc, ...extra];
         if (all.some(x => skipped.has(x) || special.has(x))) return undefined;
         if (op.kind === "shift") {
-          if (target.kind !== "mem" || op.count.kind !== "imm" || op.count.value !== 1 ||
+          if (target.kind !== "mem" || op.count.kind !== "imm" || op.count.value < 1 || op.count.value > 7 ||
               !sole(ext.dst, op.value) || !sole(op.dst, trunc.src) ||
               (op.op === "shr" && ext.mode !== "zext") ||
               all.some(x => hasMemoryHint(x))) return undefined;
           const shiftOp = op.op === "shl" ? "shl" : ext.mode === "zext" ? "shr" : "sar";
-          return () => emit(shiftOp, [target, imm(1)]);
+          return () => emit(shiftOp, [target, imm(op.count.value)]);
         }
         if (op.kind === "alu" && op.right.kind === "imm" &&
             ["+", "-", "&", "|", "^"].includes(op.op) &&
@@ -4004,7 +6483,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       };
       for (let i = 0; i + 4 < block.insts.length; i++) {
         const [load, a, b, trunc, store] = block.insts.slice(i, i + 5);
-        const narrowShift = a.kind === "shift" && a.dst.width === 1 && a.count.kind === "imm" && a.count.value === 1 &&
+        const narrowShift = a.kind === "shift" && a.dst.width === 1 && a.count.kind === "imm" &&
+          a.count.value >= 1 && a.count.value <= 7 &&
           b.kind === "extend" && (b.mode === "zext" || b.mode === "sext") && b.src.width === 1 && b.dst.width === 2 &&
           trunc.kind === "extend" && trunc.mode === "trunc" && trunc.src.width === 2 && trunc.dst.width === 1 &&
           sole(a.dst, b.src) && sole(b.dst, trunc.src) &&
@@ -4023,25 +6503,62 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             load.address === store.address &&
             sole(load.dst, firstSrc) && sole(trunc.dst, store.src)) {
           mem = { kind: "mem", width: 1, disp: load.address };
+        } else if (load.kind === "load-ind" && !load.volatile && store.kind === "store-ind" &&
+            !store.volatile && load.width === 1 && store.width === 1 &&
+            load.disp === store.disp && sameValue(load.addr, store.addr) &&
+            sole(load.dst, firstSrc) && sole(trunc.dst, store.src)) {
+          const addrOp = value(load.addr);
+          if (addrOp.kind === "reg16" && BASE_REGS.includes(addrOp.reg as typeof BASE_REGS[number])) {
+            const cand: MirMemOperand = { kind: "mem", width: 1, base: addrOp.reg as "bx" | "si" | "di", disp: load.disp };
+            if (!validateMirEffectiveAddress(cand)) mem = cand;
+          }
         }
         if (!mem) continue;
         const emitter = narrowShift
-          ? () => emit(a.op, [mem!, imm(1)])
+          ? () => emit(a.op, [mem!, imm(a.count.value)])
           : byteRmwEmit(a, b, trunc, mem, [load, store]);
         if (!emitter) continue;
         for (const x of [load, a, b, trunc]) skipped.add(x);
         special.set(store, emitter);
       }
+      for (let i = 0; i + 2 < block.insts.length; i++) {
+        const [a, b, trunc] = block.insts.slice(i, i + 3);
+        if (a.kind === "shift" && a.dst.width === 1 && a.count.kind === "imm" &&
+            a.count.value >= 1 && a.count.value <= 7 &&
+            b.kind === "extend" && (b.mode === "zext" || b.mode === "sext") && b.src.width === 1 && b.dst.width === 2 &&
+            trunc.kind === "extend" && trunc.mode === "trunc" && trunc.src.width === 2 && trunc.dst.width === 1 &&
+            sole(a.dst, b.src) && sole(b.dst, trunc.src) && sameValue(a.value, trunc.dst) &&
+            ![a, b, trunc].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) {
+          const dstOp = value(trunc.dst);
+          if (dstOp.kind === "mem" && dstOp.width === 1) {
+            skipped.add(a); skipped.add(b);
+            special.set(trunc, () => emit(a.op, [dstOp, imm(a.count.value)]));
+          }
+        }
+      }
       for (let i = 0; i + 3 < block.insts.length; i++) {
-        const [ext, op, trunc, mv] = block.insts.slice(i, i + 4);
-        if (ext.kind !== "extend" || trunc.kind !== "extend" ||
-            mv.kind !== "mov" || mv.dst.width !== 1 ||
-            !sole(trunc.dst, mv.src) || !sameValue(ext.src, mv.dst)) continue;
+        const [a, b, trunc, mv] = block.insts.slice(i, i + 4);
+        if (trunc.kind !== "extend" || mv.kind !== "mov" || mv.dst.width !== 1 ||
+            !sole(trunc.dst, mv.src)) continue;
+        if (a.kind === "shift" && a.dst.width === 1 && a.count.kind === "imm" &&
+            a.count.value >= 1 && a.count.value <= 7 &&
+            b.kind === "extend" && (b.mode === "zext" || b.mode === "sext") && b.src.width === 1 && b.dst.width === 2 &&
+            trunc.mode === "trunc" && trunc.src.width === 2 && trunc.dst.width === 1 &&
+            sole(a.dst, b.src) && sole(b.dst, trunc.src) && sameValue(a.value, mv.dst) &&
+            ![a, b, trunc, mv].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) {
+          const dstOp = value(mv.dst);
+          if (dstOp.kind === "mem" && dstOp.width === 1) {
+            for (const x of [a, b, trunc]) skipped.add(x);
+            special.set(mv, () => emit(a.op, [dstOp, imm(a.count.value)]));
+            continue;
+          }
+        }
+        if (a.kind !== "extend" || !sameValue(a.src, mv.dst)) continue;
         const dstOp = value(mv.dst);
         if (!((dstOp.kind === "mem" && dstOp.width === 1) || dstOp.kind === "reg8")) continue;
-        const emitter = byteRmwEmit(ext, op, trunc, dstOp, [mv]);
+        const emitter = byteRmwEmit(a, b, trunc, dstOp, [mv]);
         if (!emitter) continue;
-        for (const x of [ext, op, trunc]) skipped.add(x);
+        for (const x of [a, b, trunc]) skipped.add(x);
         special.set(mv, emitter);
       }
       // 3-instruction in-place byte RMW `[ext, op, trunc]` where `trunc.dst === ext.src`
@@ -4140,22 +6657,29 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           access.kind !== "load-far" ||
           !sole(add.dst, access.off) ||
           !(segMov ? sole(segMov.dst, access.seg) : sole(hi.dst, access.seg)) ||
-          explicitFarPairs.has(access) ||
+          explicitFarPairs.has(access) || plannedBranchLoad?.load === access ||
           [lo, hi, add, ...(segMov ? [segMov] : []), access].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x) || hints.listForNode(x.origin.nodeId).some(h => h.key === "seg"))) continue;
       const idxVal = sole(lo.dst, add.left) ? add.right : sole(lo.dst, add.right) ? add.left : undefined;
       if (!idxVal) continue;
       const idxOp = value(idxVal);
-      if (idxOp.kind !== "reg16" || (idxOp.reg !== "si" && idxOp.reg !== "di")) continue;
       const data = value(access.dst);
+      const idxReg = idxOp.kind === "reg16" && (idxOp.reg === "si" || idxOp.reg === "di") ? idxOp.reg :
+        idxOp.kind === "mem" && idxOp.base === "bp" && !idxOp.index && idxOp.width === 2 &&
+          [lo, hi, add, ...(segMov ? [segMov] : []), access].every(n => !rtlSliceInsts.has(n))
+          ? (["si", "di"] as const).find(r => alloc.frameContract.saves.includes(r) &&
+              !lanesOfReg(r).some(l => currentBlockInstLive.get(access)?.has(l) && !operandLanes(data).includes(l)))
+          : undefined;
+      if (!idxReg) continue;
       const bxLiveAfter = currentBlockInstLive.get(access)?.has("bl") || currentBlockInstLive.get(access)?.has("bh");
       const baseReg: "bx" | undefined = (!bxLiveAfter || overlaps(data, reg("bx"))) ? "bx" : undefined;
       if (!baseReg) continue;
-      const mem: MirMemOperand = { kind: "mem", width: access.width, base: baseReg, index: idxOp.reg, seg: "es", disp: access.disp };
+      const mem: MirMemOperand = { kind: "mem", width: access.width, base: baseReg, index: idxReg, seg: "es", disp: access.disp };
       if (validateMirEffectiveAddress(mem)) continue;
       skipped.add(lo); skipped.add(hi); skipped.add(add);
       if (segMov) skipped.add(segMov);
       special.set(access, () => {
         emit("les", [reg(baseReg), { kind: "mem", width: 2, disp: lo.address }]);
+        if (idxOp.kind === "mem") move(reg(idxReg), idxOp);
         move(data, mem);
         currentEs = holdsEs(segmentKey(access.segKeyId));
         esDefined = true;
@@ -4179,6 +6703,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           !sole(lo.dst, access.off) || !sole(hi.dst, access.seg) ||
           explicitFarPairs.has(access) ||
           [lo, hi, access].some(x => skipped.has(x) || hasMemoryHint(x) || hints.listForNode(x.origin.nodeId).some(h => h.key === "seg"))) continue;
+      if (plannedBranchLoad?.load === access ||
+          (!preservesLegacyLirEncoding(lir) && (foldsByBlock.get(id) ?? []).some(f => f.kind === "far-alu" && f.load === access))) {
+        skipped.add(lo); skipped.add(hi);
+        const pair = { off: { kind: "mem", width: 2, disp: lo.address },
+          seg: { kind: "mem", width: 2, disp: hi.address } } as const;
+        explicitFarPairs.set(access, pair);
+        if (plannedBranchLoad?.load !== access) special.set(access, () => selectFar(access, undefined, pair));
+        continue;
+      }
       const base = value(access.off), data = value(access.dst);
       if (base.kind !== "reg16" || !BASE_REGS.some(r => r === base.reg)) continue;
       skipped.add(lo); skipped.add(hi);
@@ -4198,7 +6731,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const [lo, hi, first, second] = block.insts.slice(i, i + 4);
       if (lo.kind !== "load-global" || hi.kind !== "load-global" || lo.volatile || hi.volatile ||
           lo.width !== 2 || hi.width !== 2 || hi.address !== lo.address + 2 ||
-          first.kind !== "load-far" || second.kind !== "load-far" || first.width !== 2 || second.width !== 2 ||
+          first.kind !== "load-far" || second.kind !== "load-far" || plannedBranchLoad?.load === second || first.width !== 2 || second.width !== 2 ||
           second.disp !== first.disp + 2 || !sameValue(lo.dst, first.off) || !sameValue(lo.dst, second.off) ||
           !sameValue(hi.dst, first.seg) || !sameValue(hi.dst, second.seg) ||
           lo.dst.kind !== "vreg" || hi.dst.kind !== "vreg" || uses.get(lo.dst.id) !== 2 || uses.get(hi.dst.id) !== 2 ||
@@ -4217,7 +6750,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     }
     let foldedCompare: { side: "left" | "right"; load: FoldLoad } | undefined;
     let foldedFarCompare: { load: Extract<LirInst, { kind: "load-far" }>; side: "left" | "right" } | undefined;
-    let foldedEsCompare: { mem: MirMemOperand; side: "left" | "right" } | undefined;
+    let foldedEsCompare: { mem: MirMemOperand; offset?: MirOperand; side: "left" | "right"; explicitDs?: true } | undefined;
     let foldedEsTest: MirMemOperand | undefined;
     if (!preservesLegacyLirEncoding(lir) && block.term.kind === "branch-cmp" &&
         ((block.term.compareNodeId !== undefined && hints.peek("select", block.term.compareNodeId, "flags") === "reuse") ||
@@ -4230,7 +6763,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       for (let k = block.insts.length - 1; k >= 0 && reuseRoots.size > 0; k--) {
         const cand = block.insts[k];
         if ((cand.kind === "load-far" || cand.kind === "load-global" || cand.kind === "load-ind" ||
-             (cand.kind === "intrinsic" && (cand.name === "dos_es_load8" || cand.name === "dos_es_load16")) ||
+             (cand.kind === "intrinsic" && (cand.name === "dos_es_load8" || cand.name === "dos_es_load16" ||
+              cand.name === "dos_ss_load8" || cand.name === "dos_ss_load16")) ||
              cand.kind === "alu" || cand.kind === "extend") &&
             "dst" in cand && cand.dst?.kind === "vreg" && reuseRoots.has(cand.dst.id) &&
             uses.get(cand.dst.id) === 1 && !skipped.has(cand)) {
@@ -4265,15 +6799,23 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
     }
     const farLoad = block.insts.at(-1);
-    if (!preservesLegacyLirEncoding(lir) && explicitEsObserved && block.term.kind === "branch-test" &&
-        farLoad?.kind === "intrinsic" && (farLoad.name === "dos_es_load8" || farLoad.name === "dos_es_load16") &&
+    const isExplicitSegLoad = (inst: LirInst | undefined): inst is Extract<LirInst, { kind: "intrinsic" }> =>
+      inst?.kind === "intrinsic" &&
+      (inst.name === "dos_es_load8" || inst.name === "dos_es_load16" ||
+       inst.name === "dos_ss_load8" || inst.name === "dos_ss_load16" ||
+       inst.name === "dos_ds_load16");
+    if (!preservesLegacyLirEncoding(lir) && (explicitEsObserved || explicitSsObserved) && block.term.kind === "branch-test" &&
+        isExplicitSegLoad(farLoad) &&
         farLoad.dst && !skipped.has(farLoad) && !hasMemoryHint(farLoad) &&
         sole(farLoad.dst, block.term.left) && block.term.mask.kind === "imm") {
+      const segName: "es" | "ss" = farLoad.name.startsWith("dos_ss_") ? "ss" : "es";
       let mem = explicitEsMem.get(farLoad);
       if (!mem && !special.has(farLoad)) {
         const baseOp = value(farLoad.args[0]);
         if (baseOp.kind === "reg16" && BASE_REGS.includes(baseOp.reg as typeof BASE_REGS[number])) {
-          mem = { kind: "mem", width: farLoad.name === "dos_es_load8" ? 1 : 2, seg: "es", base: baseOp.reg as "bx" | "si" | "di", disp: 0 };
+          mem = { kind: "mem", width: farLoad.name.endsWith("8") ? 1 : 2, seg: segName, base: baseOp.reg as "bx" | "si" | "di", disp: 0 };
+        } else if (baseOp.kind === "imm") {
+          mem = { kind: "mem", width: farLoad.name.endsWith("8") ? 1 : 2, seg: segName, disp: baseOp.value & 65535 };
         }
       }
       if (mem) {
@@ -4282,9 +6824,10 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         skipped.add(farLoad);
       }
     }
-    if (!preservesLegacyLirEncoding(lir) && explicitEsObserved && block.term.kind === "branch-cmp" &&
-        farLoad?.kind === "intrinsic" && (farLoad.name === "dos_es_load8" || farLoad.name === "dos_es_load16") &&
+    if (!preservesLegacyLirEncoding(lir) && (explicitEsObserved || explicitSsObserved || farLoad?.name === "dos_ds_load16") && block.term.kind === "branch-cmp" &&
+        isExplicitSegLoad(farLoad) &&
         farLoad.dst && !skipped.has(farLoad) && !hasMemoryHint(farLoad)) {
+      const segName: "es" | "ss" | undefined = farLoad.name.startsWith("dos_ss_") ? "ss" : farLoad.name.startsWith("dos_es_") ? "es" : undefined;
       const side = sole(farLoad.dst, block.term.left) ? "left" : sole(farLoad.dst, block.term.right) ? "right" : undefined;
       if (side) {
         const other = side === "left" ? block.term.right : block.term.left;
@@ -4293,16 +6836,22 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (!mem && !special.has(farLoad)) {
           const baseOp = value(farLoad.args[0]);
           if (baseOp.kind === "reg16" && BASE_REGS.includes(baseOp.reg as typeof BASE_REGS[number])) {
-            mem = { kind: "mem", width: farLoad.name === "dos_es_load8" ? 1 : 2, seg: "es", base: baseOp.reg as "bx" | "si" | "di", disp: 0 };
+            mem = { kind: "mem", width: farLoad.name.endsWith("8") ? 1 : 2, ...(segName ? { seg: segName } : {}), base: baseOp.reg as "bx" | "si" | "di", disp: 0 };
+          } else if (baseOp.kind === "imm") {
+            mem = { kind: "mem", width: farLoad.name.endsWith("8") ? 1 : 2, ...(segName ? { seg: segName } : {}), disp: baseOp.value & 65535 };
           }
         }
-        const immOk = other.kind === "imm" && (farLoad.name === "dos_es_load16" ||
+        const immOk = other.kind === "imm" && (farLoad.name.endsWith("16") ||
           (other.value >= (farLoad.dst.signed ? -128 : 0) && other.value <= (farLoad.dst.signed ? 127 : 255)));
-        if (mem && (immOk || isRegister(value(other))) &&
+        const planned = plannedBranchLoad?.load === farLoad;
+        const stagedOffset = esCompareOffsets.get(farLoad);
+        const offset = planned && !mem && !special.has(farLoad) ? stagedOffset?.offset ?? value(farLoad.args[0]) : undefined;
+        if (offset) mem = { kind: "mem", width: 2, seg: "es", disp: stagedOffset?.disp ?? 0 };
+        if (mem && (immOk || isRegister(value(other)) || planned) &&
             (!cmpForm || ["cmp-zero", "imm8", "imm16", "dir-rm"].includes(cmpForm)) &&
             !(cmpForm && side === "right") &&
             !(cmpForm === "dir-rm" && (other.kind === "imm" || !isRegister(value(other))))) {
-          foldedEsCompare = { mem, side };
+          foldedEsCompare = { mem, offset, side, ...(segName === undefined ? { explicitDs: true as const } : {}) };
           special.delete(farLoad);
           skipped.add(farLoad);
         }
@@ -4323,17 +6872,22 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
     }
     if (block.term.kind === "branch-cmp" && farLoad?.kind === "load-far" && !hasMemoryHint(farLoad)) {
+      const cmpForm = formFor(block.term.compareNodeId, block.term.controlNodeId);
       if (farLoad.width === 1 && !skipped.has(farLoad) && (!special.has(farLoad) || explicitFarPairs.has(farLoad)) &&
           sole(farLoad.dst, block.term.left) && block.term.right.kind === "imm" &&
-          block.term.right.value === 0 && formFor(block.term.compareNodeId, block.term.controlNodeId) === "cmp-zero") {
+          ((block.term.right.value === 0 && cmpForm === "cmp-zero") ||
+           (!preservesLegacyLirEncoding(lir) && block.term.right.value !== 0 && !cmpForm &&
+            block.term.right.value >= (farLoad.dst.signed ? -128 : 0) &&
+            block.term.right.value <= (farLoad.dst.signed ? 127 : 255)))) {
         foldedFarCompare = { load: farLoad, side: "left" };
         skipped.add(farLoad);
-      } else if (!preservesLegacyLirEncoding(lir) && farLoad.width === 2 && !skipped.has(farLoad) && !special.has(farLoad)) {
+      } else if (!preservesLegacyLirEncoding(lir) && farLoad.width === 2 && !skipped.has(farLoad) &&
+          (!special.has(farLoad) || explicitFarPairs.has(farLoad))) {
         const side = sole(farLoad.dst, block.term.left) ? "left" : sole(farLoad.dst, block.term.right) ? "right" : undefined;
         if (side) {
           const other = side === "left" ? block.term.right : block.term.left;
           const cmpForm = formFor(block.term.compareNodeId, block.term.controlNodeId);
-          if ((other.kind === "imm" || isRegister(value(other))) && (!cmpForm || cmpForm === "dir-rm") &&
+          if ((other.kind === "imm" || isRegister(value(other)) || plannedBranchLoad?.load === farLoad) && (!cmpForm || cmpForm === "dir-rm") &&
               !(cmpForm && side === "right") &&
               !(cmpForm === "dir-rm" && (other.kind === "imm" || !isRegister(value(other))))) {
             foldedFarCompare = { load: farLoad, side };
@@ -4375,6 +6929,30 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
     }
     for (const fold of foldsByBlock.get(id) ?? []) {
+      if (fold.kind === "far-alu") {
+        const { load, alu, side } = fold;
+        const dst = value(alu.dst), other = value(side === "left" ? alu.right : alu.left);
+        if (skipped.has(load) || skipped.has(alu) || special.has(alu) ||
+            (special.has(load) && !explicitFarPairs.has(load)) ||
+            hasMemoryHint(load) || hasMemoryHint(alu) ||
+            dst.kind !== "reg16" || other.kind !== "reg16" ||
+            // DS scopes cannot borrow DS for an arbitrary folded consumer.
+            [load.hintNodeId, load.origin.nodeId].some(n => n !== undefined && hints.peek("select", n, "seg") === "ds")) continue;
+        const pair = explicitFarPairs.get(load);
+        const off = pair?.off ?? value(load.off), seg = pair?.seg ?? value(load.seg);
+        const inputs = [other, dst];
+        const baseAllowed = (base: MirOperand) => base.kind === "reg16" &&
+          BASE_REGS.some(r => r === base.reg) && !inputs.some(op => overlaps(base, op));
+        // Retain the ordinary load when the ALU operands leave no legal
+        // effective-address register for the far access.
+        if (!(baseAllowed(off) || pair && baseAllowed(value(load.off)) ||
+              BASE_REGS.some(r => ![off, seg, ...inputs].some(op => overlaps(reg(r), op))))) continue;
+        skipped.add(load);
+        special.set(alu, () => {
+          selectFar(load, mem => selectAlu(alu, undefined, { left: other, right: mem }), pair, inputs);
+        });
+        continue;
+      }
       const rmwOwnHint = fold.kind === "rmw" && !preservesLegacyLirEncoding(lir) &&
         ["inc", "dec"].includes(formFor(fold.alu.hintNodeId, fold.alu.origin.nodeId) ?? "");
       if ((!rmwOwnHint && hasMemoryHint(fold.load)) || skipped.has(fold.load) || special.has(fold.load)) continue;
@@ -4385,7 +6963,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           const termBr = hints.listForNode(block.term.controlNodeId ?? 0).find(h => h.key === "branch")?.value;
           if (nextBlockId !== block.term.falseTarget ||
               (predecessors.get(block.term.falseTarget)?.length ?? 0) !== 1 ||
-              termBr === "near" || value(other).kind === "mem") continue;
+              (preservesLegacyLirEncoding(lir) && termBr === "near") || value(other).kind === "mem") continue;
         }
         if (other.kind !== "imm" && !isRegister(value(other)) && fold.load.kind !== "load-global") continue;
         if (fold.load.kind === "load-ind" &&
@@ -4430,6 +7008,32 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       } else if (fold.kind === "test" && block.term.kind === "branch-test") {
         const other = fold.side === "left" ? block.term.mask : block.term.left;
         if (other.kind !== "imm" && !isRegister(value(other))) continue;
+        if (fold.load.kind === "load-ind") {
+          const idxAdd = indexedAdds.get(fold.load);
+          if (idxAdd) {
+            const arr = isStackArrayVal(idxAdd.left) ? idxAdd.left : isStackArrayVal(idxAdd.right) ? idxAdd.right : undefined;
+            if (arr) {
+              if (skipped.has(idxAdd) || hasMemoryHint(idxAdd) || (idxAdd.dst.kind === "vreg" && uses.get(idxAdd.dst.id) !== 1)) continue;
+              const slot = value(arr);
+              const offset = value(arr === idxAdd.left ? idxAdd.right : idxAdd.left);
+              if (slot.kind !== "mem" || slot.base !== "bp" || slot.index ||
+                  offset.kind !== "reg16" || (offset.reg !== "si" && offset.reg !== "di")) continue;
+              skipped.add(idxAdd);
+              indexed.set(fold.load, { kind: "mem", width: fold.load.width, base: "bp", index: offset.reg,
+                disp: slot.disp + fold.load.disp });
+            } else if (!preservesLegacyLirEncoding(lir) && !skipped.has(idxAdd) && !hasMemoryHint(idxAdd) &&
+                (idxAdd.dst.kind !== "vreg" || uses.get(idxAdd.dst.id) === 1)) {
+              const ea = effectiveAddress(value(idxAdd.left), value(idxAdd.right));
+              if (ea && ea.base === "bx" && ea.index) {
+                const mem: MirMemOperand = { ...ea, width: fold.load.width, disp: fold.load.disp };
+                if (!validateMirEffectiveAddress(mem)) {
+                  skipped.add(idxAdd);
+                  indexed.set(fold.load, mem);
+                }
+              }
+            }
+          }
+        }
         skipped.add(fold.load);
         foldedCompare = { side: fold.side, load: fold.load };
       } else if (fold.kind === "rmw") {
@@ -4484,10 +7088,51 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         skipped.add(fold.load);
         skipped.add(fold.store);
         foldedAlu.set(fold.alu, { load: fold.load, rhs: value(fold.rhs), rmw: true });
+      } else if (fold.kind === "rmw-shift") {
+        // `shl/shr/sar word [mem], imm` for a word read, shifted by a
+        // constant and stored back to the same global or indexed element.
+        const { load, shift, store } = fold;
+        if (hasMemoryHint(store) || hasMemoryHint(shift) || special.has(store) ||
+            skipped.has(shift) || special.has(shift) || skipped.has(store)) continue;
+        let mem: MirMemOperand | undefined;
+        const idxAdd = load.kind === "load-ind" ? indexedAdds.get(load) : undefined;
+        if (idxAdd) {
+          if (skipped.has(idxAdd) || special.has(idxAdd) || hasMemoryHint(idxAdd) ||
+              idxAdd.dst.kind === "vreg" && uses.get(idxAdd.dst.id) !== 2) continue;
+          const arr = isStackArrayVal(idxAdd.left) ? idxAdd.left : isStackArrayVal(idxAdd.right) ? idxAdd.right : undefined;
+          if (arr) {
+            const slot = value(arr);
+            const offset = value(arr === idxAdd.left ? idxAdd.right : idxAdd.left);
+            if (slot.kind === "mem" && slot.base === "bp" && !slot.index &&
+                offset.kind === "reg16" && (offset.reg === "si" || offset.reg === "di"))
+              mem = { kind: "mem", width: 2, base: "bp", index: offset.reg, disp: slot.disp + load.disp };
+          } else {
+            const ea = effectiveAddress(value(idxAdd.left), value(idxAdd.right));
+            if (ea && ea.base === "bx" && ea.index) mem = { ...ea, width: 2, disp: load.disp };
+          }
+          if (!mem || validateMirEffectiveAddress(mem)) continue;
+          skipped.add(idxAdd);
+        } else {
+          mem = directMem(load);
+          if (!mem) continue;
+        }
+        const target = mem;
+        const count = value(shift.count);
+        skipped.add(load);
+        skipped.add(store);
+        special.set(shift, () => {
+          takePad(...[shift.hintNodeId, shift.origin.nodeId].filter(n => n !== undefined && !termPadNodes.has(n)));
+          emit(shift.op, [target, count]);
+        });
       } else if (fold.kind === "alu") {
         if (hasMemoryHint(fold.alu) || !isRegister(value(fold.alu.dst))) continue;
         const other = value(fold.side === "left" ? fold.alu.right : fold.alu.left);
-        if (!isRegister(other) || fold.alu.op === "-" && fold.side === "left") continue;
+        // `frame_var - global` loads the frame word into the result register
+        // and subtracts the global directly from memory.
+        const frameMinusGlobal = !preservesLegacyLirEncoding(lir) && fold.load.kind === "load-global" &&
+          fold.alu.op === "-" && fold.side === "right" && fold.load.width === 2 && !isStackArrayVal(fold.alu.left) &&
+          other.kind === "mem" && other.base === "bp" && !other.index && other.width === 2;
+        if (!isRegister(other) && !frameMinusGlobal || fold.alu.op === "-" && fold.side === "left") continue;
         if (fold.load.kind === "load-ind") {
           const idxAdd = indexedAdds.get(fold.load);
           const arr = idxAdd ? (isStackArrayVal(idxAdd.left) ? idxAdd.left : isStackArrayVal(idxAdd.right) ? idxAdd.right : undefined) : undefined;
@@ -4497,6 +7142,21 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             if (slot.kind === "mem" && slot.base === "bp" && !slot.index && offsetVal.kind === "imm") {
               const disp = ((slot.disp + offsetVal.value + fold.load.disp) << 16) >> 16;
               const mem: MirMemOperand = { kind: "mem", width: fold.load.width, base: "bp", disp };
+              if (!validateMirEffectiveAddress(mem) && !overlaps(value(fold.alu.dst), mem)) {
+                skipped.add(idxAdd);
+                indexed.set(fold.load, mem);
+                skipped.add(fold.load);
+                foldedAlu.set(fold.alu, { load: fold.load, rhs: other, rmw: false });
+                continue;
+              }
+            }
+          }
+          if (!preservesLegacyLirEncoding(lir) && idxAdd && !arr && !skipped.has(idxAdd) && !hasMemoryHint(idxAdd)) {
+            const leftOp = value(idxAdd.left), rightOp = value(idxAdd.right);
+            const bx = leftOp.kind === "reg16" && leftOp.reg === "bx" ? leftOp : rightOp.kind === "reg16" && rightOp.reg === "bx" ? rightOp : undefined;
+            const idxOp = bx === leftOp ? rightOp : bx === rightOp ? leftOp : undefined;
+            if (bx && idxOp?.kind === "reg16" && (idxOp.reg === "si" || idxOp.reg === "di")) {
+              const mem: MirMemOperand = { kind: "mem", width: fold.load.width, base: "bx", index: idxOp.reg, disp: fold.load.disp };
               if (!validateMirEffectiveAddress(mem) && !overlaps(value(fold.alu.dst), mem)) {
                 skipped.add(idxAdd);
                 indexed.set(fold.load, mem);
@@ -4587,6 +7247,40 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       skipped.add(add);
       indexed.set(access, mem);
     }
+    // Fold `[load-byte?, zext, alu("&", imm 0..255, form=imm16)]` directly into
+    // `mov low, src; and dst, imm` (omitting dead `sub high, high` since the 16-bit
+    // immediate mask clears the high byte; verifyMir proves high-lane definedness).
+    // Must run BEFORE `[load-byte, zext]` so `ext` is not marked `special` first.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const [ext, al] = block.insts.slice(i, i + 2);
+      const inSlice = rtlSliceInsts.has(ext) && rtlSliceInsts.has(al);
+      const busy = (x: LirInst) => inSlice
+        ? (!rtlSliceInsts.has(x) || sliceFolded.has(x) || special.has(x))
+        : (skipped.has(x) || special.has(x));
+      if (ext.kind !== "extend" || ext.mode !== "zext" || ext.src.width !== 1 || ext.dst.width !== 2 ||
+          al.kind !== "alu" || al.op !== "&" || al.dst.width !== 2 ||
+          busy(ext) || busy(al) || hasMemoryHint(ext)) continue;
+      const andForm = formFor(al.hintNodeId, al.origin.nodeId);
+      if (andForm !== "imm16" && andForm !== "imm8") continue;
+      const mask = sole(ext.dst, al.left) ? al.right : sole(ext.dst, al.right) ? al.left : undefined;
+      const dst = value(al.dst);
+      if (!mask || mask.kind !== "imm" || mask.value < 0 || mask.value > (andForm === "imm8" ? 127 : 255) ||
+          dst.kind !== "reg16" || !REG16_LOW8[dst.reg]) continue;
+      const prev = i > 0 ? block.insts[i - 1] : undefined;
+      const loadMem = prev && (prev.kind === "load-ind" || prev.kind === "load-global") &&
+        !prev.volatile && prev.width === 1 && sole(prev.dst, ext.src) &&
+        !busy(prev) && !hasMemoryHint(prev)
+        ? (indexed.get(prev) ?? directMem(prev)) : undefined;
+      const srcOp = loadMem ?? value(ext.src);
+      if (loadMem && prev) { skipped.add(prev); sliceFolded.add(prev); }
+      skipped.add(ext); sliceFolded.add(ext);
+      special.set(al, () => {
+        takePad(al.origin.nodeId);
+        const taken = takeForm(al.hintNodeId, al.origin.nodeId);
+        move(reg(REG16_LOW8[dst.reg]!), srcOp);
+        emit("and", [dst, imm(mask.value)], taken?.value === "imm8" ? { immWidth: 1 } : dst.reg === "ax" ? undefined : { immWidth: 2 });
+      });
+    }
     // Explicit unsigned-byte widening can consume a single-use adjacent
     // byte load in the allocated word's own low lane. This matters for a
     // pinned CX/DX/BX result, where otherwise AL is loaded and copied.
@@ -4619,6 +7313,19 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         else if (!taken) elidableZextHighZeros.add(insts.at(-1)!);
       });
     }
+    // Fold `[extend(trunc, 2->1, src=reg16 with low8), store-ind(width=1)]`
+    // directly into `mov byte [mem], low8(src)` without a redundant temp reg move.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const [ext, st] = block.insts.slice(i, i + 2);
+      if (ext.kind !== "extend" || ext.mode !== "trunc" || ext.src.width !== 2 || ext.dst.width !== 1 ||
+          st.kind !== "store-ind" || st.volatile || st.width !== 1 || !sole(ext.dst, st.src) ||
+          [ext, st].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
+      const srcOp = value(ext.src);
+      const mem = indexed.get(st) ?? directMem(st);
+      if (srcOp.kind !== "reg16" || !REG16_LOW8[srcOp.reg] || !mem) continue;
+      skipped.add(ext);
+      special.set(st, () => move(mem, reg(REG16_LOW8[srcOp.reg]!)));
+    }
     // Fold `[load-byte, zext, mov(reg16, zext.dst)]` directly into the target
     // word register's low/high halves (e.g. `mov cl, [bx+2]; sub.r ch, ch` or
     // `mov bl, [bx+disp]; sub.r bh, bh`), avoiding a temporary AX/DX copy.
@@ -4636,39 +7343,6 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         move(reg(low), mem);
         emit(defaultRegDir === "r" ? "sub" : "xor", [high, high]);
         elidableZextHighZeros.add(insts.at(-1)!);
-      });
-    }
-    // Fold `[load-byte?, zext, alu("&", imm 0..255, form=imm16)]` directly into
-    // `mov low, src; and dst, imm` (omitting dead `sub high, high` since the 16-bit
-    // immediate mask clears the high byte; verifyMir proves high-lane definedness).
-    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
-      const [ext, al] = block.insts.slice(i, i + 2);
-      const inSlice = rtlSliceInsts.has(ext) && rtlSliceInsts.has(al);
-      const busy = (x: LirInst) => inSlice
-        ? (!rtlSliceInsts.has(x) || sliceFolded.has(x) || special.has(x))
-        : (skipped.has(x) || special.has(x));
-      if (ext.kind !== "extend" || ext.mode !== "zext" || ext.src.width !== 1 || ext.dst.width !== 2 ||
-          al.kind !== "alu" || al.op !== "&" || al.dst.width !== 2 ||
-          busy(ext) || busy(al) || hasMemoryHint(ext)) continue;
-      const andForm = formFor(al.hintNodeId, al.origin.nodeId);
-      if (andForm !== "imm16" && andForm !== "imm8") continue;
-      const mask = sole(ext.dst, al.left) ? al.right : sole(ext.dst, al.right) ? al.left : undefined;
-      const dst = value(al.dst);
-      if (!mask || mask.kind !== "imm" || mask.value < 0 || mask.value > (andForm === "imm8" ? 127 : 255) ||
-          dst.kind !== "reg16" || !REG16_LOW8[dst.reg]) continue;
-      const prev = i > 0 ? block.insts[i - 1] : undefined;
-      const loadMem = prev && (prev.kind === "load-ind" || prev.kind === "load-global") &&
-        !prev.volatile && prev.width === 1 && sole(prev.dst, ext.src) &&
-        !busy(prev) && !hasMemoryHint(prev)
-        ? (indexed.get(prev) ?? directMem(prev)) : undefined;
-      const srcOp = loadMem ?? value(ext.src);
-      if (loadMem && prev) { skipped.add(prev); sliceFolded.add(prev); }
-      skipped.add(ext); sliceFolded.add(ext);
-      special.set(al, () => {
-        takePad(al.origin.nodeId);
-        const taken = takeForm(al.hintNodeId, al.origin.nodeId);
-        move(reg(REG16_LOW8[dst.reg]!), srcOp);
-        emit("and", [dst, imm(mask.value)], taken?.value === "imm8" ? { immWidth: 1 } : dst.reg === "ax" ? undefined : { immWidth: 2 });
       });
     }
     // Fold `[alu(+)?, load-byte(!volatile), mul(1x1->2, other=imm)]` directly into
@@ -4712,34 +7386,100 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         });
       });
     }
-    // Fold `[load-global(width=2, !volatile), mul(width=2)]`:
-    //  - If the other operand is an immediate and `dst` is reg16: 3-op `imul dst, word [addr], imm` (5 B vs 6 B)
-    //  - If the other operand is already in `ax`: 1-op `imul/mul word [addr]` (4 B vs 6 B)
+    // Fold `[load-global(w=2, !volatile) | load-ind(w=2, !volatile), divmod(w=2)]`
+    // directly into `cwd/xor dx,dx; idiv/div word [mem]` without staging the divisor in a register.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const [load, dm] = block.insts.slice(i, i + 2);
+      if ((load.kind !== "load-global" && load.kind !== "load-ind") || load.volatile || load.width !== 2 ||
+          dm.kind !== "divmod" || dm.right.width !== 2 || !sole(load.dst, dm.right) ||
+          [load, dm].some(x => skipped.has(x) || special.has(x)) || hasMemoryHint(load)) continue;
+      const mem = load.kind === "load-global"
+        ? ({ kind: "mem", width: 2, disp: load.address } as MirMemOperand)
+        : (indexed.get(load) ?? directMem(load));
+      if (!mem) continue;
+      // Avoid clobbering base/index register of `mem` when `divmod` writes AX/DX.
+      if (overlaps(reg("ax"), mem) || overlaps(reg("dx"), mem)) continue;
+      skipped.add(load);
+      special.set(dm, () => {
+        takePad(dm.origin.nodeId);
+        selectDivmod(dm, takeForm(undefined, dm.origin.nodeId), mem);
+      });
+    }
+    // Fold `[load-global | load-ind | dos_es_load16 | load-far (width=2, !volatile), mul(width=2)]`:
+    //  - If the other operand is an immediate and `dst` is reg16: 3-op `imul dst, word [mem], imm`
+    //  - If the other operand is already in `ax`: 1-op `imul/mul word [mem]`
     if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
       const [load, mul] = block.insts.slice(i, i + 2);
-      if (load.kind !== "load-global" || load.volatile || load.width !== 2 ||
-          mul.kind !== "mul" || mul.dst.width !== 2 ||
-          skipped.has(load) || special.has(load) || skipped.has(mul) || special.has(mul) ||
+      if (mul.kind !== "mul" || mul.dst.width !== 2 ||
+          skipped.has(load) || skipped.has(mul) || special.has(mul) ||
           hasMemoryHint(load)) continue;
-      const otherVal = sole(load.dst, mul.right) ? mul.left
-        : sole(load.dst, mul.left) ? mul.right : undefined;
+      const isDirectWordLoad =
+        (load.kind === "load-global" && !load.volatile && load.width === 2 && !special.has(load)) ||
+        (load.kind === "load-ind" && !load.volatile && load.width === 2 && !special.has(load)) ||
+        (load.kind === "load-far" && load.width === 2 && (!special.has(load) || explicitFarPairs.has(load))) ||
+        (load.kind === "intrinsic" && load.name === "dos_es_load16" && !!load.dst && (!special.has(load) || explicitEsMem.has(load)));
+      if (!isDirectWordLoad) continue;
+      const loadDst = load.kind === "intrinsic" ? load.dst! : load.dst;
+      const otherVal = sole(loadDst, mul.right) ? mul.left
+        : sole(loadDst, mul.left) ? mul.right : undefined;
       if (!otherVal) continue;
       const mulForm = formFor(mul.hintNodeId, mul.origin.nodeId);
       const dst = value(mul.dst), other = value(otherVal);
-      if (other.kind === "imm" && dst.kind === "reg16" && (!mulForm || mulForm === "imul")) {
+      const resolveMem = (): MirMemOperand | undefined => {
+        if (load.kind === "load-global") return { kind: "mem", width: 2, disp: load.address };
+        if (load.kind === "load-ind") return indexed.get(load) ?? directMem(load);
+        if (load.kind === "intrinsic") {
+          const m = explicitEsMem.get(load);
+          if (m) return m;
+          const b = value(load.args[0]);
+          if (b.kind === "reg16" && BASE_REGS.includes(b.reg as typeof BASE_REGS[number])) {
+            return { kind: "mem", width: 2, seg: "es", base: b.reg as "bx" | "si" | "di", disp: 0 };
+          }
+          return undefined;
+        }
+        return undefined;
+      };
+      if (load.kind === "load-far") {
+        if (other.kind === "imm" && dst.kind === "reg16" && (!mulForm || mulForm === "imul")) {
+          skipped.add(load);
+          special.set(mul, () => {
+            takePad(mul.hintNodeId, mul.origin.nodeId);
+            takeForm(mul.hintNodeId, mul.origin.nodeId);
+            selectFar(load, mem => emit("imul", [dst, mem, other]), explicitFarPairs.get(load), [dst]);
+          });
+          continue;
+        }
+        if (mulForm || !same(other, reg("ax"))) continue;
         skipped.add(load);
         special.set(mul, () => {
+          takePad(mul.hintNodeId, mul.origin.nodeId);
+          selectFar(load, mem => {
+            implicit(dst, reg("ax"), ["ax", "dx"], [other, mem], () => {
+              move(reg("ax"), other);
+              emit(mul.signed ? "imul" : "mul", [mem]);
+            });
+          }, explicitFarPairs.get(load), [other, dst]);
+        });
+        continue;
+      }
+      const mem = resolveMem();
+      if (!mem) continue;
+      if (other.kind === "imm" && dst.kind === "reg16" && (!mulForm || mulForm === "imul")) {
+        skipped.add(load);
+        if (load.kind === "intrinsic") special.delete(load);
+        special.set(mul, () => {
+          takePad(mul.hintNodeId, mul.origin.nodeId);
           takeForm(mul.hintNodeId, mul.origin.nodeId);
-          const mem: MirMemOperand = { kind: "mem", width: 2, disp: load.address };
           emit("imul", [dst, mem, other]);
         });
         continue;
       }
       if (mulForm || !same(other, reg("ax"))) continue;
       skipped.add(load);
+      if (load.kind === "intrinsic") special.delete(load);
       special.set(mul, () => {
-        const mem: MirMemOperand = { kind: "mem", width: 2, disp: load.address };
-        implicit(dst, reg("ax"), ["ax", "dx"], [other], () => {
+        takePad(mul.hintNodeId, mul.origin.nodeId);
+        implicit(dst, reg("ax"), ["ax", "dx"], [other, mem], () => {
           move(reg("ax"), other);
           emit(mul.signed ? "imul" : "mul", [mem]);
         });
@@ -4747,22 +7487,49 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     }
     // Fold `[load-global(width=2, !volatile), mul-wide(widening16=true)]` into
     // `mov ax, other; imul/mul word [addr]` directly without staging the global in BX.
+    // An indexed (`[bx+disp]`, `[bp+si+disp]`, ...) right operand is
+    // folded the same way, keeping the left operand's evaluation in AX.
     if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
       const [load, mul] = block.insts.slice(i, i + 2);
-      if (load.kind !== "load-global" || load.volatile || load.width !== 2 ||
+      // F51c: the same fold applies when both sit inside one RTL call
+      // argument slice (for example a long-divide numerator).
+      const inSlice = rtlSliceInsts.has(load) && rtlSliceInsts.has(mul);
+      const busy = (x: LirInst) => inSlice ? (sliceFolded.has(x) || special.has(x)) : (skipped.has(x) || special.has(x));
+      if ((load.kind !== "load-global" && load.kind !== "load-ind") || load.volatile || load.width !== 2 ||
           mul.kind !== "mul-wide" || !mul.widening16 ||
-          skipped.has(load) || special.has(load) || skipped.has(mul) || special.has(mul) ||
+          (inSlice ? busy(load) : skipped.has(load)) || busy(mul) ||
           hasMemoryHint(load) || hasMemoryHint(mul)) continue;
       const otherVal = sole(load.dst, mul.rightLo) ? mul.leftLo
-        : sole(load.dst, mul.leftLo) ? mul.rightLo : undefined;
+        : load.kind === "load-global" && sole(load.dst, mul.leftLo) ? mul.rightLo : undefined;
       if (!otherVal) continue;
+      let mem: MirMemOperand | undefined;
+      if (load.kind === "load-global") {
+        if (special.has(load)) continue;
+        mem = { kind: "mem", width: 2, disp: load.address };
+      } else if (special.has(load)) {
+        // A single-use stack-array element whose byte offset is already
+        // resident in SI/DI is addressed as `[bp+si/di+disp]`.
+        const add = indexedAdds.get(load);
+        const arr = add && (isStackArrayVal(add.left) ? add.left : isStackArrayVal(add.right) ? add.right : undefined);
+        if (!add || !arr || add.dst.kind !== "vreg" || uses.get(add.dst.id) !== 1) continue;
+        const slot = value(arr), offset = value(arr === add.left ? add.right : add.left);
+        if (slot.kind !== "mem" || slot.base !== "bp" || slot.index ||
+            offset.kind !== "reg16" || (offset.reg !== "si" && offset.reg !== "di")) continue;
+        mem = { kind: "mem", width: 2, base: "bp", index: offset.reg, disp: slot.disp + load.disp };
+        if (validateMirEffectiveAddress(mem)) continue;
+        special.delete(load);
+      } else mem = indexed.get(load) ?? directMem(load);
+      // Plain `[bp-N]` elements stay with the deferred register-argument
+      // multiply, which schedules both frame operands after the pushes.
+      if (load.kind === "load-ind" && mem?.base === "bp" && !mem.index) continue;
+      if (!mem || overlaps(reg("ax"), mem) || overlaps(reg("dx"), mem)) continue;
       skipped.add(load);
+      if (inSlice) sliceFolded.add(load);
       special.set(mul, () => {
         const ax = reg("ax"), dx = reg("dx");
         const other = value(otherVal);
-        const mem: MirMemOperand = { kind: "mem", width: 2, disp: load.address };
         const outputs = [wordCopy(value(mul.dstLo), ax), wordCopy(value(mul.dstHi), dx)];
-        withClobbers(outputs, ["ax", "dx"], [other], () => {
+        withClobbers(outputs, ["ax", "dx"], [other, mem!], () => {
           move(ax, other);
           emit(mul.signed ? "imul" : "mul", [mem]);
         });
@@ -4784,12 +7551,46 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           busy(cmp) || busy(un) ||
           hasMemoryHint(un)) continue;
       const prevInst = i > 0 ? block.insts[i - 1] : undefined;
-      const foldedLoadMem = prevInst && (prevInst.kind === "load-global" || prevInst.kind === "load-ind") &&
+      const prevEsMem = prevInst && prevInst.kind === "intrinsic" &&
+        (prevInst.name === "dos_es_load8" || prevInst.name === "dos_es_load16") &&
+        prevInst.dst && sole(prevInst.dst, cmp.left) && cmp.right.kind === "imm" &&
+        !(inSlice ? (!rtlSliceInsts.has(prevInst) || sliceFolded.has(prevInst)) : skipped.has(prevInst)) &&
+        (!special.has(prevInst) || explicitEsMem.has(prevInst)) && !hasMemoryHint(prevInst)
+        ? (explicitEsMem.get(prevInst) ?? (() => {
+            const b = value(prevInst.args[0]);
+            return b.kind === "reg16" && BASE_REGS.includes(b.reg as typeof BASE_REGS[number])
+              ? ({ kind: "mem", width: prevInst.name === "dos_es_load8" ? 1 : 2, seg: "es", base: b.reg as "bx" | "si" | "di", disp: 0 } as MirMemOperand)
+              : undefined;
+          })())
+        : undefined;
+      const foldedFarLoad = !prevEsMem && prevInst && prevInst.kind === "load-far" &&
+        sole(prevInst.dst, cmp.left) && cmp.right.kind === "imm" &&
+        !busy(prevInst) && !hasMemoryHint(prevInst) ? prevInst : undefined;
+      const foldedLoadMem = prevEsMem ?? (prevInst && (prevInst.kind === "load-global" || prevInst.kind === "load-ind") &&
         !prevInst.volatile && sole(prevInst.dst, cmp.left) && cmp.right.kind === "imm" &&
         !busy(prevInst) && !hasMemoryHint(prevInst)
-        ? (indexed.get(prevInst) ?? directMem(prevInst)) : undefined;
-      const foldedGlobalLoad = foldedLoadMem ? prevInst : undefined;
-      const cmpLeftOp = (): MirOperand => foldedLoadMem ?? value(cmp.left);
+        ? (indexed.get(prevInst) ?? directMem(prevInst)) : undefined);
+      const foldedGlobalLoad = (foldedLoadMem || foldedFarLoad) ? prevInst : undefined;
+      const prevSubBorrow = prevInst && prevInst.kind === "alu" && prevInst.op === "-" &&
+        prevInst.dst.width === 1 && prevInst.right.kind === "imm" &&
+        prevInst.right.value >= 1 && prevInst.right.value <= 255 &&
+        sameValue(prevInst.dst, cmp.left) && cmp.op === ">=" && cmp.right.kind === "imm" &&
+        cmp.right.value === 256 - prevInst.right.value &&
+        !busy(prevInst) && !hasMemoryHint(prevInst);
+      const emitBorrowCmp = (cmpForm: Form | undefined, body: (skipCmc?: boolean) => void): void => {
+        if (prevSubBorrow && !cmpForm) {
+          // Unsigned `(x - K) >= (256 - K)` holds iff `sub r8, K` set CF=1.
+          body(true);
+        } else if (foldedFarLoad) {
+          selectFar(foldedFarLoad, mem => {
+            compare("<", false, mem, value(cmp.right), cmp.left.width, cmpForm);
+            body();
+          }, explicitFarPairs.get(foldedFarLoad));
+        } else {
+          compare("<", false, foldedLoadMem ?? value(cmp.left), value(cmp.right), cmp.left.width, cmpForm);
+          body();
+        }
+      };
       const nextInst = block.insts[i + 2];
       // Tier A1: 16-bit borrow mask followed by `and dst, (0xFF00 | imm8)` -> `sbb dst, dst; and dstLow8, imm8`
       if (nextInst && nextInst.kind === "alu" && nextInst.op === "&" && nextInst.dst.width === 2 &&
@@ -4799,14 +7600,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const andDst = value(nextInst.dst);
         if (rhsVal?.kind === "imm" && ((rhsVal.value & 0xff00) === 0xff00) &&
             andDst.kind === "reg16" && REG16_LOW8[andDst.reg]) {
-          if (foldedGlobalLoad) { skipped.add(foldedGlobalLoad); sliceFolded.add(foldedGlobalLoad); }
+          if (foldedGlobalLoad) { skipped.add(foldedGlobalLoad); sliceFolded.add(foldedGlobalLoad); if (prevEsMem) special.delete(foldedGlobalLoad); }
           skipped.add(cmp); skipped.add(un); sliceFolded.add(cmp); sliceFolded.add(un);
           special.set(nextInst, () => {
             const cmpForm = takeForm(undefined, cmp.origin.nodeId);
-            compare("<", false, cmpLeftOp(), value(cmp.right), cmp.left.width, cmpForm);
-            if (cmp.op === ">=") emit("cmc", []);
-            emit("sbb", [andDst, andDst]);
-            emit("and", [reg(REG16_LOW8[andDst.reg]!), imm(rhsVal.value & 0xff)]);
+            emitBorrowCmp(cmpForm, (skipCmc) => {
+              if (cmp.op === ">=" && !skipCmc) emit("cmc", []);
+              emit("sbb", [andDst, andDst]);
+              emit("and", [reg(REG16_LOW8[andDst.reg]!), imm(rhsVal.value & 0xff)]);
+            });
           });
           continue;
         }
@@ -4816,27 +7618,54 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           nextInst.src.width === 2 && nextInst.dst.width === 1 && sole(un.dst, nextInst.src) &&
           !busy(nextInst) && !hasMemoryHint(nextInst)) {
         const dst8 = value(nextInst.dst);
+        // F43d: `m = -(x < K); x -= K;` (unsigned byte, K = 1..255). The
+        // byte `sub x, K` sets CF exactly when `x < K`, so it replaces the
+        // compare: `sub r8, K; sbb m8, m8`. The SBB is now the final flag
+        // writer, which no later flag-reuse proof can mistake for the SUB.
+        const subInst = block.insts[i + 3];
+        const subK = cmp.right.kind === "imm" ? cmp.right.value : -1;
+        if (dst8.kind === "reg8" && cmp.op === "<" && cmp.left.width === 1 && subK >= 1 && subK <= 255 &&
+            !foldedGlobalLoad && !prevSubBorrow &&
+            subInst?.kind === "alu" && subInst.op === "-" && subInst.dst.width === 1 &&
+            sameValue(subInst.dst, cmp.left) && sameValue(subInst.left, cmp.left) &&
+            subInst.right.kind === "imm" && subInst.right.value === subK &&
+            !busy(subInst) && !hasMemoryHint(subInst) &&
+            ![subInst.origin.nodeId, subInst.hintNodeId].some(n => n !== undefined && hints.listForNode(n).length) &&
+            !formFor(undefined, cmp.origin.nodeId)) {
+          const subDst = value(subInst.dst);
+          if ((subDst.kind === "reg8" || (subDst.kind === "mem" && subDst.width === 1)) && !overlaps(subDst, dst8)) {
+            skipped.add(cmp); skipped.add(un); skipped.add(nextInst);
+            sliceFolded.add(cmp); sliceFolded.add(un); sliceFolded.add(nextInst);
+            special.set(subInst, () => {
+              emit("sub", [subDst, imm(subK)]);
+              emit("sbb", [dst8, dst8]);
+            });
+            continue;
+          }
+        }
         if (dst8.kind === "reg8") {
-          if (foldedGlobalLoad) { skipped.add(foldedGlobalLoad); sliceFolded.add(foldedGlobalLoad); }
+          if (foldedGlobalLoad) { skipped.add(foldedGlobalLoad); sliceFolded.add(foldedGlobalLoad); if (prevEsMem) special.delete(foldedGlobalLoad); }
           skipped.add(cmp); skipped.add(un); sliceFolded.add(cmp); sliceFolded.add(un);
           special.set(nextInst, () => {
             const cmpForm = takeForm(undefined, cmp.origin.nodeId);
-            compare("<", false, cmpLeftOp(), value(cmp.right), cmp.left.width, cmpForm);
-            if (cmp.op === ">=") emit("cmc", []);
-            emit("sbb", [dst8, dst8]);
+            emitBorrowCmp(cmpForm, (skipCmc) => {
+              if (cmp.op === ">=" && !skipCmc) emit("cmc", []);
+              emit("sbb", [dst8, dst8]);
+            });
           });
           continue;
         }
       }
       const dst = value(un.dst);
       if (dst.kind !== "reg16" && dst.kind !== "reg8") continue;
-      if (foldedGlobalLoad) { skipped.add(foldedGlobalLoad); sliceFolded.add(foldedGlobalLoad); }
+      if (foldedGlobalLoad) { skipped.add(foldedGlobalLoad); sliceFolded.add(foldedGlobalLoad); if (prevEsMem) special.delete(foldedGlobalLoad); }
       skipped.add(cmp); sliceFolded.add(cmp);
       special.set(un, () => {
         const cmpForm = takeForm(undefined, cmp.origin.nodeId);
-        compare("<", false, cmpLeftOp(), value(cmp.right), cmp.left.width, cmpForm);
-        if (cmp.op === ">=") emit("cmc", []);
-        emit("sbb", [dst, dst]);
+        emitBorrowCmp(cmpForm, (skipCmc) => {
+          if (cmp.op === ">=" && !skipCmc) emit("cmc", []);
+          emit("sbb", [dst, dst]);
+        });
       });
     }
     // Fold `[load-global | load-ind, cmp-val("<" | ">=", !signed, imm)]` directly
@@ -4861,13 +7690,13 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         emit(cmp.op === "<" ? "neg" : "inc", [dst]);
       });
     }
-    // Narrow promoted 8-bit bitwise NOT: `[extend(1->2), unary("~", 2), extend(trunc, 2->1)]`
-    // is bit-exact with 8-bit `not r8`, avoiding redundant `cbw; not ax`.
+    // Narrow promoted 8-bit NOT/NEG: [extend(1->2), unary(2), extend(trunc, 2->1)]
+    // has the same low byte as the byte operation, regardless of extension.
     if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
       const [ext, un, trunc] = block.insts.slice(i, i + 3);
       if (ext.kind !== "extend" || (ext.mode !== "sext" && ext.mode !== "zext") ||
           ext.src.width !== 1 || ext.dst.width !== 2 ||
-          un.kind !== "unary" || un.op !== "bitnot" || un.dst.width !== 2 ||
+          un.kind !== "unary" || (un.op !== "bitnot" && un.op !== "neg") || un.dst.width !== 2 ||
           trunc.kind !== "extend" || trunc.mode !== "trunc" || trunc.src.width !== 2 || trunc.dst.width !== 1 ||
           !sole(ext.dst, un.src) || !sole(un.dst, trunc.src) ||
           [ext, un, trunc].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
@@ -4875,7 +7704,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       skipped.add(ext); skipped.add(un);
       special.set(trunc, () => {
         move(dst8, src8);
-        emit("not", [dst8]);
+        emit(un.op === "neg" ? "neg" : "not", [dst8]);
       });
     }
     // Narrow promoted 8-bit immediate shift: `[extend(1->2), shift(shl|shr|sar, imm 0..7), extend(trunc, 2->1)]`
@@ -4949,6 +7778,65 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         emitHalf(pair.op === "add" ? "adc" : "sbb", memHi, rHi, []);
       });
     }
+    // F53e: directly bound wide loads share a single effective-address
+    // register. Both words are read before that scratch register is released.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const pair = boundWideNearLoad(lir, block, i, hints);
+      if (!pair) continue;
+      const { lo, hi } = pair;
+      if ([lo, hi].some(n => skipped.has(n) || special.has(n) || rtlSliceInsts.has(n))) continue;
+      const low = value(lo.dst), high = value(hi.dst), addr = value(lo.addr);
+      if (!same(low, reg("cx")) || !same(high, reg("si"))) continue;
+      skipped.add(lo);
+      special.set(hi, () => {
+        const loadPair = (base: "bx" | "si" | "di") => {
+          const mem: MirMemOperand = { kind: "mem", width: 2, base, disp: lo.disp };
+          move(low, mem);
+          move(high, { ...mem, disp: hi.disp });
+        };
+        if (addr.kind === "reg16" && (addr.reg === "bx" || addr.reg === "si" || addr.reg === "di")) {
+          loadPair(addr.reg);
+        } else scratch(2, [low, high, addr], tmp => {
+          move(tmp, addr);
+          loadPair(tmp.reg as "bx" | "si" | "di");
+        }, BASE_REGS);
+      });
+    }
+    // F53d: a direct half-word store through a just-computed frame
+    // address needs neither an address register nor an intermediate value.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 1 < block.insts.length; i++) {
+      const [addr, store] = block.insts.slice(i, i + 2);
+      if (addr.kind !== "mov" || !isAddrOfInst(addr) || store.kind !== "store-ind" ||
+          store.volatile || store.width !== 2 || store.src.kind !== "imm" ||
+          !sole(addr.dst, store.addr) || [addr, store].some(n =>
+            skipped.has(n) || special.has(n) || hasMemoryHint(n) || rtlSliceInsts.has(n))) continue;
+      const slot = value(addr.src);
+      if (slot.kind !== "mem" || slot.base !== "bp" || slot.index || slot.disp >= 0) continue;
+      skipped.add(addr);
+      special.set(store, () => move({...slot, disp:slot.disp + store.disp, width:2}, value(store.src)));
+    }
+    // F58c: two contiguous stores to a local wide array share a BP+SI/DI
+    // effective address. Keep SS as the implicit segment rather than
+    // materializing a near address in BX (whose default segment is DS).
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
+      const [add, lo, hi] = block.insts.slice(i, i + 3);
+      if (add.kind !== "alu" || add.op !== "+" || add.dst.kind !== "vreg" || uses.get(add.dst.id) !== 2 ||
+          lo.kind !== "store-ind" || hi.kind !== "store-ind" || lo.volatile || hi.volatile ||
+          lo.width !== 2 || hi.width !== 2 || hi.disp !== lo.disp + 2 ||
+          !sameValue(add.dst, lo.addr) || !sameValue(add.dst, hi.addr) ||
+          [add, lo, hi].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x) || rtlSliceInsts.has(x))) continue;
+      const arr = isStackArrayVal(add.left) ? add.left : isStackArrayVal(add.right) ? add.right : undefined;
+      if (!arr) continue;
+      const slot = value(arr), off = value(arr === add.left ? add.right : add.left);
+      if (slot.kind !== "mem" || slot.base !== "bp" || slot.index ||
+          off.kind !== "reg16" || (off.reg !== "si" && off.reg !== "di")) continue;
+      const mem: MirMemOperand = { kind: "mem", width: 2, base: "bp", index: off.reg, disp: slot.disp + lo.disp };
+      const high = {...mem, disp:mem.disp+2};
+      if (validateMirEffectiveAddress(mem) || validateMirEffectiveAddress(high)) continue;
+      skipped.add(add);
+      special.set(lo, () => move(mem, value(lo.src), [off, value(hi.src)]));
+      special.set(hi, () => move(high, value(hi.src), [off]));
+    }
     // Fold 32-bit indirect read-modify-write `[load-ind lo, load-ind hi,
     // alu-pair add|sub, store-ind lo, store-ind hi]` directly into
     // `add/sub [base+disp], rLo; adc/sbb [base+disp+2], rHi`.
@@ -4965,19 +7853,46 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           !sole(ldLo.dst, pair.leftLo) || !sole(ldHi.dst, pair.leftHi) ||
           !sole(pair.dstLo, stLo.src) || !sole(pair.dstHi, stHi.src) ||
           [ldLo, ldHi, pair, stLo, stHi].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
-      const baseOp = value(ldLo.addr);
-      if (baseOp.kind !== "reg16" || !BASE_REGS.includes(baseOp.reg as typeof BASE_REGS[number])) continue;
+      // The address can have four uses (both loads and stores), so the
+      // ordinary single-use indexed-address pass cannot discard its add.
+      // Match it here, atomically with the whole RMW; allocation already
+      // treats the five instructions as one step with no temporary defs.
+      const add = block.insts[i - 1];
+      let memLo = indexed.get(ldLo);
+      let foldedAdd: LirInst | undefined;
+      if (!memLo && add?.kind === "alu" && add.op === "+" && add.dst.width === 2 &&
+          add.dst.kind === "vreg" && uses.get(add.dst.id) === 4 && sameValue(add.dst, ldLo.addr) &&
+          !skipped.has(add) && !special.has(add) && !foldedAlu.has(add) && !hasMemoryHint(add)) {
+        const arr = isStackArrayVal(add.left) ? add.left : isStackArrayVal(add.right) ? add.right : undefined;
+        if (arr) {
+          const slot = value(arr), off = value(arr === add.left ? add.right : add.left);
+          if (slot.kind === "mem" && slot.base === "bp" && !slot.index &&
+              off.kind === "reg16" && (off.reg === "si" || off.reg === "di")) {
+            memLo = { kind: "mem", width: 2, base: "bp", index: off.reg, disp: slot.disp + ldLo.disp };
+            foldedAdd = add;
+          }
+        } else {
+          const ea = effectiveAddress(value(add.left), value(add.right));
+          if (ea?.base === "bx" && ea.index) {
+            memLo = { ...ea, disp: ldLo.disp };
+            foldedAdd = add;
+          }
+        }
+      }
       const rLo = value(pair.rightLo), rHi = value(pair.rightHi);
-      const memLo: MirMemOperand = { kind: "mem", width: 2, base: baseOp.reg as "bx" | "si" | "di", disp: ldLo.disp };
-      const memHi: MirMemOperand = { kind: "mem", width: 2, base: baseOp.reg as "bx" | "si" | "di", disp: ldHi.disp };
+      memLo ??= directMem(ldLo);
+      if (!memLo) continue;
+      const memHi: MirMemOperand = { ...memLo, disp: memLo.disp + 2 };
       if (validateMirEffectiveAddress(memLo) || validateMirEffectiveAddress(memHi)) continue;
+      if (foldedAdd) skipped.add(foldedAdd);
+      const lowMem = memLo;
       skipped.add(ldLo); skipped.add(ldHi); skipped.add(pair); skipped.add(stLo);
       special.set(stHi, () => {
         const emitHalf = (op: "add" | "sub" | "adc" | "sbb", mem: MirMemOperand, rhs: MirOperand, keep: readonly MirOperand[]) => {
           if (rhs.kind !== "mem") { emit(op, [mem, rhs]); return; }
-          scratch(2, keep, tmp => { move(tmp, rhs); emit(op, [mem, tmp]); });
+          scratch(2, [mem, rhs, ...keep], tmp => { move(tmp, rhs); emit(op, [mem, tmp]); });
         };
-        emitHalf(pair.op, memLo, rLo, [rHi, baseOp]);
+        emitHalf(pair.op, lowMem, rLo, [rHi]);
         emitHalf(pair.op === "add" ? "adc" : "sbb", memHi, rHi, []);
       });
     }
@@ -5037,24 +7952,99 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           continue;
         }
       }
+      const fourth = block.insts[i + 3];
+      if (first.kind === "load-global" && !first.volatile && first.width === 2 &&
+          second.kind === "mov" && !isAddrOfInst(second) && sole(first.dst, second.src) &&
+          third?.kind === "load-global" && !third.volatile && third.width === 2 &&
+          third.address === first.address + 2 && fourth?.kind === "intrinsic" &&
+          fourth.name === "dos_set_es" && sole(third.dst, fourth.args[0]) &&
+          [first, second, third, fourth].every(x => !skipped.has(x) && !special.has(x) &&
+            !hasMemoryHint(x) && !rtlSliceInsts.has(x))) {
+        const dst = value(second.dst);
+        if (dst.kind === "reg16") {
+          skipped.add(first); skipped.add(second); skipped.add(third);
+          special.set(fourth, () => {
+            emit("les", [dst, { kind: "mem", width: 2, disp: first.address }]);
+            currentEs = UNKNOWN_ES;
+            esDefined = explicitEsLive = true;
+            farBaseCache = undefined;
+          });
+          continue;
+        }
+      }
       if (first.kind === "load-global" && !first.volatile && first.width === 2 &&
           second.kind === "load-global" && !second.volatile && second.width === 2 &&
           second.address === first.address + 2 &&
           third?.kind === "intrinsic" && third.name === "dos_set_es" &&
           sole(second.dst, third.args[0]) &&
-          ![first, second, third].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) {
+          ![first, second, third].some(x => skipped.has(x) || special.has(x) || rtlSliceInsts.has(x) ||
+            hasMemoryHint(x) && !(x === first && formFor(first.hintNodeId, first.origin.nodeId) === "les" &&
+              ![first.hintNodeId, first.origin.nodeId].some(n => n !== undefined && hints.peek("select", n, "pad"))))) {
         const dst = value(first.dst);
-        if (dst.kind === "reg16") {
+        const deadOffset = first.dst.kind === "vreg" && !uses.get(first.dst.id);
+        if (deadOffset || dst.kind === "reg16") {
           skipped.add(first);
           skipped.add(second);
           special.set(third, () => {
-            emit("les", [dst, { kind: "mem", width: 2, disp: first.address }]);
+            if (formFor(first.hintNodeId, first.origin.nodeId) === "les") takeForm(first.hintNodeId, first.origin.nodeId);
+            const mem: MirMemOperand = { kind: "mem", width: 2, disp: first.address };
+            // F54e: only ES is live; BX is the preferred disposable
+            // destination, and scratch selection protects any live word.
+            if (deadOffset) {
+              const pinned = [first.hintNodeId, first.origin.nodeId].some(n => n !== undefined &&
+                hints.peekAttachment("allocate", n, "loc")?.targetKind === "expr");
+              const requested = pinned && dst.kind === "reg16" ? WORD_REGS.find(r => r === dst.reg) : undefined;
+              const pool = requested ? [requested] : ["bx", "ax", "cx", "dx", "si", "di"] as const;
+              scratch(2, [], tmp => emit("les", [tmp, mem]), pool);
+            } else emit("les", [dst, mem]);
             currentEs = UNKNOWN_ES;
             esDefined = true;
-            explicitEsLive = true;
+            explicitEsLive = explicitEsObserved;
             farBaseCache = undefined;
           });
+          continue;
         }
+      }
+      if (first.kind === "load-global" && !first.volatile && first.width === 2 &&
+          second.kind === "intrinsic" && second.name === "dos_set_es" &&
+          sole(first.dst, second.args[0]) &&
+          ![first, second].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) {
+        skipped.add(first);
+        special.set(second, () => {
+          emit("mov", [sreg("es"), { kind: "mem", width: 2, disp: first.address }]);
+          currentEs = UNKNOWN_ES;
+          esDefined = true;
+          explicitEsLive = true;
+          farBaseCache = undefined;
+        });
+      }
+      if (first.kind === "intrinsic" && (first.name === "dos_get_ds" || first.name === "dos_get_ss") &&
+          first.dst && second.kind === "intrinsic" && second.name === "dos_set_es" &&
+          sole(first.dst, second.args[0]) &&
+          ![first, second].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) {
+        skipped.add(first);
+        special.set(second, () => {
+          emit("push", [sreg(first.name === "dos_get_ds" ? "ds" : "ss")]);
+          emit("pop", [sreg("es")]);
+          currentEs = UNKNOWN_ES;
+          esDefined = true;
+          explicitEsLive = true;
+          farBaseCache = undefined;
+        });
+      }
+      if (first.kind === "intrinsic" &&
+          (first.name === "dos_get_ss" || first.name === "dos_get_ds" || first.name === "dos_get_es" || first.name === "dos_get_cs") &&
+          first.dst && second.kind === "store-global" && !second.volatile && second.width === 2 &&
+          sole(first.dst, second.src) &&
+          ![first, second].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) {
+        const segName = first.name.slice(-2) as SegReg;
+        skipped.add(first);
+        special.set(second, () => {
+          if (segName === "es" && !esDefined) {
+            failV2({ pass: "select", code: "SELECT_UNPROVEN_SEG_REUSE", message: "ES is undefined after a clobbering call", span: origin?.span });
+          }
+          emit("mov", [{ kind: "mem", width: 2, disp: second.address }, sreg(segName)]);
+        });
       }
     }
     for (const inst of block.insts) {
@@ -5065,15 +8055,24 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const ids = [fold.origin.nodeId, "hintNodeId" in fold ? fold.hintNodeId : undefined];
         return !ids.some(n => n !== undefined && hints.listForNode(n).some(h => h.key === "form" || h.key === "pad"));
       });
-      for (const fold of folds) skipped.add(fold);
+      for (const fold of folds) {
+        skipped.add(fold);
+        // If this call is itself inside an outer RTL slice, its stack
+        // address conversion is already emitted by selectCall.
+        if (!preservesLegacyLirEncoding(lir) && rtlSliceInsts.has(inst) &&
+            rtlSliceInsts.has(fold) &&
+            (fold.kind === "near-to-far" && (fold.seg === "ss" || fold.seg === "ds") ||
+             fold.kind === "mov" && isAddrOfInst(fold))) sliceFolded.add(fold);
+      }
       selectedCallArgs.set(inst, folds);
     }
     // Fold single-use `dos_es_load16(base [+ imm])` feeding a stack arg of a call
     // directly into `push word [es:base+disp]`, and defer an immediately preceding
     // `dos_get_es()` into a free non-arg register past stack pushes (Borland ES save).
+    const deferredEsSaveInsts = new Set<LirInst>();
     if (!preservesLegacyLirEncoding(lir)) for (let ci = 0; ci < block.insts.length; ci++) {
       const call = block.insts[ci];
-      if (call.kind !== "call" || rtlPlans.has(call)) continue;
+      if (call.kind !== "call" || stagedCopies.has(call) || rtlPlans.has(call)) continue;
       const regCount = call.callLayout.registers.length;
       const esArgs = new Map<number, MirMemOperand>();
       let j = ci - 1;
@@ -5120,6 +8119,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               !(call.indirect && overlaps(dstOp, value(call.indirect.value))) &&
               ![...esArgs.values()].some(m => m.base === dstOp.reg)) {
             skipped.add(maybeEsSave);
+            deferredEsSaveInsts.add(maybeEsSave);
             deferredEsSaveBeforeCall.set(call, [{ dst: dstOp, src: sreg("es") }]);
           }
         }
@@ -5130,7 +8130,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // ES-save stores right before the call instruction (Borland post-push ES save).
     if (!preservesLegacyLirEncoding(lir)) for (let ci = 0; ci < block.insts.length; ci++) {
       const call = block.insts[ci];
-      if (call.kind !== "call" || deferredEsSaveBeforeCall.has(call)) continue;
+      if (call.kind !== "call" || stagedCopies.has(call) || deferredEsSaveBeforeCall.has(call)) continue;
       const plan = rtlPlans.get(call);
       if (!plan) continue;
       const hasEsLoadSlice = plan.argSlices.some(s =>
@@ -5212,7 +8212,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           }
         }
         saves.reverse();
-        for (const s of saves) skipped.add(s.inst);
+        for (const s of saves) { skipped.add(s.inst); deferredEsSaveInsts.add(s.inst); }
         deferredEsSaveBeforeCall.set(call, saves.map(s => ({ dst: s.dst, src: s.src })));
       }
     }
@@ -5220,7 +8220,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // their promotions into direct register-argument setup, after stack
     // pushes. No read crosses an intervening store, call or volatile access.
     for (const [i, call] of block.insts.entries()) {
-      if (call.kind !== "call" || !call.callLayout.registers.length || !call.callLayout.stackParamCount) continue;
+      if (call.kind !== "call" || stagedCopies.has(call) || !call.callLayout.registers.length || !call.callLayout.stackParamCount) continue;
       if (preservesLegacyLirEncoding(lir) && rtlPlans.has(call)) continue;
       const ownSliceSet = rtlPlans.get(call)?.sliceSet;
       const args = new Map<number, MirMemOperand>();
@@ -5253,7 +8253,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (args.size) deferredByteRegArgs.set(call, args);
     }
     for (const [i, call] of block.insts.entries()) {
-      if (call.kind !== "call" || !call.callLayout.registers.length || !call.callLayout.stackParamCount) continue;
+      if (call.kind !== "call" || stagedCopies.has(call) || !call.callLayout.registers.length || !call.callLayout.stackParamCount) continue;
       const plan = rtlPlans.get(call);
       if (!plan || plan.argSlices.some(s => s.insts.some(x => x.kind !== "load-global" || x.volatile))) continue;
       let j = i - 1;
@@ -5272,7 +8272,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // Defer a widening 16x16->32 multiply that exclusively feeds (ax, dx) of a
     // mixed-ABI call to right after stack pushes (Borland C register-arg order).
     if (!preservesLegacyLirEncoding(lir)) for (const [i, call] of block.insts.entries()) {
-      if (call.kind !== "call" || call.callLayout.registers.length !== 2 || !call.callLayout.stackParamCount) continue;
+      if (call.kind !== "call" || stagedCopies.has(call) || call.callLayout.registers.length !== 2 || !call.callLayout.stackParamCount) continue;
       const axIdx = call.callLayout.registers.indexOf("ax"), dxIdx = call.callLayout.registers.indexOf("dx");
       if (axIdx < 0 || dxIdx < 0) continue;
       const axArg = call.args[axIdx], dxArg = call.args[dxIdx];
@@ -5365,8 +8365,9 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // pushes on `far-callee` mixed-ABI calls (Borland C pushes stack args
     // before loading/saving register args).
     if (!preservesLegacyLirEncoding(lir)) for (const [i, call] of block.insts.entries()) {
-      if (call.kind !== "call" || call.callLayout.cleanup !== "callee" ||
-          !call.callLayout.registers.length || !call.callLayout.stackParamCount ||
+      if (call.kind !== "call" || stagedCopies.has(call) ||
+          (call.stage !== "after-push" && (call.callLayout.cleanup !== "callee" || !call.callLayout.registers.length)) ||
+          !call.callLayout.stackParamCount ||
           deferredMulWideRegArgs.has(call) ||
           deferredByteRegArgs.has(call) || deferredShiftRegArgs.has(call)) continue;
       const regCount = call.callLayout.registers.length;
@@ -5396,7 +8397,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           if (p) for (const s of p.sliceSet) multiExcluded.add(s);
         }
         const ownRtlSliceSet = rtlPlans.get(call)?.sliceSet;
-        const multiStart = deferredCalleeRegSetupStart(lir, block, i, multiExcluded, uses, ownRtlSliceSet, hints);
+        const multiStart = deferredCalleeRegSetupStart(lir, block, i, multiExcluded, uses, ownRtlSliceSet, hints, deferredEsSaveInsts);
         if (multiStart < i) {
           const multiSteps: { inst: LirInst; dst: MirOperand; src: MirOperand; setEs?: true; emitNormal?: true; specialFn?: () => void; form?: Form }[] = [];
           const multiDeferred = new Set<number>();
@@ -5468,7 +8469,17 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           }
         }
       }
-      if (rtlPlans.has(call)) continue;
+      if (call.callLayout.cleanup !== "callee" || !regCount) continue;
+      const ownRtlForFallback = rtlPlans.get(call);
+      if (ownRtlForFallback &&
+          (preservesLegacyLirEncoding(lir) || call.callLayout.cleanup !== "callee" || call.callLayout.registers.length < 2)) continue;
+      if (ownRtlForFallback) {
+        for (const sl of ownRtlForFallback.argSlices) {
+          for (const si of sl.insts) {
+            for (const u of instEffects(si).uses) stackArgOperands.push(value(u));
+          }
+        }
+      }
       const collected: { inst: LirInst; dst: MirOperand; src: MirOperand; setEs?: true; form?: Form }[] = [];
       const deferredIndices = new Set<number>();
       const writtenFrameDisps = new Set<number>();
@@ -5559,11 +8570,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           }
           break;
         }
-        if ((cand.kind === "load-ind" || cand.kind === "load-global") && !cand.volatile && cand.width === 2) {
+        if ((cand.kind === "load-ind" || cand.kind === "load-global") && !cand.volatile &&
+            (cand.width === 2 || (!preservesLegacyLirEncoding(lir) && cand.kind === "load-global" && cand.width === 1))) {
           const k = regArgIndex(cand.dst);
           const dstOp = value(cand.dst);
           const mem = cand.kind === "load-ind" ? (indexed.get(cand) ?? directMem(cand)) : directMem(cand);
-          if (k >= 0 && dstOp.kind === "reg16" && dstOp.reg === call.callLayout.registers[k] &&
+          const regMatch = cand.width === 2
+            ? (dstOp.kind === "reg16" && dstOp.reg === call.callLayout.registers[k])
+            : (dstOp.kind === "reg8" && dstOp.reg === REG16_LOW8[call.callLayout.registers[k] as Reg16]);
+          if (k >= 0 && regMatch &&
               mem && (!mem.base || (mem.base === "bp" && !mem.index)) &&
               !(mem.base === "bp" && writtenFrameDisps.has(mem.disp))) {
             if (allowMoffsForm) takeForm(cand.hintNodeId, cand.origin.nodeId);
@@ -5585,12 +8600,20 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // Defer a 16->32 sign extension (`mov ax, [bp-N]; cwd`) feeding (ax, dx)
     // of a `far-callee` mixed-ABI call to right after stack pushes.
     if (!preservesLegacyLirEncoding(lir)) for (const [i, call] of block.insts.entries()) {
-      if (call.kind !== "call" || call.callLayout.cleanup !== "callee" ||
-          call.callLayout.registers.length !== 2 || !call.callLayout.stackParamCount ||
+      if (call.kind !== "call" || stagedCopies.has(call) || call.callLayout.cleanup !== "callee" ||
+          (call.callLayout.registers.length !== 2 && call.callLayout.registers.length !== 3) ||
+          !call.callLayout.stackParamCount ||
           rtlPlans.has(call) || deferredMulWideRegArgs.has(call) || deferredRegArgSetup.has(call)) continue;
       const axIdx = call.callLayout.registers.indexOf("ax"), dxIdx = call.callLayout.registers.indexOf("dx");
       if (axIdx < 0 || dxIdx < 0) continue;
       const axArg = call.args[axIdx], dxArg = call.args[dxIdx];
+      // A third word argument can follow CWD if neither AX nor DX holds
+      // its source and it needs no special address/form staging.
+      if (call.callLayout.registers.length === 3 && (formFor(call.origin.nodeId) && formFor(call.origin.nodeId) !== "far" ||
+          call.args.slice(0, 3).some((arg, k) =>
+            k !== axIdx && k !== dxIdx && (arg.width !== 2 || isStackArrayVal(arg) ||
+              overlaps(value(arg), reg("ax")) || overlaps(value(arg), reg("dx")) ||
+              hints.listForNode(call.registerArgNodeIds?.[k] ?? 0).length)))) continue;
       for (let j = i - 1; j >= 0; j--) {
         const cand = block.insts[j];
         if (cand.kind === "call" || cand.kind === "intrinsic" || cand.kind === "store-global" || cand.kind === "store-ind" || cand.kind === "store-far") break;
@@ -5626,6 +8649,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         break;
       }
     }
+    for (let i = 0; i + 2 < block.insts.length; i++) {
+      const fold = globalAluPairFold(lir, block, i, hints, uses);
+      if (!fold || [fold.lo, fold.hi, fold.pair].some(x => skipped.has(x) || special.has(x))) continue;
+      const { lo, hi, pair, side } = fold;
+      skipped.add(lo); skipped.add(hi);
+      special.set(pair, () => selectAluPair(pair, { side,
+        lo: { kind: "mem", width: 2, disp: lo.address },
+        hi: { kind: "mem", width: 2, disp: hi.address } }));
+    }
     // Fold `[alu-pair add|sub, mov leftLo, dstLo, mov leftHi, dstHi]` with
     // `[bp+disp]` RHS (from frame var or immediately preceding `load-ind` pair)
     // directly into `add/sub leftLo, [bp+disp]; adc/sbb leftHi, [bp+disp+2]`.
@@ -5654,11 +8686,20 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         continue;
       }
       if (!isRegister(lLo) || !isRegister(lHi)) continue;
-      if (rLo.kind === "imm" && rHi.kind === "imm") {
+      if ((rLo.kind === "imm" && rHi.kind === "imm") ||
+          (pair.op === "add" && isImm(rHi, 0) && (isRegister(rLo) || rLo.kind === "mem"))) {
         skipped.add(pair); skipped.add(wbLo);
         special.set(wbHi, () => {
+          const prevZeroHigh = !preservesLegacyLirEncoding(lir) && pair.op === "add" &&
+            lHi.kind === "reg16" && isImm(rHi, 0) && rLo.kind === "imm" && rLo.value > 0 && rLo.value <= 127 &&
+            insts.at(-1)?.op === "mov" && same(insts.at(-1)!.operands[0], lHi) &&
+            isImm(insts.at(-1)!.operands[1], 0);
+          if (prevZeroHigh) {
+            insts.pop();
+            emit("sub", [lHi, lHi], defaultRegDir === "r" ? { dir: "r" } : undefined);
+          }
           emit(pair.op, [lLo, rLo]);
-          emit(pair.op === "add" ? "adc" : "sbb", [lHi, rHi]);
+          emit(pair.op === "add" ? "adc" : "sbb", [lHi, prevZeroHigh ? lHi : rHi]);
         });
         continue;
       }
@@ -5725,21 +8766,78 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         emit(pair.op === "add" ? "adc" : "sbb", [lHi, mHi!]);
       });
     }
+    // In-place wide negation uses the low word's borrow to adjust
+    // the high word before negating it. The three contiguous LIR
+    // instructions have no intervening aliasing operation, so even an
+    // address-taken frame pair is safe here.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
+      const [neg, lo, hi] = block.insts.slice(i, i + 3);
+      if (neg.kind !== "alu-pair" || neg.op !== "sub" ||
+          !isImm(value(neg.leftLo), 0) || !isImm(value(neg.leftHi), 0) ||
+          lo.kind !== "mov" || hi.kind !== "mov" ||
+          !sole(neg.dstLo, lo.src) || !sole(neg.dstHi, hi.src) ||
+          !sameValue(lo.dst, neg.rightLo) || !sameValue(hi.dst, neg.rightHi) ||
+          lo.dst.kind !== "var" || hi.dst.kind !== "var" ||
+          [neg, lo, hi].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
+      const low = value(lo.dst), high = value(hi.dst);
+      const loId = lo.dst.varId, hiId = hi.dst.varId;
+      const pair = [...(lir.wideVars ?? [])].find(([, p]) =>
+        !p.farPointer && p.loVarId === loId && p.hiVarId === hiId);
+      if (!pair ||
+          lir.vars.find(v => v.id === pair[1].loVarId)?.isParam ||
+          low.kind !== "mem" || high.kind !== "mem" ||
+          low.base !== "bp" || high.base !== "bp" || low.index || high.index ||
+          low.width !== 2 || high.width !== 2 || low.disp >= 0 || high.disp !== low.disp + 2) continue;
+      skipped.add(neg); skipped.add(lo);
+      special.set(hi, () => {
+        emit("neg", [low]);
+        emit("adc", [high, imm(0)]);
+        emit("neg", [high]);
+      });
+    }
+    // In-place `local32 <<= 1` on a private frame pair shifts the low
+    // word in memory and rotates its carry into the high word.
+    if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
+      const [sh, lo, hi] = block.insts.slice(i, i + 3);
+      if (sh.kind !== "shift-pair" || sh.op !== "shl" || sh.count !== 1 ||
+          lo.kind !== "mov" || hi.kind !== "mov" ||
+          !sole(sh.dstLo, lo.src) || !sole(sh.dstHi, hi.src) ||
+          !sameValue(lo.dst, sh.srcLo) || !sameValue(hi.dst, sh.srcHi) ||
+          lo.dst.kind !== "var" || hi.dst.kind !== "var" ||
+          [sh, lo, hi].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
+      const low = value(lo.dst), high = value(hi.dst);
+      const loId = lo.dst.varId, hiId = hi.dst.varId;
+      const isFramePair = low.kind === "mem" && high.kind === "mem" &&
+          low.base === "bp" && high.base === "bp" && !low.index && !high.index &&
+          low.width === 2 && high.width === 2 && low.disp < 0 && high.disp === low.disp + 2;
+      const isRegPair = low.kind === "reg16" && high.kind === "reg16" && low.reg !== high.reg;
+      if (![...(lir.wideVars?.values() ?? [])].some(p => !p.farPointer && p.loVarId === loId && p.hiVarId === hiId) ||
+          (!isFramePair && !isRegPair)) continue;
+      skipped.add(sh); skipped.add(lo);
+      special.set(hi, () => {
+        emit("shl", [low, imm(1)]);
+        emit("rcl", [high, imm(1)]);
+      });
+    }
     // Fold `[intrinsic(dos_make_far_ptr, [seg, off] -> dLo, dHi), mov(vLo, dLo), mov(vHi, dHi)]`
+    // (or hi-first `order=rtl`: `[..., mov(vHi, dHi), mov(vLo, dLo)]`)
     // directly into `move(vLo, off); move(vHi, seg)` without staging through a temp register pair.
     if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < block.insts.length; i++) {
       const mk = block.insts[i], m1 = block.insts[i + 1], m2 = block.insts[i + 2];
       if (mk.kind !== "intrinsic" || (mk.name !== "dos_make_far_ptr" && mk.name !== "casm_make32") || !mk.dst || !mk.dstHi ||
           m1.kind !== "mov" || m2.kind !== "mov" ||
-          !sole(mk.dst, m1.src) || !sole(mk.dstHi, m2.src) ||
           [mk, m1, m2].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x))) continue;
-      const d1 = value(m1.dst), d2 = value(m2.dst), sOff = value(mk.args[1]), sSeg = value(mk.args[0]);
-      if ((d1.kind === "mem" && sOff.kind === "mem") || (d2.kind === "mem" && sSeg.kind === "mem") ||
-          overlaps(d1, sSeg)) continue;
+      const loFirst = sole(mk.dst, m1.src) && sole(mk.dstHi, m2.src);
+      const hiFirst = sole(mk.dstHi, m1.src) && sole(mk.dst, m2.src);
+      if (!loFirst && !hiFirst) continue;
+      const d1 = value(m1.dst), d2 = value(m2.dst);
+      const s1 = value(loFirst ? mk.args[1] : mk.args[0]), s2 = value(loFirst ? mk.args[0] : mk.args[1]);
+      if ((d1.kind === "mem" && s1.kind === "mem") || (d2.kind === "mem" && s2.kind === "mem") ||
+          overlaps(d1, s2)) continue;
       skipped.add(mk); skipped.add(m1);
       special.set(m2, () => {
-        move(d1, sOff);
-        move(d2, sSeg);
+        move(d1, s1);
+        move(d2, s2);
       });
     }
     // Fold high-word extraction `[shift-pair(16, hiDead), mov(dst, shift.dstLo)]`
@@ -5813,6 +8911,32 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       list.push({ call, argIndices: trailingImms });
       hoistedImmPushesBefore.set(anchor, list);
     }
+    // The bit discarded by a one-bit logical right shift is exactly
+    // CF. When the captured bit is used only by the immediate branch,
+    // avoid materializing it and testing it separately.
+    let shiftCarryBranch = false;
+    if (!preservesLegacyLirEncoding(lir) && block.term.kind === "branch-cmp" &&
+        (block.term.op === "==" || block.term.op === "!=") && isImm(value(block.term.right), 0) &&
+        ![block.term.compareNodeId, block.term.controlNodeId].some(n => n !== undefined &&
+          hints.listForNode(n).some(h => h.key === "form" || h.key === "flags")) &&
+        !diamondHoisted.byEntry.has(id)) {
+      const [mask, shift] = block.insts.slice(-2);
+      if (mask?.kind === "alu" && mask.op === "&" && shift?.kind === "shift" &&
+          shift.op === "shr" && isImm(value(shift.count), 1) &&
+          sameValue(mask.dst, block.term.left) && sameValue(shift.dst, shift.value) &&
+          (sameValue(mask.left, shift.value) && isImm(value(mask.right), 1) ||
+           sameValue(mask.right, shift.value) && isImm(value(mask.left), 1)) &&
+          shift.dst.width === 2 && value(shift.dst).kind === "reg16" &&
+          ![mask, shift].some(x => skipped.has(x) || special.has(x) || hasMemoryHint(x) ||
+            foldedAlu.has(x) || hoistedImmPushesBefore.has(x)) &&
+          (sole(mask.dst, block.term.left) || mask.dst.kind === "var" &&
+            !taken.has(mask.dst.varId) && privateWord(mask.dst, value(mask.dst)) &&
+            !alloc.liveOut.get(id)?.has("v:" + mask.dst.varId)) &&
+          !sameValue(mask.dst, shift.dst)) {
+        skipped.add(mask);
+        shiftCarryBranch = true;
+      }
+    }
     startBlock(block.label);
     const entryEs = esAtEntry.get(id) ?? unknownEs;
     currentEs = entryEs.proof;
@@ -5846,10 +8970,77 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       emit("lea", [reg("ax"), hoistedEntryPush.mem]);
       emit("push", [reg("ax")]);
     }
+    const blockBodyStart = insts.length;
     let lastEmittedLir: LirInst | undefined;
+    const f51dMirStart = new Map<LirInst, number>();
+    const allBlockDiamondEntries = diamondHoisted.byEntry.get(id);
+    const emitDiamondEntry = (entry: NonNullable<typeof allBlockDiamondEntries>[number], liveAfter: ReadonlySet<RegLane>) => {
+      origin = entry.call.origin;
+      const callPushForm = formFor(entry.call.origin.nodeId);
+      const defaultPushForm = callPushForm === "imm8" || callPushForm === "imm16" ? callPushForm : undefined;
+      const afterHoistedInst = new Map<LirInst, ReadonlySet<RegLane>>();
+      const afterHoistedPush = new Map<number, ReadonlySet<RegLane>>();
+      if (entry.pureSlices.size) {
+        // Mirror the allocator's relocated steps. In particular, do not
+        // reserve the lanes of a future temporary before it is defined.
+        const pending = new Set(liveAfter);
+        for (const ai of [...entry.argIndices].reverse()) {
+          if (entry.globalLoads.has(ai)) continue;
+          afterHoistedPush.set(ai, new Set(pending));
+          for (const lane of operandLanes(value(entry.call.args[ai]))) pending.add(lane);
+          for (const n of [...(entry.pureSlices.get(ai) ?? [])].reverse()) {
+            afterHoistedInst.set(n, new Set(pending));
+            const eff = instEffects(n);
+            for (const d of eff.defs) {
+              const op = value(d);
+              if (isRegister(op)) for (const lane of operandLanes(op)) pending.delete(lane);
+            }
+            for (const u of eff.uses)
+              for (const lane of operandLanes(value(u))) pending.add(lane);
+          }
+        }
+      }
+      for (const ai of entry.argIndices) {
+        const load = entry.globalLoads.get(ai);
+        if (load) {
+          emit("push", [{ kind: "mem", width: 2, disp: load.address }]);
+          continue;
+        }
+        const argVal = entry.call.args[ai];
+        const slice = entry.pureSlices.get(ai);
+        if (slice) {
+          for (const n of slice) {
+            origin = n.origin;
+            live = afterHoistedInst.get(n) ?? EMPTY_LIVE;
+            selectInst(n);
+          }
+          origin = entry.call.origin;
+        }
+        live = afterHoistedPush.get(ai) ?? liveAfter;
+        const op = value(argVal);
+        const nid = entry.call.argNodeIds?.[ai];
+        const argHint = nid !== undefined ? formFor(nid) : undefined;
+        const argForm = argHint === "imm8" || argHint === "imm16" ? takeForm(nid, undefined) : undefined;
+        const enc = op.kind === "imm"
+          ? (argForm ? immediateEncoding(argForm, 2, op)
+            : defaultPushForm ? { immWidth: (defaultPushForm === "imm8" ? 1 : 2) as 1 | 2 }
+            : defaultRegDir === "r" && (argVal.width === 1 ? (op.value & 255) <= 127 : op.value >= -128 && op.value <= 127)
+              ? { immWidth: 1 as const } : undefined)
+          : undefined;
+        if (argVal.width === 2) {
+          emit("push", [op], enc);
+        } else {
+          pushByte(op, [], false, undefined, enc);
+        }
+      }
+    };
     for (const [i, inst] of block.insts.entries()) {
       origin = inst.origin;
       live = alloc.livePhysAfter.get(id)?.[i] ?? EMPTY_LIVE;
+      f51dMirStart.set(inst, insts.length);
+      for (const entry of allBlockDiamondEntries ?? []) {
+        if (entry.insertBeforeIndex === i) emitDiamondEntry(entry, live);
+      }
       const hoistedList = hoistedImmPushesBefore.get(inst);
       if (hoistedList) {
         for (const { call, argIndices } of hoistedList) {
@@ -5863,10 +9054,17 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           }
         }
       }
+      if (!preservesLegacyLirEncoding(lir) && earlyGlobal.byLoad.has(inst)) {
+        emit("push", [{kind:"mem",width:2,disp:earlyGlobal.byLoad.get(inst)!}]);
+        continue;
+      }
       if (skipped.has(inst)) continue;
       lastEmittedLir = inst;
       const beforeEmit = insts.length;
       const optimized = special.get(inst);
+      const nextInst = block.insts[i + 1];
+      if (nextInst && !skipped.has(nextInst) && !hoistedImmPushesBefore.has(nextInst) &&
+          deferFarLoadArg(inst, nextInst)) continue;
       if (optimized) { optimized(); }
       else {
         const folded = foldedAlu.get(inst);
@@ -5891,27 +9089,201 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         } else selectInst(inst);
       }
       for (const mi of insts.slice(beforeEmit)) invalidatePrologueCopy(mi);
+      if (allBlockDiamondEntries) {
+        const liveAfterMid = alloc.livePhysAfter.get(id)?.[i] ?? EMPTY_LIVE;
+        for (const entry of allBlockDiamondEntries) {
+          if (entry.insertAfterIndex === i) emitDiamondEntry(entry, liveAfterMid);
+        }
+      }
+    }
+    const diamondEntries = allBlockDiamondEntries?.filter(e => e.insertAfterIndex === undefined && e.insertBeforeIndex === undefined);
+    const f51dHoistStart = insts.length;
+    if (diamondEntries && diamondEntries.length) {
+      const liveAtTerm = alloc.livePhysAtTerm.get(id) ?? EMPTY_LIVE;
+      live = liveAtTerm;
+      for (const entry of diamondEntries) emitDiamondEntry(entry, liveAtTerm);
+    }
+    // F51d / F57a: the hoisted pushes do not depend on the ternary/clamp condition, so
+    // emit them before the trailing instructions that only compute it (or for
+    // shared-call clamp arms, at the top of the arm block before global coordinate RMWs).
+    if (diamondEntries && diamondEntries.length && !preservesLegacyLirEncoding(lir) && insts.length > f51dHoistStart) {
+      let f57aHoisted = false;
+      if (f51dHoistStart > 0 && diamondEntries.some(e =>
+          ["shared-call", "shared-call-anchor"].includes(hints.peek("select", e.call.origin.nodeId, "form") ?? ""))) {
+        const hoisted = insts.slice(f51dHoistStart);
+        const readGlobals = new Set<number>();
+        const simpleHoisted = hoisted.length > 0 && hoisted.every(mi => {
+          if (mi.op !== "push") return false;
+          const op = mi.operands[0];
+          if (op?.kind === "imm") return true;
+          if (op?.kind === "mem" && !op.base && !op.index && !op.segment && op.disp !== undefined) {
+            readGlobals.add(op.disp & 0xffff);
+            return true;
+          }
+          return false;
+        });
+        const prefix = insts.slice(0, f51dHoistStart);
+        const hasGlobalWrite = prefix.some(mi => {
+          const eff = describeMirInst(mi);
+          return eff.memory === "write" || eff.memory === "read-write";
+        });
+        const prefixSafe = simpleHoisted && hasGlobalWrite && prefix.every(mi => {
+          const eff = describeMirInst(mi);
+          if (mi.op === "call" || mi.op === "int" || mi.op === "push" || mi.op === "pop" ||
+              eff.stackDelta !== 0 || eff.isTerminator) return false;
+          if (eff.memory === "write" || eff.memory === "read-write") {
+            const dst = mi.operands[0];
+            if (dst?.kind !== "mem" || dst.base || dst.index || dst.segment || dst.disp === undefined) return false;
+            const addr = dst.disp & 0xffff;
+            if (readGlobals.has(addr) || readGlobals.has((addr + 1) & 0xffff) || readGlobals.has((addr - 1) & 0xffff)) return false;
+          }
+          return true;
+        });
+        if (prefixSafe) {
+          insts.splice(0, insts.length, ...hoisted, ...prefix);
+          f57aHoisted = true;
+        }
+      }
+      // F58b: constant-only long stack arguments may precede the full
+      // private clamp computation, including its independent BP stores.
+      if (!f57aHoisted && block.term.kind === "branch-cmp" && block.term.op === "<" &&
+          block.term.right.kind === "imm" && block.term.right.value === 0 &&
+          diamondEntries.every(e => e.call.stage === "after-push" && !e.call.callLayout.registers.length &&
+            e.call.stackArgBytes?.length === 2 && e.call.stackArgBytes.every(w => w === 4) &&
+            e.argIndices.every(ai => e.call.args[ai].kind === "imm")) &&
+          insts.slice(f51dHoistStart).every(mi => mi.op === "push" && mi.operands[0]?.kind === "imm") &&
+          block.insts.every(n => ["mov","alu","mul","shift","extend","load-global","load-ind"].includes(n.kind) && !isAddrOfInst(n)) &&
+          insts.slice(blockBodyStart,f51dHoistStart).every(mi => {
+            const e = describeMirInst(mi);
+            return !e.isTerminator && e.stackDelta === 0 && !e.readsRegs.includes("sp") && !e.writesRegs.includes("sp") &&
+              (e.memory !== "write" && e.memory !== "read-write" || mi.operands[0]?.kind === "mem" && mi.operands[0].base === "bp" && !mi.operands[0].index);
+          })) {
+        const pushed = insts.splice(f51dHoistStart);
+        insts.splice(blockBodyStart,0,...pushed);
+        f57aHoisted = true;
+      }
+      if (!f57aHoisted) {
+      const needed = new Set(termUses(block.term).filter(v => v.kind !== "imm").map(v => v.kind === "var" ? "v" + v.varId : "t" + v.id));
+      const localKey = (v: LirVal) => v.kind === "var" ? "v" + v.varId : v.kind === "vreg" ? "t" + v.id : "";
+      const privatePinned = (v: LirVal) => {
+        if (v.kind !== "var" || addressTakenVars(lir).has(v.varId)) return false;
+        const info = lir.vars.find(x => x.id === v.varId);
+        return info && !info.isParam && (["al", "ax", "cx"].includes(hints.peek("allocate", info.declNodeId, "loc") ?? "") ||
+          diamondEntries.some(e => e.call.stage === "after-push") &&
+          hints.peek("allocate", info.declNodeId, "loc") === "bx");
+      };
+      let cut: number | undefined;
+      for (let k = block.insts.length - 1; k >= 0 && needed.size; k--) {
+        const n = block.insts[k];
+        const eff = instEffects(n);
+        if (n.kind === "call" || n.kind === "intrinsic" || n.kind.startsWith("store-") ||
+            (n.kind === "load-global" || n.kind === "load-ind") && n.volatile ||
+            eff.defs.some(d => !needed.has(localKey(d)) || d.kind !== "vreg" && !privatePinned(d)) || !eff.defs.length) break;
+        for (const d of eff.defs) needed.delete(localKey(d));
+        for (const u of eff.uses) if (u.kind !== "imm") needed.add(localKey(u));
+        if (!skipped.has(n)) cut = f51dMirStart.get(n);
+      }
+      if (cut !== undefined && cut < f51dHoistStart) {
+        const cond = insts.slice(cut, f51dHoistStart), hoisted = insts.slice(f51dHoistStart);
+        const condWrites = new Set<RegLane>(), condLiveIn = new Set<RegLane>();
+        for (const mi of cond) {
+          const eff = describeMirInst(mi);
+          for (const l of eff.readsRegs) if (!condWrites.has(l)) condLiveIn.add(l);
+          for (const l of eff.writesRegs) condWrites.add(l);
+        }
+        const condPure = cond.every(mi => {
+          const eff = describeMirInst(mi);
+          return mi.op !== "call" && mi.op !== "int" && mi.op !== "push" && mi.op !== "pop" &&
+            eff.memory !== "write" && eff.memory !== "read-write" && eff.stackDelta === 0 && !eff.isTerminator;
+        });
+        if (condPure && hoisted.every(mi => {
+          const eff = describeMirInst(mi);
+          return !eff.readsRegs.some(l => condWrites.has(l) && l !== "sp") &&
+            !eff.writesRegs.some(l => condLiveIn.has(l));
+        })) {
+          insts.splice(cut, insts.length - cut, ...hoisted, ...cond);
+          // F57d: when an outer constant pair (`push 0; push K`) precedes an
+          // inner hoisted push pair across a clamp, push the outer constants
+          // before the entry prefix (`mov ax, [bp-N]; sub dx, dx`), and keep
+          // `mov cx, ax` after `push dx; push ax` rather than pushing `cx`.
+          if (diamondEntries.length >= 2 && cut > 0) {
+            const outerCount = diamondEntries[0].argIndices.length;
+            const outerPushes = insts.slice(cut, cut + outerCount);
+            if (outerCount > 0 && outerPushes.every(mi => mi.op === "push" && mi.operands[0]?.kind === "imm") &&
+                insts.slice(0, cut).every(mi => {
+                  const e = describeMirInst(mi);
+                  return mi.op !== "call" && mi.op !== "int" && mi.op !== "push" && mi.op !== "pop" &&
+                    e.memory !== "write" && e.memory !== "read-write" && e.stackDelta === 0 && !e.isTerminator;
+                })) {
+              insts.splice(cut, outerCount);
+              insts.splice(0, 0, ...outerPushes);
+              cut += outerCount;
+            }
+            if (cut >= 1 && cut + 2 <= insts.length) {
+              const prevMov = insts[cut - 1];
+              const p1 = insts[cut], p2 = insts[cut + 1];
+              if (prevMov.op === "mov" && prevMov.operands[0]?.kind === "reg16" &&
+                  prevMov.operands[1]?.kind === "reg16" && !same(prevMov.operands[0], prevMov.operands[1]) &&
+                  p1.op === "push" && p2.op === "push" &&
+                  same(p2.operands[0], prevMov.operands[0]) && !same(p1.operands[0], prevMov.operands[0])) {
+                insts.splice(cut - 1, 3, p1, { ...p2, operands: [prevMov.operands[1]] }, prevMov);
+              }
+            }
+          }
+        }
+      } else if (cut === undefined && f51dHoistStart > 0 && diamondEntries.some(e => e.call.stage === "after-push")) {
+        // F57b: an immediate hoisted push (e.g. `push byte 0`) precedes a
+        // trailing private stack-local save from a callee-saved register (`mov [bp-N], si/di`).
+        const hoisted = insts.slice(f51dHoistStart);
+        const prev = insts[f51dHoistStart - 1];
+        if (hoisted.every(mi => mi.op === "push" && mi.operands[0]?.kind === "imm") &&
+            prev.op === "mov" && prev.operands[0]?.kind === "mem" && prev.operands[0].base === "bp" &&
+            !prev.operands[0].index && (prev.operands[0].disp ?? 0) < 0 &&
+            prev.operands[1]?.kind === "reg16" && (prev.operands[1].reg === "si" || prev.operands[1].reg === "di")) {
+          insts.splice(f51dHoistStart - 1, insts.length - (f51dHoistStart - 1), ...hoisted, prev);
+        }
+      }
+      }
     }
     const term = block.term;
     origin = term.origin;
     live = alloc.livePhysAtTerm.get(id) ?? EMPTY_LIVE;
-    if (foldedCompare && isRegister(value(foldedCompare.load.dst))) {
+    if (foldedCompare && plannedBranchLoad?.load !== foldedCompare.load && isRegister(value(foldedCompare.load.dst))) {
       const dead = new Set(operandLanes(value(foldedCompare.load.dst)));
       live = new Set([...live].filter(lane => !dead.has(lane)));
     }
     const next = selectionOrder[index + 1];
     const headSwitch = "controlNodeId" in term && term.controlNodeId !== undefined &&
       hints.peek("select", term.controlNodeId, "form") === "switch-head";
-    if (term.kind !== "return" && term.kind !== "jump" && !headSwitch) takePad("controlNodeId" in term ? term.controlNodeId : undefined, term.origin.nodeId);
+    if (term.kind !== "return" && term.kind !== "jump" && !headSwitch &&
+        !(!preservesLegacyLirEncoding(lir) && term.kind === "switch-table" && term.value.width === 1)) takePad("controlNodeId" in term ? term.controlNodeId : undefined, term.origin.nodeId);
     switch (term.kind) {
       case "jump": {
-        if (headSwitch && lir.blocks.get(term.target)?.term.kind === "switch-table" && term.target === next) break;
+        if (headSwitch && lir.blocks.get(term.target)?.term.kind === "switch-table" && term.target === next) {
+          const last = insts.at(-1);
+          if (!preservesLegacyLirEncoding(lir) && last && (last.op === "sub" || last.op === "xor") &&
+              same(last.operands[0], reg("ah")) && same(last.operands[1], reg("ah")) &&
+              !hints.listForNode(last.origin?.nodeId ?? 0).some(h => h.key === "form" || h.key === "pad"))
+            guardedSwitchHighClears.add(last);
+          break;
+        }
         if (headSwitch && lir.blocks.get(term.target)?.term.kind !== "switch-table") {
           takeForm(term.controlNodeId, undefined);
           if (term.target === next) break;
         }
-        const encoding = branchEncoding(term.controlNodeId) ?? branchEncoding(term.origin.nodeId, true);
-        const padded = [term.controlNodeId, term.origin.nodeId].some(n => n !== undefined && n !== lir.nodeId &&
+        // Dense dispatch has a synthetic entry jump sharing the switch
+        // node. Keep its near hint for the actual out-of-range condition.
+        const dispatchTerm = lir.blocks.get(term.target)?.term;
+        const rangeHint = !preservesLegacyLirEncoding(lir) &&
+          dispatchTerm?.kind === "switch-table" &&
+          term.controlNodeId !== undefined &&
+          hints.peek("select", term.controlNodeId, "branch") === "near" &&
+          (hints.peek("select", term.controlNodeId, "pad") === undefined ||
+            dispatchTerm.value.width === 1);
+        const encoding = rangeHint ? undefined :
+          branchEncoding(term.controlNodeId) ?? branchEncoding(term.origin.nodeId, true);
+        const padded = !(!preservesLegacyLirEncoding(lir) && dispatchTerm?.kind === "switch-table" &&
+          dispatchTerm.value.width === 1) && [term.controlNodeId, term.origin.nodeId].some(n => n !== undefined && n !== lir.nodeId &&
           hints.peekAttachment("select", n, "pad")?.consumed === false);
         if (term.target !== next || encoding || padded) emit("jmp", [targetLabel(term.target)], encoding);
         if (padded) {
@@ -5927,17 +9299,43 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (!requestedForm && !preservesLegacyLirEncoding(lir) && term.compareNodeId !== undefined) {
           const prev = hints.peekAttachment("select", term.compareNodeId, "form");
           if (prev && prev.consumed && (prev.value === "dir-rm" || prev.value === "dir-r" || prev.value === "or")) {
-            requestedForm = { value: prev.value, span: prev.span };
+            requestedForm = { value: prev.value, span: prev.span, nodes: [term.compareNodeId, term.controlNodeId] };
           }
         }
         const shareTail = requestedForm?.value === "share-tail";
         const form = shareTail || requestedForm?.value === "switch-head" ? undefined : requestedForm;
-        const encoding = branchEncoding(term.controlNodeId);
+        let encoding = branchEncoding(term.controlNodeId);
+        // F51g: a split 32-bit compare has several conditionals for one
+        // `branch=near` statement. Each one to the same distant target
+        // also uses the 8086 inverted short Jcc + JMP NEAR form; the
+        // assembler would otherwise widen it to a 386-only `0F 8x` Jcc.
+        if (!preservesLegacyLirEncoding(lir) && defaultRegDir === "r") {
+          const jumpTarget = term.trueTarget === next ? term.falseTarget : term.trueTarget;
+          const chain = block.label.split(".lir")[0];
+          if (encoding?.branchWidth === "near") {
+            const targets = f51gNearTargets.get(chain) ?? new Set<number>();
+            targets.add(jumpTarget);
+            f51gNearTargets.set(chain, targets);
+          } else if (!encoding && term.controlNodeId === undefined && chain !== block.label &&
+              f51gNearTargets.get(chain)?.has(jumpTarget)) {
+            encoding = { branchWidth: "near" };
+          }
+        }
         const reuseFlagsHint = (term.compareNodeId !== undefined ? hints.consumeWithSpan("select", term.compareNodeId, "flags") : undefined)
           ?? (term.controlNodeId !== undefined ? hints.consumeWithSpan("select", term.controlNodeId, "flags") : undefined);
         if (reuseFlagsHint?.value === "reuse") {
           if (form) illegal(form);
-          conditional(cmpOpToCc(term.op, term.signed), term.trueTarget, term.falseTarget, next, encoding);
+          const prevFlagInst = insts.at(-1);
+          const incSignReuse = !preservesLegacyLirEncoding(lir) && term.signed &&
+            (term.op === "<" || term.op === ">=") && isImm(value(term.right), 0) &&
+            prevFlagInst?.op === "inc" &&
+            same(prevFlagInst.operands[0], value(term.left));
+          conditional(incSignReuse ? (term.op === "<" ? "s" : "ns") : cmpOpToCc(term.op, term.signed),
+            term.trueTarget, term.falseTarget, next, encoding);
+          break;
+        }
+        if (shiftCarryBranch) {
+          conditional(term.op === "==" ? "ae" : "b", term.trueTarget, term.falseTarget, next, encoding);
           break;
         }
         if (foldedAllocBranch && !form) {
@@ -5960,7 +9358,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         const lastEmittedSpecialRmw = !preservesLegacyLirEncoding(lir) && lastEmittedLir &&
           (lastEmittedLir.kind === "extend" || lastEmittedLir.kind === "mov") &&
           special.has(lastEmittedLir) && sameValue(lastEmittedLir.dst, term.left);
-        const resultFlags = !foldedCompare && !foldedFarCompare &&
+        const resultFlags = !foldedCompare && !foldedFarCompare && !foldedEsCompare &&
           ((lastEmittedLir?.kind === "alu" && sameValue(lastEmittedLir.dst, term.left)) || lastEmittedSpecialRmw) &&
           term.right.kind === "imm" && term.right.value === 0 &&
           last && ["inc", "dec", "add", "sub", "and", "or", "xor"].includes(last.op) &&
@@ -5984,7 +9382,26 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           });
         const predReuseZf = predReuseFlags && (term.op === "==" || term.op === "!=");
         const predReuseSf = predReuseFlags && term.signed && (term.op === "<" || term.op === ">=");
-        const reuseZf = (resultFlags && (term.op === "==" || term.op === "!=")) || predReuseZf;
+        // STOSB leaves flags and AL unchanged. Walk back over only
+        // flag-preserving register transfers, checking that none writes AL.
+        const stosReuseZf = !preservesLegacyLirEncoding(lir) && !form &&
+          !foldedCompare && !foldedFarCompare && !foldedEsCompare &&
+          (term.op === "==" || term.op === "!=") && isImm(value(term.right), 0) &&
+          same(value(term.left), reg("al")) && (() => {
+            let sawStos = false;
+            for (let k = insts.length - 1; k >= 0; k--) {
+              const mi = insts[k];
+              if (["sub", "xor", "add", "or"].includes(mi.op))
+                return sawStos && same(mi.operands[0], reg("al"));
+              if (!["mov", "push", "pop", "stosb", "cld"].includes(mi.op)) return false;
+              const eff = describeMirInst(mi);
+              if (eff.writesRegs.includes("al") || eff.writesFlags.includes("ZF") ||
+                  eff.clobbersFlags.includes("ZF")) return false;
+              if (mi.op === "stosb") sawStos = true;
+            }
+            return false;
+          })();
+        const reuseZf = (resultFlags && (term.op === "==" || term.op === "!=")) || predReuseZf || stosReuseZf;
         if (predReuseSf) {
           conditional(term.op === "<" ? "s" : "ns", term.trueTarget, term.falseTarget, next, encoding);
           break;
@@ -5997,12 +9414,16 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           emit("loop", [targetLabel(term.trueTarget)]);
           break;
         }
-        if (term.reuseSubCompare && resultFlags && !form && last?.op === "sub" && term.signed) {
+        if (term.reuseSubCompare && resultFlags && !form && (last?.op === "sub" || last?.op === "dec") && term.signed) {
           conditional(cmpOpToCc(term.op, true), term.trueTarget, term.falseTarget, next, encoding);
           break;
         }
         if (resultFlags && !form && term.signed && (term.op === "<" || term.op === ">=")) {
-          conditional(term.op === "<" ? "s" : "ns", term.trueTarget, term.falseTarget, next, encoding);
+          // The saturation diamond deliberately shares this OR's cleared OF
+          // with the following signed JG; retain Borland's signed JL form.
+          const signedOr = !preservesLegacyLirEncoding(lir) && !!lastEmittedLir &&
+            isSaturationSignTest(lastEmittedLir) && last?.op === "or";
+          conditional(signedOr ? cmpOpToCc(term.op, true) : term.op === "<" ? "s" : "ns", term.trueTarget, term.falseTarget, next, encoding);
           break;
         }
         if (arithmeticFlags && !form && term.signed && (term.op === ">" || term.op === "<=")) {
@@ -6027,7 +9448,14 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           conditional(cmpOpToCc(term.op, true), term.trueTarget, term.falseTarget, next, encoding);
           break;
         }
-        const previous = blocks.at(-2), prevCmp = previous?.insts.at(-2), prevLoad = previous?.insts.at(-3);
+        const nearPrev = !preservesLegacyLirEncoding(lir) &&
+          blocks.at(-2)?.insts.length === 0 &&
+          blocks.at(-3)?.insts.length === 1 && blocks.at(-3)?.insts[0].op === "jmp" &&
+          blocks.at(-4)?.insts.at(-1)?.op === "jcc" &&
+          blocks.at(-4)?.insts.at(-1)?.operands[0]?.kind === "label" &&
+          blocks.at(-4)?.insts.at(-1)?.operands[0]?.label === blocks.at(-2)?.label;
+        const previous = nearPrev ? blocks.at(-4) : blocks.at(-2);
+        const prevCmp = previous?.insts.at(-2), prevLoad = previous?.insts.at(-3);
         const prevId = selectionOrder[index-1];
         const reusedWideFlags = term.reuseWideFlags && !form && !foldedCompare && !foldedFarCompare && !foldedEsCompare &&
           insts.length===0 && predecessors.get(id)?.length===1 && predecessors.get(id)![0]===prevId &&
@@ -6055,14 +9483,35 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           const left = foldedEsCompare.side === "left";
           const other = value(left ? term.right : term.left);
           const mem = foldedEsCompare.mem;
-          cc = compare(term.op, term.signed, left ? mem : other, left ? other : mem, mem.width, form);
+          const before = insts.length;
+          let condition: ConditionCode | undefined;
+          const runCompare = (m: MirMemOperand) => {
+            condition = compare(term.op, term.signed, left ? m : other, left ? other : m, m.width, form);
+          };
+          const offset = foldedEsCompare.offset;
+          if (offset) scratch(2, [offset, other], base => {
+            move(base, offset);
+            runCompare({ ...mem, base: base.reg as "bx" | "si" | "di" });
+          }, BASE_REGS);
+          else runCompare(mem);
+          cc = condition!;
+          if (foldedEsCompare.explicitDs) {
+            for (let k = before; k < insts.length; k++) insts[k] = { ...insts[k], explicitDsAccess: true };
+          }
         } else if (foldedFarCompare) {
           const left = foldedFarCompare.side === "left";
           const other = value(left ? term.right : term.left);
           let condition: ConditionCode | undefined;
-          selectFar(foldedFarCompare.load, mem => {
-            condition = compare(term.op, term.signed, left ? mem : other, left ? other : mem, term.left.width, form);
-          }, explicitFarPairs.get(foldedFarCompare.load), [other]);
+          const load = foldedFarCompare.load;
+          const runCompare = (rhs: MirOperand) => selectFar(load, mem => {
+            condition = compare(term.op, term.signed, left ? mem : rhs, left ? rhs : mem, term.left.width, form);
+          }, explicitFarPairs.get(load), [rhs]);
+          if (plannedBranchLoad?.load === load && other.kind === "mem") {
+            scratch(2, [other, value(load.off), value(load.seg)], tmp => {
+              move(tmp, other);
+              runCompare(tmp);
+            });
+          } else runCompare(other);
           cc = condition!;
         } else if (reuseZf) {
           cc = cmpOpToCc(term.op, false);
@@ -6104,7 +9553,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (shareTail) {
           const branch = branchBlock[beforeBranch];
           if (branch?.op !== "jcc") illegal(requestedForm!);
-          sharedBranchRequests.push({ inst: branch, encoding });
+          sharedBranchRequests.push({ inst: branch, encoding,
+            anchorFirst: shareTailAnchorFirst([term.compareNodeId, term.controlNodeId]) });
         }
         break;
       }
@@ -6122,7 +9572,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           if (shareTail) {
             const branch = branchBlock[beforeBranch];
             if (branch?.op !== "jcc") illegal(requestedForm!);
-            sharedBranchRequests.push({ inst: branch, encoding });
+            sharedBranchRequests.push({ inst: branch, encoding,
+              anchorFirst: shareTailAnchorFirst([term.compareNodeId, term.controlNodeId]) });
           }
         };
         if (foldedEsTest) {
@@ -6138,7 +9589,9 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
         if (foldedCompare) {
           const mask = value(foldedCompare.side === "left" ? term.mask : term.left);
-          withFoldMem(foldedCompare.load, [mask], mem => emit("test", [mem, mask]));
+          const idxMem = indexed.get(foldedCompare.load);
+          if (idxMem) emit("test", [idxMem, mask]);
+          else withFoldMem(foldedCompare.load, [mask], mem => emit("test", [mem, mask]));
           emitTestBranch(term.op === "==" ? "e" : "ne");
           break;
         }
@@ -6161,10 +9614,12 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         if (form) requireForm(form.value === "switch-head", form);
         const encoding = branchEncoding(term.controlNodeId);
         const src = value(term.value);
-        const defaultTarget = term.defaultTarget;
+        const defaultTarget = threadedSwitchDefaults.get(term.defaultTarget) ?? term.defaultTarget;
+        const caseTargets = term.caseTargets.map(id => id === term.defaultTarget ? defaultTarget : id);
         const range = (cc: ConditionCode): void => {
           const dispatch = fresh("sw_dispatch");
-          if (defaultRegDir === "r" && encoding?.branchWidth === "near") {
+          const hasSwitchPad = term.controlNodeId !== undefined && hints.peek("select", term.controlNodeId, "pad") !== undefined;
+          if ((defaultRegDir === "r" || (!preservesLegacyLirEncoding(lir) && (!hasSwitchPad || term.value.width === 1))) && encoding?.branchWidth === "near") {
             emit("jcc", [label(dispatch)], undefined, invertCc(cc));
             startBlock(fresh("sw_range_near"));
             emit("jmp", [targetLabel(defaultTarget)], { branchWidth: "near" });
@@ -6172,16 +9627,36 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           startBlock(dispatch);
         };
         const tablePad = (): void => {
-          if (headSwitch && term.controlNodeId !== undefined && hints.peek("select", term.controlNodeId, "pad")) {
+          if ((headSwitch || !preservesLegacyLirEncoding(lir) && term.value.width === 1) && term.controlNodeId !== undefined && hints.peek("select", term.controlNodeId, "pad")) {
             startBlock(fresh("switch_table_pad"));
             takePad(term.controlNodeId);
           }
         };
+        // F53a: subtract and range-check modulo 256 before zero-extending
+        // the table index. The range cannot wrap because all cases fit a byte.
+        if (!preservesLegacyLirEncoding(lir) && term.value.width === 1 && !term.value.signed &&
+            term.minVal > 0 && term.minVal + term.caseTargets.length <= 256 &&
+            !intersects(lanesOfReg("bx"), live) &&
+            (same(src, reg("al")) || !intersects(lanesOfReg("ax"), live))) {
+          const tableLabel = fresh("sw_tbl");
+          dataTables.push({ label: tableLabel, targetLabels: caseTargets.map(id => lir.blocks.get(id)!.label) });
+          const al = reg("al"), bx = reg("bx");
+          move(al, src);
+          emit("sub", [al, imm(term.minVal)]);
+          emit("cmp", [al, imm(term.caseTargets.length - 1)]);
+          range("a");
+          move(reg("bl"), al);
+          emit("sub", [reg("bh"), reg("bh")]);
+          emit("shl", [bx, imm(1)]);
+          emit("jmp", [{ kind: "mem", width: 2, seg: "cs", base: "bx", disp: 0, dispLabel: tableLabel }]);
+          tablePad();
+          break;
+        }
         if (defaultRegDir === "r" && term.caseTargets.length > 0 && term.caseTargets.length <= 0x8000 &&
             !intersects(lanesOfReg("bx"), live) &&
             (same(src, reg("ax")) || !intersects(lanesOfReg("ax"), live))) {
           const tableLabel = fresh("sw_tbl");
-          dataTables.push({ label: tableLabel, targetLabels: term.caseTargets.map(id => lir.blocks.get(id)!.label) });
+          dataTables.push({ label: tableLabel, targetLabels: caseTargets.map(id => lir.blocks.get(id)!.label) });
           const ax = reg("ax"), bx = reg("bx");
           widenWord(ax, src, term.value);
           if (term.minVal === 1) emit("dec", [ax]);
@@ -6201,10 +9676,11 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
               hints.listForNode(term.controlNodeId).some(h => h.key === "switch" && h.value === "dense"))
             failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM", message: "dense switch requires a dead address register",
               nodeId: term.controlNodeId, span: term.origin.span });
+          if (!preservesLegacyLirEncoding(lir) && term.value.width === 1) takePad(term.controlNodeId);
           // No permanent scratch can be left clobbered on an indirect edge.
           // A compare chain reads the original value without changing it.
-          for (const [i, target] of term.caseTargets.entries()) {
-            if (target === term.defaultTarget) continue;
+          for (const [i, target] of caseTargets.entries()) {
+            if (target === defaultTarget) continue;
             const n = term.minVal + i;
             if (term.value.width === 1 &&
                 (n < (term.value.signed ? -128 : 0) || n > (term.value.signed ? 127 : 255))) continue;
@@ -6212,11 +9688,11 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
             emit("jcc", [targetLabel(target)], encoding, cc);
             startBlock(fresh("sw_next"));
           }
-          if (term.defaultTarget !== next || encoding) emit("jmp", [targetLabel(term.defaultTarget)], encoding);
+          if (defaultTarget !== next || encoding) emit("jmp", [targetLabel(defaultTarget)], encoding);
           break;
         }
         const tableLabel = fresh("sw_tbl");
-        dataTables.push({ label: tableLabel, targetLabels: term.caseTargets.map(id => lir.blocks.get(id)!.label) });
+        dataTables.push({ label: tableLabel, targetLabels: caseTargets.map(id => lir.blocks.get(id)!.label) });
         if (defaultRegDir === "r" && base === "bx" &&
             (same(src, reg("ax")) || !intersects(lanesOfReg("ax"), live))) {
           const ax = reg("ax");
@@ -6260,7 +9736,7 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         emitPad(functionPad);
         for (const r of alloc.frameContract.restores) emit("pop", [reg(r)]);
         if (useBpFrame) {
-          if (retHint?.value === "leave") emit("leave");
+          if (retHint?.value === "leave" || !preservesLegacyLirEncoding(lir) && alloc.frameKind === "enter" && !retHint) emit("leave");
           else {
             if (retHint?.value !== "pop-bp" && alloc.localStackBytes > 0) emit("mov", [reg("sp"), reg("bp")]);
             emit("pop", [reg("bp")]);
@@ -6275,9 +9751,130 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     }
     farBaseCacheOut.set(id, explicitEsLive ? undefined : farBaseCache);
   }
+  // Fold a private unsigned-byte saturation diamond. The compare
+  // and underflowing subtraction use exactly the same operands; SUB
+  // sets CF and the zero arm can simply clear the wrapped result.
+  if (!preservesLegacyLirEncoding(lir)) for (const head of lir.blocks.values()) {
+    const t = head.term;
+    if (t.kind !== "branch-cmp" || t.op !== "<" || t.signed || t.left.width !== 1 ||
+        !same(value(t.left), reg("al")) ||
+        ![t.compareNodeId, t.controlNodeId].every(n => n === undefined || !hints.listForNode(n).length)) continue;
+    const zero = lir.blocks.get(t.trueTarget), sub = lir.blocks.get(t.falseTarget);
+    if (!zero || !sub || zero.insts.length !== 1 || sub.insts.length !== 1 ||
+        zero.term.kind !== "jump" || sub.term.kind !== "jump" || zero.term.target !== sub.term.target ||
+        predecessors.get(zero.id)?.length !== 1 || predecessors.get(sub.id)?.length !== 1) continue;
+    const [z] = zero.insts, [a] = sub.insts;
+    if (z.kind !== "mov" || !sameValue(z.dst, t.left) || !isImm(value(z.src), 0) ||
+        a.kind !== "alu" || a.op !== "-" || !sameValue(a.dst, t.left) ||
+        !sameValue(a.left, t.left) || !sameValue(a.right, t.right) ||
+        [z, a].some(n => hasMemoryHint(n))) continue;
+    const hi = blocks.findIndex(b => b.label === head.label);
+    const zi = blocks.findIndex(b => b.label === zero.label);
+    const ai = blocks.findIndex(b => b.label === sub.label);
+    const mergeLabel = lir.blocks.get(zero.term.target)!.label;
+    if (hi < 0 || ai < 0 || zi !== hi + 1 || blocks[zi + 1]?.label !== mergeLabel) continue;
+    const hb = blocks[hi], zb = blocks[zi], ab = blocks[ai];
+    const [cmp, branch] = hb.insts.slice(-2);
+    const [clear] = zb.insts, [subtract, jump] = ab.insts;
+    if (cmp?.op !== "cmp" || branch?.op !== "jcc" || branch.cc !== "ae" ||
+        branch.operands[0]?.kind !== "label" || branch.operands[0].label !== ab.label ||
+        branch.encoding?.branchWidth || zb.insts.length !== 1 || clear.op !== "mov" ||
+        !same(clear.operands[0], reg("al")) || !isImm(clear.operands[1], 0) ||
+        ab.insts.length !== 2 || subtract.op !== "sub" || jump.op !== "jmp" ||
+        jump.operands[0]?.kind !== "label" || jump.operands[0].label !== mergeLabel ||
+        !same(cmp.operands[0], subtract.operands[0]) || !same(cmp.operands[1], subtract.operands[1]) ||
+        !["reg8", "mem"].includes(cmp.operands[1].kind)) continue;
+    if (blocks.some(b => b.insts.some(mi => mi !== branch &&
+        mi.operands.some(o => o.kind === "label" && o.label === ab.label))) ||
+        dataTables.some(d => d.targetLabels.includes(ab.label)) ||
+        !["jmp", "ret", "retf"].includes(blocks[ai - 1]?.insts.at(-1)?.op ?? "")) continue;
+    blocks[hi] = { ...hb, insts: [...hb.insts.slice(0, -2), subtract,
+      { ...branch, cc: "ae", operands: [label(mergeLabel)] }] };
+    blocks[zi] = { ...zb, insts: [{ ...clear, op: "xor", operands: [reg("al"), reg("al")] }] };
+    blocks.splice(ai, 1);
+  }
+  // A byte clamp's promoted result often has MOV AX,K in its taken
+  // arm and a byte-to-word extension in the unchanged arm. Clamp AL
+  // first, then share the extension: the skip spans exactly MOV AL,K.
+  if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 3 < blocks.length; i++) {
+    const [head, yes, no, merge] = blocks.slice(i, i + 4);
+    const [cmp, branch] = head.insts.slice(-2);
+    const [set, jump] = yes.insts;
+    const [extend] = no.insts;
+    const copied = head.insts.at(-3);
+    const compared = cmp?.operands[0];
+    // An assignment expression may compare its original frame operand
+    // even though the preceding MOV has just pinned that byte in AL.
+    const copiedToAl = compared?.kind === "mem" && compared.width === 1 &&
+      compared.base === "bp" && !compared.index && copied?.op === "mov" &&
+      same(copied.operands[0], reg("al")) && same(copied.operands[1], compared);
+    if (!yes.label.startsWith("ternary_then") || !no.label.startsWith("ternary_else") ||
+        !merge.label.startsWith("ternary_merge") || cmp?.op !== "cmp" ||
+        (!same(cmp.operands[0], reg("al")) && !copiedToAl) || cmp.operands[1]?.kind !== "imm" ||
+        branch?.op !== "jcc" || (branch.cc !== "be" && branch.cc !== "le") ||
+        branch.encoding?.branchWidth || branch.operands[0]?.kind !== "label" ||
+        branch.operands[0].label !== no.label || yes.insts.length !== 2 ||
+        set.op !== "mov" || !same(set.operands[0], reg("ax")) || set.operands[1]?.kind !== "imm" ||
+        (set.operands[1].value & 255) !== (cmp.operands[1].value & 255) ||
+        jump.op !== "jmp" || jump.encoding?.branchWidth || jump.operands[0]?.kind !== "label" ||
+        jump.operands[0].label !== merge.label || no.insts.length !== 1 ||
+        [cmp, branch, set, extend].some(n => hints.listForNode(n.origin?.nodeId ?? 0).length)) continue;
+    const k = set.operands[1].value & 0xffff;
+    const zeroExtend = (extend.op === "sub" || extend.op === "xor") &&
+      same(extend.operands[0], reg("ah")) && same(extend.operands[1], reg("ah"));
+    if (!(zeroExtend && k <= 255 || extend.op === "cbw" && k === (((k << 24) >> 24) & 0xffff))) continue;
+    // Extending on the taken path must not change any observable flags.
+    const eff = describeMirInst(extend);
+    const pending = new Set([...eff.writesFlags, ...eff.clobbersFlags]);
+    let dead = pending.size === 0;
+    for (const n of merge.insts) {
+      if (dead) break;
+      const e = describeMirInst(n);
+      if (e.readsFlags.some(f => pending.has(f))) break;
+      for (const f of [...e.writesFlags, ...e.clobbersFlags]) pending.delete(f);
+      if (!pending.size || n.op === "ret" || n.op === "retf") { dead = true; break; }
+      if (e.isTerminator) break;
+    }
+    if (!dead || blocks.some(b => b.insts.some(n => n !== branch &&
+        n.operands.some(o => o.kind === "label" && (o.label === yes.label || o.label === no.label)))) ||
+        dataTables.some(t => t.targetLabels.includes(yes.label) || t.targetLabels.includes(no.label))) continue;
+    if (copiedToAl) blocks[i] = { ...head, insts: [...head.insts.slice(0, -2),
+      { ...cmp, operands: [reg("al"), cmp.operands[1]], encoding: undefined }, branch] };
+    blocks[i + 1] = { ...yes, insts: [{ ...set, operands: [reg("al"), imm(k & 255)] }] };
+  }
+  // Two byte ternary arms each widened by `sub ah, ah` (or another high
+  // byte) can share one widening at the merge. The clear is each arm's last
+  // operation before the edge, and its flags are input-independent, so the
+  // merge observes the same register and flag state either way.
+  if (!preservesLegacyLirEncoding(lir)) for (let i = 0; i + 2 < blocks.length; i++) {
+    // F51e: a `pad=nop` block may sit between the then-arm's jump and the
+    // else arm; it is unreachable padding and keeps its position.
+    const pad = blocks[i + 1]?.label.startsWith("jump_pad") && blocks[i + 1].insts.length > 0 &&
+      blocks[i + 1].insts.every(n => n.op === "nop") ? 1 : 0;
+    if (i + 2 + pad >= blocks.length) continue;
+    const [yes, no, merge] = [blocks[i], blocks[i + 1 + pad], blocks[i + 2 + pad]];
+    if (!yes.label.startsWith("ternary_then") || !no.label.startsWith("ternary_else") ||
+        !merge.label.startsWith("ternary_merge") || yes.insts.length < 3 || no.insts.length < 2) continue;
+    const yesClear = yes.insts.at(-2)!, jump = yes.insts.at(-1)!, noClear = no.insts.at(-1)!;
+    const high = yesClear.operands[0];
+    const isClear = (n: MirInst) => (n.op === "sub" || n.op === "xor") && n.op === yesClear.op &&
+      n.operands.length === 2 && same(n.operands[0], n.operands[1]) && same(n.operands[0], high) &&
+      n.encoding?.dir === yesClear.encoding?.dir &&
+      !hints.listForNode(n.origin?.nodeId ?? 0).some(h => !(pad && h.key === "pad"));
+    if (high?.kind !== "reg8" || !high.reg.endsWith("h") || !isClear(yesClear) || !isClear(noClear) ||
+        jump.op !== "jmp" || jump.operands[0]?.kind !== "label" || jump.operands[0].label !== merge.label ||
+        blocks.some(b => b.insts.some(n => n !== jump &&
+          n.operands.some(o => o.kind === "label" && o.label === merge.label))) ||
+        dataTables.some(t => t.targetLabels.includes(merge.label))) continue;
+    if (pad && blocks.some(b => b.insts.some(n => n.operands.some(o => o.kind === "label" && o.label === blocks[i + 1].label)))) continue;
+    blocks[i] = { ...yes, insts: [...yes.insts.slice(0, -2), jump] };
+    blocks[i + 1 + pad] = { ...no, insts: no.insts.slice(0, -1) };
+    blocks[i + 2 + pad] = { ...merge, insts: [yesClear, ...merge.insts] };
+  }
   // Share a compare's terminal conditional and fallback jump with an
   // earlier identical branch tail. The new jump preserves flags, which the
   // ordinary MIR verifier checks on every incoming edge at the shared tail.
+  const requestedSharedJccs = new Set(sharedBranchRequests.map(r => r.inst));
   for (const request of sharedBranchRequests) {
     const invalid = () => failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM",
       message: "share-tail requires an earlier identical conditional/jump tail", span: request.inst.origin?.span });
@@ -6292,18 +9889,28 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       return target === undefined ? [] : [target];
     })).concat(dataTables.flatMap(t => t.targetLabels)));
     if (targets.has(fallback.label)) invalid();
-    const matchesTail = (i: number): boolean => {
+    const matchesTail = (i: number, earlierFallthrough = false): boolean => {
       const b = blocks[i];
       const j = b.insts.at(-1), nextBlock = blocks[i + 1];
+      if (!preservesLegacyLirEncoding(lir) && j && requestedSharedJccs.has(j)) return false;
       if (!(j?.op === "jcc" && j.cc === request.inst.cc && j.operands[0]?.kind === "label" &&
           yes.kind === "label" && j.operands[0].label === yes.label && no.kind === "label")) return false;
       if (nextBlock?.insts.length === 1 && nextBlock.insts[0].op === "jmp" &&
           nextBlock.insts[0].operands[0]?.kind === "label" && nextBlock.insts[0].operands[0].label === no.label) return true;
-      return !preservesLegacyLirEncoding(lir) && i > bi && nextBlock?.label === no.label;
+      return !preservesLegacyLirEncoding(lir) && (i > bi || earlierFallthrough) && nextBlock?.label === no.label;
     };
-    let anchorIndex = blocks.findIndex((_, i) => i < bi && matchesTail(i));
+    let anchorIndex = request.anchorFirst
+      ? blocks.findIndex((_, i) => i < bi && (matchesTail(i) || matchesTail(i, true)))
+      : blocks.findIndex((_, i) => i < bi && matchesTail(i));
     if (anchorIndex < 0 && !preservesLegacyLirEncoding(lir)) {
       anchorIndex = blocks.findIndex((_, i) => i > bi && matchesTail(i));
+    }
+    // An earlier anchor whose conditional falls straight into the fallback
+    // target is equally shareable: the inserted tail block keeps that
+    // fallthrough edge, and the verifier checks flags on the new edge.
+    // Tried last so existing explicit/later anchors keep their choice.
+    if (anchorIndex < 0 && !preservesLegacyLirEncoding(lir)) {
+      anchorIndex = blocks.findIndex((_, i) => i < bi && matchesTail(i, true));
     }
     if (anchorIndex < 0) invalid();
     const anchor = blocks[anchorIndex];
@@ -6316,6 +9923,114 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const branch = (anchor.insts as MirInst[]).pop()!;
       blocks.splice(anchorIndex + 1, 0, { label: tail, insts: [branch] });
     }
+  }
+  // F51f: an RTL argument slice scales an index once (`imul bx, i, K`,
+  // shared by consecutive `col[i].x, col[i].y` arguments). When the first
+  // use after the call rescales the same index into saved SI/DI, copy the
+  // still-resident scaled index right after the last push instead
+  // (`push ...; mov si, bx; call ...; mov al, [si+disp]`). SI/DI survive the
+  // call; the index source must be unchanged throughout.
+  for (const call of f51fRtlAfterPushCalls) {
+    const callBi = blocks.findIndex(b => b.insts.includes(call));
+    const code = callBi >= 0 ? (blocks[callBi].insts as MirInst[]) : undefined;
+    if (!code) continue;
+    const ci = code.indexOf(call);
+    let start = ci - 1;
+    while (start >= 0 && code[start].op !== "call" && code[start].op !== "int") start--;
+    const before = code.slice(start + 1, ci);
+    const scaledAt = before.findLastIndex(n => n.op === "imul" && n.operands.length === 3 &&
+      n.operands[0].kind === "reg16" && n.operands[2]?.kind === "imm");
+    if (scaledAt < 0) continue;
+    const scale = before[scaledAt];
+    const [scaled, rawSource, factor] = scale.operands as [Extract<MirOperand, { kind: "reg16" }>, MirOperand, MirOperand];
+    let source: MirOperand = rawSource;
+    if (!preservesLegacyLirEncoding(lir) && same(scaled, rawSource)) {
+      // F57d: `imul bx, bx, K` where `bx` was loaded from an unmodified private
+      // frame slot `[bp+d]` earlier in the same block still scales `[bp+d]`.
+      for (let j = start + 1 + scaledAt - 1; j >= 0; j--) {
+        const m = code[j];
+        const eff = describeMirInst(m);
+        if (m.op === "mov" && same(m.operands[0], scaled) && m.operands[1]?.kind === "mem" &&
+            m.operands[1].base === "bp" && !m.operands[1].index && (!m.operands[1].seg || m.operands[1].seg === "ss") &&
+            m.operands[1].width === 2) {
+          source = m.operands[1];
+          break;
+        }
+        if (m.op === "call" || m.op === "int" || eff.writesRegs.some(l => lanesOfReg(scaled.reg).includes(l))) break;
+      }
+    }
+    const sourceOk = source.kind === "reg16" ? !["ax", "bx", "cx", "dx"].includes(source.reg) && source.reg !== scaled.reg
+      : source.kind === "mem" && source.base === "bp" && !source.index && (!source.seg || source.seg === "ss") &&
+        source.width === 2 && ![...addressTakenSpills].some(t => t <= source.disp + 1 && source.disp < t + 4);
+    if (!sourceOk) continue;
+    const writesSource = (n: MirInst) => source.kind === "reg16"
+      ? describeMirInst(n).writesRegs.some(l => lanesOfReg(source.reg).includes(l))
+      : n.op !== "call" && n.op !== "int" && describeMirInst(n).memory !== "read" && describeMirInst(n).memory !== "none" &&
+        n.op !== "push" && f51TouchesFrameSlot(n, source as MirMemOperand);
+    const afterScale = before.slice(scaledAt + 1);
+    if (afterScale.some(n => describeMirInst(n).writesRegs.some(l => lanesOfReg(scaled.reg).includes(l)) || writesSource(n))) continue;
+    // The rescale after the call, before anything touches its target.
+    let targetCode: MirInst[] = code;
+    let k = ci + 1;
+    let betweenInsts: MirInst[] = [];
+    for (; k < code.length; k++) {
+      const n = code[k];
+      if (n.op === "imul" && n.operands.length === 3 && n.operands[0].kind === "reg16" &&
+          (n.operands[0].reg === "si" || n.operands[0].reg === "di") && same(n.operands[1], source) &&
+          same(n.operands[2], factor)) break;
+      if (n.op === "int" || describeMirInst(n).isTerminator || writesSource(n) ||
+          n.op === "call" && !f51fRtlAfterPushCalls.has(n)) { k = code.length; break; }
+    }
+    if (k < code.length) {
+      betweenInsts = code.slice(0); // marker: handled by same-block path below
+    } else if (!preservesLegacyLirEncoding(lir) && source.kind === "mem") {
+      // F57d: also allow the matching rescale in a closely following block
+      // reached through a short internal clamp diamond (no external entry,
+      // no writes to the private frame source, SI/DI preserved across calls).
+      const scanned: MirInst[] = [];
+      let foundBi = -1, foundK = -1;
+      for (let bi = callBi; bi < Math.min(blocks.length, callBi + 6) && foundBi < 0; bi++) {
+        const bInsts = blocks[bi].insts as MirInst[];
+        const fromIdx = bi === callBi ? ci + 1 : 0;
+        if (bi > callBi) {
+          const lbl = blocks[bi].label;
+          const externalJump = blocks.some((ob, obi) => obi < callBi && ob.insts.some(mi =>
+            describeMirInst(mi).branchTarget === lbl));
+          if (externalJump) break;
+        }
+        for (let idx = fromIdx; idx < bInsts.length; idx++) {
+          const n = bInsts[idx];
+          if (n.op === "imul" && n.operands.length === 3 && n.operands[0].kind === "reg16" &&
+              (n.operands[0].reg === "si" || n.operands[0].reg === "di") && same(n.operands[1], source) &&
+              same(n.operands[2], factor)) {
+            foundBi = bi; foundK = idx; break;
+          }
+          if (n.op === "int" || n.op === "ret" || n.op === "retf" || writesSource(n)) {
+            foundBi = -2; break;
+          }
+          scanned.push(n);
+        }
+        if (foundBi === -2) break;
+      }
+      if (foundBi > callBi && foundK >= 0) {
+        targetCode = blocks[foundBi].insts as MirInst[];
+        k = foundK;
+        betweenInsts = scanned;
+      }
+    }
+    if (k >= targetCode.length) continue;
+    const target = targetCode[k].operands[0] as Extract<MirOperand, { kind: "reg16" }>;
+    const targetLanes = lanesOfReg(target.reg);
+    const lastPush = before.findLastIndex(n => n.op === "push");
+    const insertAt = start + 1 + Math.max(lastPush, scaledAt) + 1;
+    const mid = targetCode === code ? code.slice(insertAt, k) : [...code.slice(insertAt, ci), ...betweenInsts];
+    if (mid.some(n => n !== call && (describeMirInst(n).readsRegs.some(l => targetLanes.includes(l)) ||
+        describeMirInst(n).writesRegs.some(l => targetLanes.includes(l)))) ||
+        describeMirInst(call).writesRegs.some(l => targetLanes.includes(l)) ||
+        code.slice(insertAt, ci).some(n => describeMirInst(n).writesRegs.some(l => lanesOfReg(scaled.reg).includes(l)))) continue;
+    targetCode.splice(k, 1);
+    code.splice(insertAt, 0, { op: "mov", operands: [target, scaled], origin: targetCode[k - 1]?.origin ?? call.origin,
+      encoding: defaultRegDir === "r" ? { dir: "r" } : undefined });
   }
   // A marked scale followed by a private frame-slot store is an explicit
   // index cache. Propagate the proof across control edges, invalidating it
@@ -6343,10 +10058,10 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       const slot = store?.operands[0];
       if (typedIndexSeeds.has(seed)) {
         if (dst.kind !== "reg16" || !BASE_REGS.includes(dst.reg as typeof BASE_REGS[number]) ||
-            same(dst, src) || factor.kind !== "imm" || !(src.kind === "reg16" ||
+            (same(dst, src) && preservesLegacyLirEncoding(lir)) || factor.kind !== "imm" || !(src.kind === "reg16" ||
               src.kind === "mem" && src.width === 2 && !src.index && (!src.base || src.base === "bp")))
           failV2({pass:"select",code:"SELECT_ILLEGAL_FORM",message:"cache-index requires an independent word source and address register"});
-        registerIndexSeeds.add(seed);
+        if (!same(dst, src)) registerIndexSeeds.add(seed);
         continue;
       }
       if (dst.kind !== "reg16" || src.kind !== "reg16" || same(dst, src) || factor.kind !== "imm" ||
@@ -6480,10 +10195,12 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       return false;
     };
+    const frameWord = (o: MirOperand) => o.kind === "mem" && o.width === 2 && !o.index && (!o.base || o.base === "bp");
     for (const [i, inst] of block.insts.entries()) {
       const [dst, src, count] = inst.operands;
       const scale = inst.op === "imul" && inst.operands.length === 3 && dst.kind === "reg16" &&
-        src.kind === "reg16" && !same(dst, src) && count.kind === "imm";
+        (src.kind === "reg16" || (!preservesLegacyLirEncoding(lir) && frameWord(src))) &&
+        !overlaps(dst, src) && count.kind === "imm";
       if (scale && cached.some(old => old.operands.every((o, j) => same(o, inst.operands[j]))) && flagsDead(i)) continue;
       const next = block.insts[i + 1];
       const clearsHighForPush = (inst.op === "sub" || inst.op === "xor") &&
@@ -6491,10 +10208,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       // Consecutive zero-extended byte arguments can use the same proven
       // zero high lane even while AL is overwritten by the next byte load.
       if (clearsHighForPush && zeroArgumentHigh && flagsDead(i)) continue;
-      const writes = describeMirInst(inst).writesRegs;
+      const eff = describeMirInst(inst);
+      const writes = eff.writesRegs;
+      const memWrite = eff.memory === "write" || eff.memory === "read-write";
       if (writes.includes("ah")) zeroArgumentHigh = clearsHighForPush;
       for (let j = cached.length - 1; j >= 0; j--) {
-        if (cached[j].operands.slice(0, 2).some(o => operandLanes(o).some(l => writes.includes(l)))) cached.splice(j, 1);
+        const cSrc = cached[j].operands[1];
+        if (cached[j].operands.slice(0, 2).some(o => operandLanes(o).some(l => writes.includes(l))) ||
+            (cSrc.kind === "mem" && (writes.includes("ds") || writes.includes("ss") ||
+              (memWrite && inst.op !== "push" && inst.op !== "pushf")))) cached.splice(j, 1);
       }
       if (scale) cached.push(inst);
       keep.push(inst);
@@ -6512,6 +10234,17 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     };
     const stripOrigin = (inst: MirInst): string => {
       const { origin: _o, ...rest } = inst;
+      if (!preservesLegacyLirEncoding(lir) && rest.op === "call" && rest.callLayout && rest.callRegisterBytes) {
+        // Aliased extern stubs can describe the same physical arguments in
+        // a different source order. Keep the verifier's ABI contract, but
+        // compare register/width pairs in physical-register order.
+        const pairs = rest.callLayout.registers.map((r, i) => ({ r, width: rest.callRegisterBytes![i] }))
+          .sort((a, b) => a.r.localeCompare(b.r));
+        return JSON.stringify({ ...rest,
+          callLayout: { ...rest.callLayout, registers: pairs.map(p => p.r) },
+          callRegisterBytes: pairs.map(p => p.width),
+        });
+      }
       return JSON.stringify(rest);
     };
     const stripPad = (code: readonly MirInst[]) => {
@@ -6521,6 +10254,25 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     };
     const invalid = () => failV2({ pass: "select", code: "SELECT_ILLEGAL_FORM",
       message: "shared-call requires two or more equivalent terminal or continuation call tails" });
+    // Follow a single continuation without allowing the outgoing stack
+    // depth to become observable. A common epilogue may already reset SP.
+    const terminalResetPath = (bi: number, from: number, seen = new Set<number>()): "mov" | "leave" | "pop" | undefined => {
+      if (bi < 0 || bi >= blocks.length || seen.has(bi)) return undefined;
+      seen.add(bi);
+      for (const op of blocks[bi].insts.slice(from)) {
+        if (op.op === "leave") return "leave";
+        if (op.op === "mov" && same(op.operands[0], reg("sp")) && same(op.operands[1], reg("bp"))) return "mov";
+        if (op.op === "pop" && same(op.operands[0], reg("bp"))) return "pop";
+        if (op.op === "jmp" && op.operands[0]?.kind === "label") {
+          const target = op.operands[0].label;
+          return terminalResetPath(blocks.findIndex(b => b.label === target), 0, seen);
+        }
+        const eff = describeMirInst(op);
+        if (eff.stackDelta !== 0 || eff.readsRegs.includes("sp") ||
+            eff.writesRegs.includes("sp") || eff.writesRegs.includes("bp") || eff.isTerminator || op.op === "call") return undefined;
+      }
+      return terminalResetPath(bi + 1, 0, seen);
+    };
     type ShareSite = {
       block: MirBlock;
       blockIdx: number;
@@ -6529,9 +10281,18 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       key: string;
       isReturn: boolean;
       isFallthrough: boolean;
+      explicitAnchor: boolean;
     };
     const siteList: ShareSite[] = [];
     const usedBlocks = new Set<MirBlock>();
+    // Deferred site pads trail the call/jump tail. stripPad treats them as
+    // padding, and the rewrite below preserves them after each site's jump.
+    for (const [call, pads] of sharedTrailingPads) {
+      const block = blocks.find(b => b.insts.includes(call));
+      if (!block) invalid();
+      for (const pad of pads) for (let n = pad === "nop3" ? 3 : pad === "nop2" ? 2 : pad ? 1 : 0; n > 0; n--)
+        (block!.insts as MirInst[]).push({ op: "nop", operands: [] });
+    }
     for (const call of sharedTailCalls) {
       const blockIdx = blocks.findIndex(b => b.insts.includes(call));
       if (blockIdx < 0) invalid();
@@ -6539,15 +10300,24 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (usedBlocks.has(block)) invalid();
       usedBlocks.add(block);
       const index = block.insts.indexOf(call);
+      if (explicitSharedResets.has(call) && alloc.localStackBytes > 0) {
+        // Resetting SP releases the local frame. No subsequent call, push,
+        // or stack adjustment may reuse those slots before function exit.
+        if (!terminalResetPath(blockIdx, index + 2)) invalid();
+        const code = block.insts as MirInst[];
+        if (code[index + 2]?.op === "mov" && same(code[index + 2].operands[0], reg("sp")) &&
+            same(code[index + 2].operands[1], reg("bp"))) code.splice(index + 2, 1);
+      }
       const end = stripPad(block.insts);
       const tail = block.insts.slice(index, end);
       if (tail.length === 0) invalid();
       const last = tail.at(-1)!;
+      const explicitAnchor = sharedTailAnchorCalls.has(call);
       if (last.op === "ret" || last.op === "retf") {
         siteList.push({
           block, blockIdx, index, end,
           key: "RET|" + tail.map(stripOrigin).join(";"),
-          isReturn: true, isFallthrough: false,
+          isReturn: true, isFallthrough: false, explicitAnchor,
         });
       } else if (!preservesLegacyLirEncoding(lir) && last.op === "jmp" && last.operands[0]?.kind === "label") {
         const target = last.operands[0].label;
@@ -6555,14 +10325,14 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         siteList.push({
           block, blockIdx, index, end,
           key: "CONT:" + target + "|" + core.map(stripOrigin).join(";"),
-          isReturn: false, isFallthrough: false,
+          isReturn: false, isFallthrough: false, explicitAnchor,
         });
       } else if (!preservesLegacyLirEncoding(lir) && blockIdx + 1 < blocks.length) {
         const target = blocks[blockIdx + 1].label;
         siteList.push({
           block, blockIdx, index, end,
           key: "CONT:" + target + "|" + tail.map(stripOrigin).join(";"),
-          isReturn: false, isFallthrough: true,
+          isReturn: false, isFallthrough: true, explicitAnchor,
         });
       } else {
         invalid();
@@ -6574,12 +10344,29 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       g.push(s);
       groups.set(s.key, g);
     }
-    const postKeyOf = (s: ShareSite): string | undefined => {
+    // A full shared call historically uses POP CX or resets an empty
+    // frame. For post-only sharing, retain each call's ABI and use a
+    // common explicit byte-count cleanup instead.
+    const postCleanup = (s: ShareSite): MirInst | undefined => {
+      if (preservesLegacyLirEncoding(lir)) return undefined;
+      const call = s.block.insts[s.index], cleanup = s.block.insts[s.index + 1];
+      if (explicitSharedResets.has(call)) return undefined;
+      if (call.callLayout?.cleanup !== "caller" || !call.callLayout.stackBytes || !cleanup) return undefined;
+      if (cleanup.op === "mov" && same(cleanup.operands[0], reg("sp")) && same(cleanup.operands[1], reg("bp")) ||
+          cleanup.op === "pop" && same(cleanup.operands[0], reg("cx")) && call.callLayout.stackBytes === 2) {
+        return { op: "add", operands: [reg("sp"), imm(call.callLayout.stackBytes)], origin: cleanup.origin };
+      }
+      return undefined;
+    };
+    const postKeyOf = (s: ShareSite, normalize = false): string | undefined => {
       if (preservesLegacyLirEncoding(lir)) return undefined;
       const tail = s.block.insts.slice(s.index + 1, s.end);
       const core = s.isReturn ? tail : s.isFallthrough ? tail : tail.slice(0, -1);
-      if (core.length === 0 || core[0].op !== "add" ||
-          core[0].operands[0]?.kind !== "reg16" || core[0].operands[0].reg !== "sp") return undefined;
+      if (normalize && core.length) core[0] = postCleanup(s) ?? core[0];
+      const reset = explicitSharedResets.has(s.block.insts[s.index]) &&
+        core[0]?.op === "mov" && same(core[0].operands[0], reg("sp")) && same(core[0].operands[1], reg("bp"));
+      if (!reset && (core.length === 0 || core[0].op !== "add" ||
+          core[0].operands[0]?.kind !== "reg16" || core[0].operands[0].reg !== "sp")) return undefined;
       const prefix = s.isReturn ? "RET|" : (() => {
         const last = s.block.insts[s.end - 1];
         const target = !s.isFallthrough && last?.op === "jmp" && last.operands[0]?.kind === "label"
@@ -6596,12 +10383,42 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     }
     const postExtrasByAnchor = new Map<ShareSite, ShareSite[]>();
     const unmatchedSingletons: ShareSite[] = [];
-    const fullAnchors = fullGroups.map(group =>
-      group.find(s => s.isFallthrough) ??
-      group.reduce((best, s) => (s.blockIdx > best.blockIdx ? s : best), group[0]));
+    const chooseShareAnchor = (group: ShareSite[]): ShareSite => {
+      if (!preservesLegacyLirEncoding(lir)) {
+        const explicit = group.filter(s => sharedCallAnchors.get(s.block.insts[s.index]) === "here");
+        if (explicit.length > 1) invalid();
+        const requested = explicit[0] ?? (group.some(s => sharedCallAnchors.get(s.block.insts[s.index]) === "first")
+          ? group.reduce((best, s) => s.blockIdx < best.blockIdx ? s : best) : undefined);
+        if (requested) return requested;
+      }
+      const fallthrough = group.find(s => s.isFallthrough);
+      if (fallthrough) return fallthrough;
+      if (!preservesLegacyLirEncoding(lir)) {
+        const explicit = group.find(s => s.explicitAnchor);
+        if (explicit) return explicit;
+        // Prefer a continuation jump that will disappear after empty-block
+        // elimination. Otherwise keep the existing late anchor: moving
+        // a real jump to another site can increase its relaxed width.
+        const adjacent = group.find(s => {
+          const last = s.block.insts[s.end - 1];
+          if (s.isReturn || last.op !== "jmp" || last.encoding?.branchWidth ||
+              last.operands[0]?.kind !== "label" || s.end !== s.block.insts.length) return false;
+          for (let i = s.blockIdx + 1; i < blocks.length; i++) {
+            if (blocks[i].label === last.operands[0].label) return true;
+            if (blocks[i].insts.length) break;
+          }
+          return false;
+        });
+        if (adjacent) return adjacent;
+      }
+      return group.reduce((best, s) => (s.blockIdx > best.blockIdx ? s : best), group[0]);
+    };
+    const fullAnchors = fullGroups.map(chooseShareAnchor);
     for (const s of singletons) {
       const pk = postKeyOf(s);
-      const host = pk ? fullAnchors.find(a => postKeyOf(a) === pk) : undefined;
+      const normalized = postKeyOf(s, true);
+      const host = (pk ? fullAnchors.find(a => postKeyOf(a) === pk) : undefined) ??
+        (normalized ? fullAnchors.find(a => postKeyOf(a, true) === normalized) : undefined);
       if (host) {
         const list = postExtrasByAnchor.get(host) ?? [];
         list.push(s);
@@ -6610,9 +10427,33 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         unmatchedSingletons.push(s);
       }
     }
+    // Full groups may have distinct call instructions but identical
+    // continuations. Allocate the common label before rewriting any site.
+    const fullPostGroups = new Map<string, ShareSite[]>();
+    const fullPosts = new Map<ShareSite, { host: ShareSite; label: string }>();
+    if (!preservesLegacyLirEncoding(lir)) {
+      for (const anchor of fullAnchors) {
+        const key = postKeyOf(anchor, true);
+        if (key) fullPostGroups.set(key, [...(fullPostGroups.get(key) ?? []), anchor]);
+      }
+      for (const group of fullPostGroups.values()) {
+        if (group.length < 2) continue;
+        // Call anchors are independent of cleanup placement. Prefer a
+        // fallthrough continuation, otherwise the latest call anchor.
+        const host = group.find(s => s.isFallthrough) ??
+          group.reduce((best, s) => s.blockIdx > best.blockIdx ? s : best);
+        const sharedPost = fresh("shared_cleanup");
+        for (const anchor of group) {
+          fullPosts.set(anchor, { host, label: sharedPost });
+          if (anchor === host) continue;
+          postExtrasByAnchor.set(host, [...(postExtrasByAnchor.get(host) ?? []), ...(postExtrasByAnchor.get(anchor) ?? [])]);
+          postExtrasByAnchor.delete(anchor);
+        }
+      }
+    }
     const postGroups = new Map<string, ShareSite[]>();
     for (const s of unmatchedSingletons) {
-      const pk = postKeyOf(s);
+      const pk = postKeyOf(s, true);
       if (!pk) { invalid(); continue; }
       const g = postGroups.get(pk) ?? [];
       g.push(s);
@@ -6623,24 +10464,28 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (g.length < 2) invalid();
       postOnlyGroups.push(g);
     }
+    const explicitPost = (s: ShareSite): MirInst[] => {
+      const post = s.block.insts.slice(s.index + 1);
+      post[0] = postCleanup(s) ?? post[0];
+      return post;
+    };
     const shareablePrefixOp = (op: MirInst["op"]) =>
       op === "push" || (!preservesLegacyLirEncoding(lir) && (op === "mov" || op === "cwd" || op === "lea" || op === "sub"));
-    type WorkItem = { kind: "full"; group: ShareSite[] } | { kind: "post"; group: ShareSite[] };
+    type WorkItem = { kind: "full" | "post"; group: ShareSite[]; anchor: ShareSite };
     const workItems: WorkItem[] = [
-      ...fullGroups.map(group => ({ kind: "full" as const, group })),
-      ...postOnlyGroups.map(group => ({ kind: "post" as const, group })),
+      ...fullGroups.map((group, i) => ({ kind: "full" as const, group, anchor: fullAnchors[i] })),
+      ...postOnlyGroups.map(group => ({ kind: "post" as const, group, anchor: chooseShareAnchor(group) })),
     ].sort((a, b) => Math.max(...b.group.map(s => s.blockIdx)) - Math.max(...a.group.map(s => s.blockIdx)));
     for (const item of workItems) {
       const group = item.group;
-      const anchor = group.find(s => s.isFallthrough) ??
-        group.reduce((best, s) => (s.blockIdx > best.blockIdx ? s : best), group[0]);
+      const anchor = item.anchor;
       const others = group.filter(s => s !== anchor);
       if (item.kind === "post") {
         const sharedPost = fresh("shared_cleanup");
         const anchorBi = blocks.indexOf(anchor.block);
         const anchorCut = anchor.index + 1;
         blocks[anchorBi] = { ...anchor.block, insts: anchor.block.insts.slice(0, anchorCut) };
-        blocks.splice(anchorBi + 1, 0, { label: sharedPost, insts: anchor.block.insts.slice(anchorCut) });
+        blocks.splice(anchorBi + 1, 0, { label: sharedPost, insts: explicitPost(anchor) });
         const sortedOthers = [...others].sort((a, b) => blocks.indexOf(b.block) - blocks.indexOf(a.block));
         for (const other of sortedOthers) {
           const obi = blocks.indexOf(other.block);
@@ -6662,30 +10507,308 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         })) break;
         prefixLen++;
       }
+      // F43b: nested prefix sharing. With three or more sites, a subset of
+      // two or more may agree on further shareable instructions just above
+      // the common prefix (e.g. two arms `push ax` where the anchor pushes
+      // a memory word). Emit that sub-prefix once, behind a fresh
+      // `shared_call_prefix` label that the other subset members jump to.
+      // Every member already ends in a jump to (or falls into) the shared
+      // call, so this only removes the duplicated sub-prefix bytes.
+      // F50b: with four or more sites, several disjoint buckets may each
+      // share their own sub-prefix behind a separate label.
+      type SubPrefix = { sites: ShareSite[]; len: number; anchor: ShareSite; label: string };
+      const subPrefixes: SubPrefix[] = [];
+      if (!preservesLegacyLirEncoding(lir) && group.length >= 3) {
+        const instAt = (s: ShareSite, depth: number): MirInst | undefined => {
+          const k = s.index - prefixLen - 1 - depth;
+          return k >= 0 && shareablePrefixOp(s.block.insts[k].op) ? s.block.insts[k] : undefined;
+        };
+        const buckets = new Map<string, ShareSite[]>();
+        for (const s of group) {
+          const first = instAt(s, 0);
+          if (!first) continue;
+          const key = stripOrigin(first);
+          buckets.set(key, [...(buckets.get(key) ?? []), s]);
+        }
+        const candidates: { sites: ShareSite[]; len: number; gain: number }[] = [];
+        for (const members of buckets.values()) {
+          // A bucket of every site would have extended the common prefix.
+          if (members.length < 2 || members.length === group.length) continue;
+          let len = 1;
+          for (;;) {
+            const ref = instAt(members[0], len);
+            if (!ref || !members.every(m => { const x = instAt(m, len); return x !== undefined && equivalent(x, ref); })) break;
+            len++;
+          }
+          candidates.push({ sites: members, len, gain: (members.length - 1) * len });
+        }
+        // Buckets are disjoint (keyed by their first instruction). The
+        // historical single-bucket choice keeps the first maximal gain.
+        const best = candidates.reduce<typeof candidates[number] | undefined>((b, c) => !b || c.gain > b.gain ? c : b, undefined);
+        const chosen = best ? (group.length >= 4 ? [best, ...candidates.filter(c => c !== best)] : [best]) : [];
+        for (const c of chosen) {
+          const subAnchor = c.sites.includes(anchor) ? anchor
+            : c.sites.find(s => s.explicitAnchor) ??
+              c.sites.reduce((b, s) => s.blockIdx > b.blockIdx ? s : b);
+          subPrefixes.push({ sites: c.sites, len: c.len, anchor: subAnchor, label: fresh("shared_call_prefix") });
+        }
+      }
+      const subOf = (s: ShareSite) => subPrefixes.find(p => p.sites.includes(s));
+      const anchorSub = subOf(anchor);
       const shared = fresh("shared_call");
       const postExtras = postExtrasByAnchor.get(anchor) ?? [];
-      const sharedPost = postExtras.length ? fresh("shared_cleanup") : undefined;
+      const fullPost = fullPosts.get(anchor);
+      const sharedPost = fullPost?.label ?? (postExtras.length ? fresh("shared_cleanup") : undefined);
+      const remotePost = fullPost !== undefined && fullPost.host !== anchor;
+      const postAnchor = sharedPost && !remotePost && !anchor.isFallthrough
+        ? postExtras.find(s => s.isFallthrough) : undefined;
       const anchorBi = blocks.indexOf(anchor.block);
       const anchorCut = anchor.index - prefixLen;
-      blocks[anchorBi] = { ...anchor.block, insts: anchor.block.insts.slice(0, anchorCut) };
-      if (sharedPost) {
-        blocks.splice(anchorBi + 1, 0,
-          { label: shared, insts: anchor.block.insts.slice(anchorCut, anchor.index + 1) },
-          { label: sharedPost, insts: anchor.block.insts.slice(anchor.index + 1) });
+      if (anchorSub) {
+        // The anchor itself carries the sub-prefix and falls into the call.
+        const subCut = anchorCut - anchorSub.len;
+        blocks[anchorBi] = { ...anchor.block, insts: anchor.block.insts.slice(0, subCut) };
+        blocks.splice(anchorBi + 1, 0, { label: anchorSub.label, insts: anchor.block.insts.slice(subCut, anchorCut) });
       } else {
-        blocks.splice(anchorBi + 1, 0, { label: shared, insts: anchor.block.insts.slice(anchorCut) });
+        blocks[anchorBi] = { ...anchor.block, insts: anchor.block.insts.slice(0, anchorCut) };
+      }
+      const sharedBi = anchorSub ? anchorBi + 1 : anchorBi;
+      if (sharedPost && (remotePost || postAnchor)) {
+        const anchorPad = anchor.block.insts.slice(anchor.end);
+        blocks.splice(sharedBi + 1, 0,
+          { label: shared, insts: [...anchor.block.insts.slice(anchorCut, anchor.index + 1), { op: "jmp", operands: [label(sharedPost)] }] },
+          ...(anchorPad.length ? [{ label: fresh("shared_call_pad"), insts: anchorPad }] : []));
+        if (postAnchor) {
+          const pbi = blocks.indexOf(postAnchor.block);
+          const pCut = postAnchor.index + 1;
+          blocks[pbi] = { ...postAnchor.block, insts: postAnchor.block.insts.slice(0, pCut) };
+          blocks.splice(pbi + 1, 0, { label: sharedPost, insts: explicitPost(postAnchor) });
+        }
+      } else if (sharedPost) {
+        blocks.splice(sharedBi + 1, 0,
+          { label: shared, insts: anchor.block.insts.slice(anchorCut, anchor.index + 1) },
+          { label: sharedPost, insts: explicitPost(anchor) });
+      } else {
+        blocks.splice(sharedBi + 1, 0, { label: shared, insts: anchor.block.insts.slice(anchorCut) });
       }
       // Patch non-anchor sites in descending block index order (in case padding blocks are spliced).
-      const allPatches: { site: ShareSite; cut: number; target: string }[] = [
-        ...others.map(site => ({ site, cut: site.index - prefixLen, target: shared })),
-        ...(sharedPost ? postExtras.map(site => ({ site, cut: site.index + 1, target: sharedPost })) : []),
+      const allPatches: { site: ShareSite; cut: number; target: string; prefix?: SubPrefix }[] = [
+        ...others.map(site => {
+          const sub = subOf(site);
+          return !sub
+            ? { site, cut: site.index - prefixLen, target: shared }
+            : site === sub.anchor
+              ? { site, cut: site.index - prefixLen - sub.len, target: shared, prefix: sub }
+              : { site, cut: site.index - prefixLen - sub.len, target: sub.label };
+        }),
+        ...(sharedPost ? postExtras.filter(site => site !== postAnchor).map(site => ({ site, cut: site.index + 1, target: sharedPost })) : []),
       ].sort((a, b) => blocks.indexOf(b.site.block) - blocks.indexOf(a.site.block));
       for (const p of allPatches) {
         const obi = blocks.indexOf(p.site.block);
         const pad = p.site.block.insts.slice(p.site.end);
-        blocks[obi] = { ...p.site.block, insts: [...p.site.block.insts.slice(0, p.cut), { op: "jmp", operands: [label(p.target)] }] };
+        const jump: MirInst = { op: "jmp", operands: [label(p.target)] };
+        if (p.prefix) {
+          // Sub-anchor: `...; shared_call_prefix: <sub-prefix>; jmp shared_call`.
+          blocks[obi] = { ...p.site.block, insts: p.site.block.insts.slice(0, p.cut) };
+          blocks.splice(obi + 1, 0, { label: p.prefix.label,
+            insts: [...p.site.block.insts.slice(p.cut, p.cut + p.prefix.len), jump] });
+          if (pad.length) blocks.splice(obi + 2, 0, { label: fresh("shared_call_pad"), insts: pad });
+          continue;
+        }
+        blocks[obi] = { ...p.site.block, insts: [...p.site.block.insts.slice(0, p.cut), jump] };
         if (pad.length) blocks.splice(obi + 1, 0, { label: fresh("shared_call_pad"), insts: pad });
       }
+    }
+    // F56a: F50b has factored the straight-line store/push/call tails.
+    // Extend those tails through identical one-armed clamp diamonds, but
+    // leave the staged RTL pushes and the arm-specific updates at each site.
+    if (!preservesLegacyLirEncoding(lir)) {
+      const rtlSites = new Map(fullGroups.flatMap(group => group.filter(s => {
+        const call = s.block.insts[s.index];
+        return call.origin && hints.peek("lir", call.origin.nodeId, "order") === "rtl" &&
+          ["shared-call", "shared-call-anchor"].includes(hints.peek("select", call.origin.nodeId, "form") ?? "");
+      }).map(s => [s.block.label, s] as const)));
+      // Resolve only unadorned jumps and empty fallthroughs. In particular,
+      // pads, hinted jumps, and side effects are not transparent.
+      const tailTarget = (start: number): string | undefined => {
+        const seen = new Set<number>();
+        for (let i = start; i >= 0 && i < blocks.length && !seen.has(i);) {
+          seen.add(i);
+          const b = blocks[i];
+          if (b.label.startsWith("shared_call_") && b.insts.length) return b.label;
+          if (!b.insts.length) { i++; continue; }
+          const jump = b.insts[0];
+          if (b.insts.length !== 1 || jump.op !== "jmp" || jump.encoding ||
+              jump.operands[0]?.kind !== "label") return undefined;
+          const target = jump.operands[0].label;
+          i = blocks.findIndex(x => x.label === target);
+        }
+        return undefined;
+      };
+      // Compute exact incoming SP offsets on the selected CFG. Unknown or
+      // conflicting depths are deliberately not candidates for this rewrite.
+      const indices = new Map(blocks.map((b, i) => [b.label, i]));
+      const edges: number[][] = blocks.map((b, i) => {
+        const targets = new Set<number>();
+        for (const n of b.insts) {
+          const target = describeMirInst(n).branchTarget;
+          if (target && indices.has(target)) targets.add(indices.get(target)!);
+          if (n.op === "jmp" && n.operands[0]?.kind === "mem")
+            for (const t of dataTables.find(t => t.label === (n.operands[0] as MirMemOperand).dispLabel)?.targetLabels ?? [])
+              if (indices.has(t)) targets.add(indices.get(t)!);
+        }
+        const last = b.insts.at(-1);
+        if (last?.op !== "jmp" && last?.op !== "ret" && last?.op !== "retf" && i + 1 < blocks.length)
+          targets.add(i + 1);
+        return [...targets];
+      });
+      const depths = new Map<number, number | null>([[0, 0]]);
+      const pending = new Set([0]);
+      const advance = (depth: number | null, code: readonly MirInst[]): number | null => {
+        for (const n of code) {
+          const eff = describeMirInst(n);
+          if (depth === null || typeof eff.stackDelta !== "number" ||
+              eff.writesRegs.includes("sp") && eff.stackDelta === 0) return null;
+          depth += eff.stackDelta;
+        }
+        return depth;
+      };
+      while (pending.size) {
+        const i = pending.values().next().value!;
+        pending.delete(i);
+        const propagate = (next: number, depth: number | null) => {
+          const old = depths.get(next);
+          const merged = old === undefined || old === depth ? depth : null;
+          if (old !== merged) { depths.set(next, merged); pending.add(next); }
+        };
+        let depth: number | null = depths.get(i) ?? null;
+        for (const n of blocks[i].insts) {
+          depth = advance(depth, [n]);
+          const target = describeMirInst(n).branchTarget;
+          if (target && indices.has(target)) propagate(indices.get(target)!, depth);
+          if (n.op === "jmp" || n.op === "ret" || n.op === "retf") {
+            if (n.op === "jmp" && n.operands[0]?.kind === "mem")
+              for (const next of edges[i]) propagate(next, depth);
+            break;
+          }
+          if (n === blocks[i].insts.at(-1) && i + 1 < blocks.length) propagate(i + 1, depth);
+        }
+        if (!blocks[i].insts.length && i + 1 < blocks.length) propagate(i + 1, depth);
+      }
+      const preds = blocks.map((_, i) => edges.flatMap((ss, p) => ss.includes(i) ? [p] : []));
+      type ClampSite = { head: MirBlock; setter: MirBlock; merge: MirBlock; cut: number; anchor: boolean };
+      const buckets = new Map<string, ClampSite[]>();
+      for (let i = 0; i + 1 < blocks.length; i++) {
+        const [head, setter] = blocks.slice(i, i + 2);
+        const [cmp, branch] = head.insts.slice(-2);
+        if (branch?.op !== "jcc" || branch.operands[0]?.kind !== "label") continue;
+        const mi = indices.get(branch.operands[0].label);
+        if (mi === undefined || mi === i + 1) continue;
+        const merge = blocks[mi];
+        const original = rtlSites.get(merge.label);
+        if (!original) continue;
+        const target = tailTarget(mi);
+        if (!target) continue;
+        const set = setter.insts[0];
+        const [dst, src] = set?.operands ?? [];
+        if (dst?.kind !== "reg16" || branch.encoding ||
+            head.insts.slice(0, -1).some(n => describeMirInst(n).isTerminator) ||
+            (setter.insts.length !== 1 && !(setter.insts.length === 2 &&
+              setter.insts[1].op === "jmp" && !setter.insts[1].encoding &&
+              setter.insts[1].operands[0]?.kind === "label" && setter.insts[1].operands[0].label === merge.label)) ||
+            preds[i + 1].length !== 1 || preds[i + 1][0] !== i ||
+            preds[mi].length !== 2 || !preds[mi].includes(i) || !preds[mi].includes(i + 1) ||
+            edges[i + 1].length !== 1 || edges[i + 1][0] !== mi ||
+            dataTables.some(t => t.targetLabels.includes(setter.label) || t.targetLabels.includes(merge.label))) continue;
+        const bound = set.op === "mov" && src?.kind === "imm" ? src.value :
+          (set.op === "xor" || set.op === "sub") && src && same(dst, src) ? 0 : undefined;
+        if (bound === undefined) continue;
+        const sameRegister = cmp?.operands[0] && same(dst, cmp.operands[0]);
+        const compare = sameRegister && (cmp.op === "cmp" && isImm(cmp.operands[1], bound) ||
+          bound === 0 && (cmp.op === "test" || cmp.op === "or") && same(dst, cmp.operands[1]));
+        // A signed minimum clamp may reuse SF from the arm's arithmetic
+        // instead of emitting CMP/OR. Share the JNS and setter only: the
+        // preceding arithmetic (and the flags it produces) stays local.
+        const flagsOnly = bound === 0 && branch.cc === "ns" && sameRegister &&
+          describeMirInst(cmp).writesFlags.includes("SF");
+        if (!compare && !flagsOnly) continue;
+        // Compare physical operands, encoding and condition code. Both
+        // paths read/write exactly the same register lanes and flags, and
+        // reach the very same already-shared suffix (including its ABI).
+        const cut = head.insts.length - (compare ? 2 : 1);
+        const depth = depths.has(i) ? advance(depths.get(i)!, head.insts.slice(0, cut)) : null;
+        if (depth === null) continue;
+        const key = JSON.stringify([depth, target, compare ? stripOrigin(cmp) : "SF", branch.cc, stripOrigin(set)]);
+        const anchor = original.explicitAnchor ||
+          !merge.insts.length && blocks[mi + 1]?.label === target;
+        buckets.set(key, [...(buckets.get(key) ?? []), { head, setter, merge, cut, anchor }]);
+      }
+      for (const group of buckets.values()) {
+        if (group.length < 2) continue;
+        // F57a: if every arm in the shared clamp bucket precedes the compare
+        // with the exact same pure global-to-register load (`mov ax, [disp]`),
+        // pull that load into the shared clamp label as well.
+        if (group.every(s => {
+          const prev = s.cut > 0 ? s.head.insts[s.cut - 1] : undefined;
+          return prev?.op === "mov" && prev.operands[0]?.kind === "reg16" &&
+            prev.operands[1]?.kind === "mem" && !prev.operands[1].base && !prev.operands[1].index &&
+            !prev.operands[1].segment && prev.operands[1].disp !== undefined;
+        })) {
+          const firstKey = JSON.stringify(stripOrigin(group[0].head.insts[group[0].cut - 1]));
+          if (group.every(s => JSON.stringify(stripOrigin(s.head.insts[s.cut - 1])) === firstKey)) {
+            for (const s of group) s.cut--;
+          }
+        }
+        const anchor = group.find(s => s.anchor) ?? group.at(-1)!;
+        const sharedClamp = fresh("shared_call_clamp");
+        const ai = blocks.indexOf(anchor.head);
+        blocks[ai] = { ...anchor.head, insts: anchor.head.insts.slice(0, anchor.cut) };
+        blocks.splice(ai + 1, 0, { label: sharedClamp, insts: anchor.head.insts.slice(anchor.cut) });
+        for (const other of group) {
+          if (other === anchor) continue;
+          const oi = blocks.indexOf(other.head);
+          blocks[oi] = { ...other.head, insts: [...other.head.insts.slice(0, other.cut),
+            { op: "jmp", operands: [label(sharedClamp)] }] };
+          // The old setter/merge have no other incoming edges. Remove
+          // them rather than leave unreachable copies of the clamp.
+          blocks.splice(blocks.indexOf(other.setter), 1);
+          blocks.splice(blocks.indexOf(other.merge), 1);
+        }
+      }
+      // F57a: thread conditional clamp skips directly to their shared_call
+      // prefix when the merge block is a single unconditional jump to that
+      // prefix and the target is within short-jump range.
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const b = blocks[bi];
+        const last = b.insts.at(-1);
+        if (last?.op !== "jcc" || last.encoding || last.operands[0]?.kind !== "label") continue;
+        const mi = blocks.findIndex(x => x.label === last.operands[0].label);
+        if (mi < 0 || !rtlSites.has(blocks[mi].label)) continue;
+        const merge = blocks[mi];
+        if (merge.insts.length !== 1 || merge.insts[0].op !== "jmp" || merge.insts[0].encoding ||
+            merge.insts[0].operands[0]?.kind !== "label") continue;
+        const targetLabel = merge.insts[0].operands[0].label;
+        if (!targetLabel.startsWith("shared_call_")) continue;
+        const ti = blocks.findIndex(x => x.label === targetLabel);
+        if (ti < 0) continue;
+        const lo = Math.min(bi, ti), hi = Math.max(bi, ti);
+        const approxInsts = blocks.slice(lo, hi + 1).reduce((n, blk) => n + blk.insts.length, 0);
+        if (approxInsts <= 52) {
+          b.insts[b.insts.length - 1] = { ...last, operands: [label(targetLabel)] };
+        }
+      }
+    }
+    // A continuation that already has an ordinary MOV SP,BP epilogue
+    // can perform the shared reset there instead of emitting it twice.
+    // The verifier permits differing pending caller-byte depths at that join.
+    for (const reset of sharedResetInsts) {
+      const bi = blocks.findIndex(b => b.insts.includes(reset));
+      if (bi < 0) continue;
+      const code = blocks[bi].insts as MirInst[];
+      const at = code.indexOf(reset);
+      const resetPath = terminalResetPath(bi, at + 1);
+      if (resetPath === "mov" || !preservesLegacyLirEncoding(lir) && resetPath === "leave" &&
+          (alloc.localStackBytes > 0 || alloc.frameKind === "enter")) code.splice(at, 1);
     }
   }
   // Explicit tail cleanup is only deferred when all paths go directly to
@@ -6713,8 +10836,14 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       }
       return terminalLeave(bi+1,0);
     }
-    if (start < 0) illegal(tail.form);
+    if (start < 0) {
+      if (tail.optional) continue;
+      illegal(tail.form);
+    }
     const code = blocks[start].insts as MirInst[];
+    // A post-only shared cleanup has several distinct call predecessors.
+    // Its ADD must remain explicit, rather than being deferred for one call.
+    if (tail.optional && !preservesLegacyLirEncoding(lir) && !code.includes(tail.call)) continue;
     if (!terminalLeave(start,code.indexOf(tail.cleanup)+1)) {
       // Earlier reset-sp syntax selected an immediate MOV SP,BP in an
       // empty, unsaved frame even for a nonterminal call. This is distinct
@@ -6794,9 +10923,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           origin: pop.origin,
         });
       }
-      // If this cleanup jumps directly to a `leave; ret/retf` epilogue whose
-      // fallthrough predecessor ends with `mov sp, bp`, pull that `mov sp, bp`
-      // across the label into the shared epilogue so the jump shares the reset.
+      // A directly shared LEAVE already resets SP for both predecessors;
+      // discard an otherwise redundant reset on the fallthrough path.
       if (!preservesLegacyLirEncoding(lir) && !resets.size &&
           alloc.localStackBytes === 0 && !alloc.frameContract.saves.length) {
         const jmpInst = cleanup.block.at(-1);
@@ -6856,6 +10984,13 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         break;
       }
       if (blocks[j].insts.length) break;
+    }
+  }
+  if (!preservesLegacyLirEncoding(lir) && alloc.localStackBytes > 0) for (const block of blocks) {
+    const code = block.insts as MirInst[];
+    for (let i = code.length - 2; i >= 0; i--) {
+      if (code[i].op === "mov" && same(code[i].operands[0], reg("sp")) &&
+          same(code[i].operands[1], reg("bp")) && code[i + 1].op === "leave") code.splice(i, 1);
     }
   }
   // Elide synthetic high-byte zeroing inserted by pushByte whenever the high
@@ -6960,8 +11095,15 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (inst.op === "mov" && s?.kind === "imm" && (s.value & 0xff) === 0) return d.reg;
       return undefined;
     };
-    const stepZeroHigh = (zeroHigh: Set<Reg8>, inst: MirInst): void => {
-      const setHigh = isZeroHighSetter(inst);
+    const isWordZeroHighSetter = (inst: MirInst): Reg8 | undefined => {
+      const [d, s] = inst.operands;
+      if (!preservesLegacyLirEncoding(lir) && d?.kind === "reg16" &&
+          (inst.op === "sub" || inst.op === "xor") && same(d, s) && REG16_LOW8[d.reg])
+        return (REG16_LOW8[d.reg]![0] + "h") as Reg8;
+      return undefined;
+    };
+    const stepZeroHigh = (zeroHigh: Set<Reg8>, inst: MirInst, wordOnly = false): void => {
+      const setHigh = wordOnly ? isWordZeroHighSetter(inst) : isZeroHighSetter(inst);
       if (setHigh) {
         zeroHigh.add(setHigh);
       } else if (inst.op === "call" || inst.op === "int") {
@@ -6973,26 +11115,30 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         }
       }
     };
-    const inZeroHigh: (Set<Reg8> | undefined)[] = new Array(blocks.length);
-    inZeroHigh[0] = new Set();
-    const work = new Set<number>([0]);
-    while (work.size > 0) {
-      const bi = work.values().next().value!;
-      work.delete(bi);
-      const cur = new Set(inZeroHigh[bi]!);
-      for (const inst of blocks[bi].insts) stepZeroHigh(cur, inst);
-      for (const succ of edges[bi]) {
-        const prev = inZeroHigh[succ];
-        if (!prev) {
-          inZeroHigh[succ] = new Set(cur);
-          work.add(succ);
-        } else {
-          let shrunk = false;
-          for (const h of [...prev]) if (!cur.has(h)) { prev.delete(h); shrunk = true; }
-          if (shrunk) work.add(succ);
+    const deadNarrowZeros = new Set<MirInst>();
+    const incomingZeroHigh = (wordOnly = false): (Set<Reg8> | undefined)[] => {
+      const inZeroHigh: (Set<Reg8> | undefined)[] = new Array(blocks.length);
+      inZeroHigh[0] = new Set();
+      const work = new Set<number>([0]);
+      while (work.size > 0) {
+        const bi = work.values().next().value!;
+        work.delete(bi);
+        const cur = new Set(inZeroHigh[bi]!);
+        for (const inst of blocks[bi].insts) if (!deadNarrowZeros.has(inst)) stepZeroHigh(cur, inst, wordOnly);
+        for (const succ of edges[bi]) {
+          const prev = inZeroHigh[succ];
+          if (!prev) {
+            inZeroHigh[succ] = new Set(cur);
+            work.add(succ);
+          } else {
+            let shrunk = false;
+            for (const h of [...prev]) if (!cur.has(h)) { prev.delete(h); shrunk = true; }
+            if (shrunk) work.add(succ);
+          }
         }
       }
-    }
+      return inZeroHigh;
+    };
     const flagsDeadFrom = (startBi: number, startIi: number, pendingInit: ReadonlySet<string>): boolean => {
       const pending = new Set(pendingInit);
       if (pending.size === 0) return true;
@@ -7031,6 +11177,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
     // Identify blocks that lie on a CFG cycle (loop bodies/headers). Borland C
     // resets byte-high zero tracking at non-loop straight-line branch merges,
     // while carrying proven high-zero state across loop iterations.
+    // A full-word zero idiom also establishes a high lane at a non-loop
+    // join; track that proof separately from the historical byte-clear rule.
     const inCycle = new Set<number>();
     for (let bi = 0; bi < blocks.length; bi++) {
       const seen = new Set<number>();
@@ -7043,10 +11191,73 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         for (const nxt of edges[cur]) stack.push(nxt);
       }
     }
+    // A narrow shift followed by a byte comparison does not need a
+    // widened result if the high lane is dead on every outgoing path.
+    // Model pending zero-register substitutions as reads of every candidate.
+    const narrowZeroCandidates = new Map<MirInst, Reg8>();
+    if (!preservesLegacyLirEncoding(lir)) for (const block of blocks) {
+      for (let ii = 1; ii + 1 < block.insts.length; ii++) {
+        const inst = block.insts[ii], prev = block.insts[ii - 1], next = block.insts[ii + 1];
+        if (!elidableZextHighZeros.has(inst)) continue;
+        const high = isZeroHighSetter(inst);
+        if (!high) continue;
+        const low = reg((high[0] + "l") as Reg8);
+        if (prev.op === "shr" && same(prev.operands[0], low) &&
+            next.op === "cmp" && same(next.operands[0], low) &&
+            next.operands[1]?.kind === "mem" && next.operands[1].width === 1)
+          narrowZeroCandidates.set(inst, high);
+      }
+    }
+    const highLiveIn = blocks.map(() => new Set<Reg8>());
+    const highLiveOut = blocks.map(() => new Set<Reg8>());
+    const highLiveBefore = (inst: MirInst, live: Set<Reg8>): void => {
+      const eff = describeMirInst(inst);
+      for (const h of HIGH_BYTE_REGS) {
+        if (eff.writesRegs.includes(h)) live.delete(h);
+        if (eff.readsRegs.includes(h) || zeroHighRegSubst.has(inst) ||
+            forcedZeroHighElide.has(inst) && same(reg(h), inst.operands[0])) live.add(h);
+      }
+      if (inst.op === "call") for (const [i, r] of (inst.callLayout?.registers ?? []).entries()) {
+        if (inst.callRegisterBytes?.[i] === 1) continue;
+        for (const lane of lanesOfReg(r as Reg16)) if (HIGH_BYTE_REGS.has(lane as Reg8)) live.add(lane as Reg8);
+      }
+      if (inst.op === "ret" || inst.op === "retf") {
+        if (typeWidthBytes(lir.returnType) >= 2) live.add("ah");
+        if (typeWidthBytes(lir.returnType) === 4) live.add("dh");
+      }
+    };
+    if (narrowZeroCandidates.size) {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (let bi = blocks.length - 1; bi >= 0; bi--) {
+          const out = new Set(edges[bi].flatMap(s => [...highLiveIn[s]]));
+          const cur = new Set(out);
+          for (const inst of [...blocks[bi].insts].reverse()) highLiveBefore(inst, cur);
+          if (cur.size !== highLiveIn[bi].size || [...cur].some(h => !highLiveIn[bi].has(h))) changed = true;
+          highLiveIn[bi] = cur;
+          highLiveOut[bi] = out;
+        }
+      }
+    }
+    if (narrowZeroCandidates.size) for (let bi = 0; bi < blocks.length; bi++) {
+      const code = blocks[bi].insts;
+      const laneLive = new Set(highLiveOut[bi]);
+      for (let ii = code.length - 1; ii >= 0; ii--) {
+        const inst = code[ii], high = narrowZeroCandidates.get(inst);
+        if (high && !laneLive.has(high)) deadNarrowZeros.add(inst);
+        highLiveBefore(inst, laneLive);
+      }
+    }
+    const inZeroHigh = incomingZeroHigh();
+    const inWordZero = preservesLegacyLirEncoding(lir) ? [] : incomingZeroHigh(true);
+    const predCount = new Array<number>(blocks.length).fill(0);
+    for (let bi = 0; bi < blocks.length; bi++) for (const succ of edges[bi]) predCount[succ]++;
     for (let bi = 0; bi < blocks.length; bi++) {
       if (inZeroHigh[bi] === undefined) continue;
       const code = blocks[bi].insts;
       const zeroHigh = new Set<Reg8>(inCycle.has(bi) ? inZeroHigh[bi]! : []);
+      const wordZeroHigh = new Set<Reg8>(!inCycle.has(bi) && predCount[bi] >= 2 ? inWordZero[bi] ?? [] : []);
       const provenZeroHigh = new Set<Reg8>(inZeroHigh[bi]!);
       const zeroHighOrder: Reg8[] = [...provenZeroHigh];
       const keep: MirInst[] = [];
@@ -7055,8 +11266,8 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
         let inst = code[ii];
         const substForm = zeroHighRegSubst.get(inst);
         if (substForm) {
-          const rh = zeroHighOrder.at(-1);
-          if (!rh) illegal(substForm);
+          const rh = zeroHighOrder.at(substForm.first ? 0 : -1);
+          if (!rh) illegal(substForm.form);
           inst = { ...inst, operands: [inst.operands[0], reg(rh)] };
           changed = true;
         }
@@ -7070,13 +11281,19 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
           changed = true;
           continue;
         }
-        if (setHigh && elidableZextHighZeros.has(inst) && zeroHigh.has(setHigh)) {
+        const next = code[ii + 1];
+        const maskClearsHigh = !preservesLegacyLirEncoding(lir) && setHigh !== undefined && next?.op === "and" &&
+          same(next.operands[0], reg(parentReg16(setHigh))) && next.operands[1]?.kind === "imm" &&
+          (next.operands[1].value & 0xff00) === 0;
+        const wordZeroAndElide = setHigh !== undefined && wordZeroHigh.has(setHigh) && next?.op === "and";
+        if (setHigh && elidableZextHighZeros.has(inst) && (zeroHigh.has(setHigh) || wordZeroAndElide || maskClearsHigh || deadNarrowZeros.has(inst))) {
           const eff = describeMirInst(inst);
           const pending = new Set([...eff.writesFlags, ...eff.clobbersFlags]);
           if (flagsDeadFrom(bi, ii + 1, pending)) { changed = true; continue; }
         }
         keep.push(inst);
         stepZeroHigh(zeroHigh, inst);
+        stepZeroHigh(wordZeroHigh, inst, true);
         stepZeroHigh(provenZeroHigh, inst);
         if (setHigh) {
           const idx = zeroHighOrder.indexOf(setHigh);
@@ -7091,6 +11308,155 @@ export function selectMir(alloc: AllocatedLirFunction, hints: HintTable, default
       if (changed) {
         blocks[bi] = { ...blocks[bi], insts: keep };
       }
+    }
+  }
+  // A dense switch may normalize a previously range-checked AX in AL.
+  // Propagate the unsigned bound through direct branches, flag-preserving
+  // jumps and AL-only arithmetic. Intersect facts at every CFG join,
+  // including table edges. Only remove a marked high clear when AH is
+  // proven zero on every incoming path and the next CMP replaces its flags.
+  if (!preservesLegacyLirEncoding(lir) && guardedSwitchHighClears.size) {
+    type BoundFact = { zeroAh: boolean; cmpBound: boolean };
+    const blockByLabel = new Map(blocks.map((b, i) => [b.label, i]));
+    const incoming: (BoundFact | undefined)[] = new Array(blocks.length);
+    incoming[0] = { zeroAh: false, cmpBound: false };
+    const work = new Set<number>([0]);
+    const merge = (target: number | undefined, fact: BoundFact): void => {
+      if (target === undefined) return;
+      const prev = incoming[target];
+      const joined = prev ? { zeroAh: prev.zeroAh && fact.zeroAh, cmpBound: prev.cmpBound && fact.cmpBound } : { ...fact };
+      if (!prev || prev.zeroAh !== joined.zeroAh || prev.cmpBound !== joined.cmpBound) {
+        incoming[target] = joined;
+        work.add(target);
+      }
+    };
+    const transfer = (fact: BoundFact, n: MirInst): void => {
+      const eff = describeMirInst(n);
+      if (eff.writesRegs.includes("ah")) fact.zeroAh = false;
+      if (eff.writesRegs.includes("ah") || eff.writesRegs.includes("al") ||
+          [...eff.writesFlags, ...eff.clobbersFlags].some(f => f === "CF" || f === "ZF"))
+        fact.cmpBound = false;
+      if (n.op === "cmp" && same(n.operands[0], reg("ax")) &&
+          n.operands[1]?.kind === "imm" && n.operands[1].value >= 0 && n.operands[1].value <= 255)
+        fact.cmpBound = true;
+    };
+    while (work.size) {
+      const i = work.values().next().value!;
+      work.delete(i);
+      const fact = { ...incoming[i]! };
+      let fallsThrough = true;
+      for (const n of blocks[i].insts) {
+        const target = describeMirInst(n).branchTarget;
+        if (n.op === "jcc") {
+          const taken = { ...fact };
+          if (fact.cmpBound) {
+            if (n.cc === "be" || n.cc === "e") taken.zeroAh = true;
+            if (n.cc === "a" || n.cc === "ne") fact.zeroAh = true;
+          }
+          merge(target !== undefined ? blockByLabel.get(target) : undefined, taken);
+        } else if (n.op === "loop" || n.op === "loopz" || n.op === "loopnz" || n.op === "jcxz") {
+          transfer(fact, n);
+          merge(target !== undefined ? blockByLabel.get(target) : undefined, fact);
+        } else if (n.op === "jmp") {
+          if (target !== undefined) merge(blockByLabel.get(target), fact);
+          else if (n.operands[0]?.kind === "mem") {
+            const table = dataTables.find(t => t.label === (n.operands[0] as MirMemOperand).dispLabel);
+            for (const l of table?.targetLabels ?? []) merge(blockByLabel.get(l), fact);
+          }
+          fallsThrough = false;
+          break;
+        } else if (describeMirInst(n).isTerminator) {
+          fallsThrough = false;
+          break;
+        } else transfer(fact, n);
+      }
+      if (fallsThrough && i + 1 < blocks.length) merge(i + 1, fact);
+    }
+    for (let i = 0; i + 1 < blocks.length; i++) {
+      const [normalize, dispatch] = blocks.slice(i, i + 2);
+      const clear = normalize.insts.at(-1);
+      if (!clear || !guardedSwitchHighClears.has(clear)) continue;
+      const first = dispatch.insts[0], entry = incoming[i];
+      if (!entry || first?.op !== "cmp" || !same(first.operands[0], reg("ax"))) continue;
+      if (normalize.insts.slice(0, -1).some(n => describeMirInst(n).isTerminator)) continue;
+      const fact = { ...entry };
+      for (const n of normalize.insts.slice(0, -1)) transfer(fact, n);
+      if (!fact.zeroAh) continue;
+      blocks[i] = { ...normalize, insts: normalize.insts.slice(0, -1) };
+    }
+  }
+  // F58e: A just-spilled DX:AX far value can test its two resident
+  // words in DX, preserving AX for the immediately following stack push.
+  // Only rewrite a complete closed pattern, and prove both changed words
+  // dead on the null and non-null paths before any subsequent read.
+  if (!preservesLegacyLirEncoding(lir) && defaultRegDir === "r") {
+    const ax = reg("ax"), dx = reg("dx");
+    const indices = new Map(blocks.map((b, i) => [b.label, i]));
+    const wordsDead = (bi: number, start: number): boolean => {
+      const pending = new Set<RegLane>([...operandLanes(ax), ...operandLanes(dx)]);
+      const visited = new Set<string>();
+      for (let j = bi, from = start; j < blocks.length; j++, from = 0) {
+        const state = `${j}:${from}:${[...pending].join(",")}`;
+        if (visited.has(state)) return false;
+        visited.add(state);
+        let jumpTo: number | undefined;
+        for (const n of blocks[j].insts.slice(from)) {
+          const e = describeMirInst(n);
+          if (e.readsRegs.some(r => pending.has(r))) return false;
+          if (n.op === "call") {
+            if (!n.callLayout || n.callLayout.registers.some(r =>
+                lanesOfReg(r as Reg16).some(l => pending.has(l)))) return false;
+          }
+          if (n.op === "ret" || n.op === "retf") {
+            const width = typeWidthBytes(lir.returnType);
+            return !(width >= 1 && pending.has("al") ||
+              width >= 2 && pending.has("ah") ||
+              width === 4 && (pending.has("dl") || pending.has("dh")));
+          }
+          // Follow a direct, unconditional shared-call tail. A register
+          // not used by this jump is still pending at its destination.
+          if (n.op === "jmp" && n.operands[0]?.kind === "label") {
+            jumpTo = indices.get(n.operands[0].label);
+            if (jumpTo === undefined) return false;
+            break;
+          }
+          if (e.isTerminator || n.op === "int") return false;
+          for (const r of e.writesRegs) pending.delete(r);
+          if (!pending.size) return true;
+        }
+        if (jumpTo !== undefined) j = jumpTo - 1;
+      }
+      return false;
+    };
+    const frame = (o: MirOperand | undefined): o is MirMemOperand =>
+      o?.kind === "mem" && o.base === "bp" && !o.index && !o.seg &&
+      o.width === 2 && o.disp < 0;
+    for (let i = 0; i + 1 < blocks.length; i++) {
+      const head = blocks[i], arm = blocks[i + 1];
+      const [lo, hi, reload, combine, branch] = head.insts.slice(-5);
+      if (head.insts.length < 5 || lo.op !== "mov" || hi.op !== "mov" || reload.op !== "mov" ||
+          combine.op !== "or" || branch.op !== "jcc" || branch.cc !== "e") continue;
+      const low = lo.operands[0], high = hi.operands[0];
+      if (!frame(low) || !frame(high) || high.disp !== low.disp + 2 ||
+          [lo, hi, reload, combine].some(n => n.encoding?.segOverride) ||
+          !same(lo.operands[1], ax) || !same(hi.operands[1], dx) ||
+          !same(reload.operands[0], ax) || !same(reload.operands[1], low) ||
+          !same(combine.operands[0], ax) || !same(combine.operands[1], high) ||
+          [reload, combine].some(n => hints.listForNode(n.origin?.nodeId ?? 0).length)) continue;
+      const target = branch.operands[0];
+      if (target?.kind !== "label") continue;
+      const ti = indices.get(target.label);
+      if (ti === undefined || ti <= i + 1) continue;
+      const [ph, pl] = arm.insts;
+      if (ph?.op !== "push" || pl?.op !== "push" || ph.encoding?.segOverride || pl.encoding?.segOverride ||
+          !same(ph.operands[0], high) || !same(pl.operands[0], low)) continue;
+      if (blocks.some(b => b.insts.some(n => n.operands.some(o =>
+          o.kind === "label" && o.label === arm.label))) ||
+          dataTables.some(t => t.targetLabels.includes(arm.label))) continue;
+      if (!wordsDead(ti, 0) || !wordsDead(i + 1, 2)) continue;
+      blocks[i] = { ...head, insts: [...head.insts.slice(0, -3),
+        { ...combine, operands: [dx, ax], encoding: { dir: "r" } }, branch] };
+      blocks[i + 1] = { ...arm, insts: [ph, { ...pl, operands: [ax] }, ...arm.insts.slice(2)] };
     }
   }
   // The offset of a split pointer may remain in AX after the null test.

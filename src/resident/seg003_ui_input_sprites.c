@@ -669,7 +669,7 @@ int16_t read_and_dispatch_key(void) {
 
 /* 25. random_in_range (0x09F22)
  * Returns a pseudo-random integer uniformly distributed in [min_val, max_val]. */
-int16_t random_in_range(uint8_t min_val, uint8_t max_val) {
+int16_t random_in_range(int16_t min_val, int16_t max_val) {
     int16_t random_word = rand();
     int16_t range = (int16_t)((uint16_t)max_val - (uint16_t)min_val + 1u);
     return (int16_t)((uint16_t)(((int32_t)range * (int32_t)random_word) >> 15) + (uint16_t)min_val);
@@ -2801,24 +2801,24 @@ static void seg003_draw_hline_clipped_16(
 }
 
 int16_t draw_hline_clipped(
-    uint8_t first_x,
-    uint8_t last_x,
-    uint8_t row,
-    uint8_t color,
-    uint8_t width,
-    uint8_t stride,
-    uint8_t buf_off,
-    uint8_t buf_seg
+    int16_t first_x,
+    int16_t last_x,
+    int16_t row,
+    int16_t color,
+    uint16_t width,
+    uint16_t stride,
+    uint16_t buf_off,
+    uint16_t buf_seg
 ) {
     seg003_draw_hline_clipped_16(
-        (int16_t)first_x,
-        (int16_t)last_x,
-        (int16_t)row,
-        color,
+        first_x,
+        last_x,
+        row,
+        (uint8_t)color,
         (int16_t)width,
         (int16_t)stride,
-        (uint16_t)buf_off,
-        (uint16_t)buf_seg
+        buf_off,
+        buf_seg
     );
     return 0;
 }
@@ -2861,24 +2861,24 @@ static void seg003_draw_vline_clipped_16(
 }
 
 int16_t draw_vline_clipped(
-    uint8_t column,
-    uint8_t first_y,
-    uint8_t last_y,
-    uint8_t color,
-    uint8_t width,
-    uint8_t height,
-    uint8_t stride_lo,
-    uint8_t stride_hi
+    int16_t column,
+    int16_t first_y,
+    int16_t last_y,
+    int16_t color,
+    uint16_t width,
+    uint16_t height,
+    uint16_t stride_lo,
+    uint16_t stride_hi
 ) {
     seg003_draw_vline_clipped_16(
-        (int16_t)column,
-        (int16_t)first_y,
-        (int16_t)last_y,
-        color,
+        column,
+        first_y,
+        last_y,
+        (uint8_t)color,
         (int16_t)width,
         (int16_t)height,
-        (uint16_t)stride_lo,
-        (uint16_t)stride_hi
+        stride_lo,
+        stride_hi
     );
     return 0;
 }
@@ -2913,26 +2913,26 @@ static void seg003_draw_rect_outline_16(
 }
 
 int16_t draw_rect_outline(
-    uint8_t left,
-    uint8_t top,
-    uint8_t right,
-    uint8_t color,
-    uint8_t bottom,
-    uint8_t surface_height,
-    uint8_t stride,
-    uint8_t buffer_offset,
-    uint8_t buffer_segment
+    int16_t left,
+    int16_t top,
+    int16_t right,
+    int16_t color,
+    int16_t bottom,
+    uint16_t surface_height,
+    uint16_t stride,
+    uint16_t buffer_offset,
+    uint16_t buffer_segment
 ) {
     seg003_draw_rect_outline_16(
-        (int16_t)left,
-        (int16_t)top,
-        (int16_t)right,
-        color,
-        (int16_t)bottom,
+        left,
+        top,
+        right,
+        (uint8_t)color,
+        bottom,
         (int16_t)surface_height,
         (int16_t)stride,
-        (uint16_t)buffer_offset,
-        (uint16_t)buffer_segment
+        buffer_offset,
+        buffer_segment
     );
     return 0;
 }

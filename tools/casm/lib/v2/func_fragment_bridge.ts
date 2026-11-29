@@ -320,8 +320,8 @@ export function buildFuncFragmentContract(ctx: CompileCtx, file = "<function fra
     mixedStringIntrinsics.some(name => !shadowedNames.has(name) && new RegExp(`\\b${name}\\s*\\(`).test(strippedSource));
   return {
     mode: "func-fragment", name: fn.name, regBindings, frameBindings, frameArrays, splitFarPointers, scratchRegs,
-    compactWideZero: ctx.moduleRelative,
-    reuseFarBase: ctx.moduleRelative,
+    compactWideZero: ctx.moduleRelative || fn.compactV2,
+    reuseFarBase: ctx.moduleRelative || fn.compactV2,
     privateFarPointerSlots: new Set(fn.privateFrameEntryC && strippedSource !== undefined && !/\bdos_\w*\s*\(/.test(strippedSource)
       ? frameBindings.filter(b => b.type?.kind === "ptr" && b.type.provenance === "far" &&
           !new RegExp(`&\\s*${b.name}\\b`).test(strippedSource!)).map(b => b.name) : []),

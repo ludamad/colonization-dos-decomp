@@ -23,9 +23,185 @@ const R_ATTR   = /^<([\w-]+)\s[^>]*>/;
 // CASM subtree. Represent its category as the ordinary synthetic gap child.
 const R_DRAFT = /^<c-draft\s+gap\s*=\s*(?:"([A-Za-z0-9_.-]+)"|'([A-Za-z0-9_.-]+)')\s*>/;
 
+// ── conditional compilation pre-pass (#ifdef __CASM__ / #ifndef / #else / #endif) ─
+// Enables single-source C89 files and shared headers to provide target-specific
+// `static inline` helpers and `#include`s for CASM (16-bit DOS byte-exact) vs
+// host C compilers (GCC/Clang native 64-bit) while preserving exact line numbers.
+interface CondFrame {
+  readonly lineNum: number;
+  readonly parentActive: boolean;
+  active: boolean;
+  seenTrue: boolean;
+  seenElse: boolean;
+}
+
+function stripTrailingLineComment(text: string): string {
+  return text.replace(/\/\/.*$/, "").replace(/\/\*[\s\S]*?\*\//g, "").trim();
+}
+
+function evalCondExpr(rawExpr: string, macros: ReadonlySet<string>, fileName: string, lineNum: number): boolean {
+  const expr = stripTrailingLineComment(rawExpr);
+  if (!expr) {
+    throw new Error(`${fileName}:${lineNum}: empty #if/#elif condition`);
+  }
+  const evalAtom = (atomRaw: string): boolean => {
+    const atom = atomRaw.trim();
+    if (atom === "1") return true;
+    if (atom === "0") return false;
+    const defM = /^(!)?\s*defined\s*(?:\(\s*([A-Za-z_]\w*)\s*\)|([A-Za-z_]\w*))$/.exec(atom);
+    if (defM) {
+      const name = defM[2] ?? defM[3];
+      const has = macros.has(name);
+      return defM[1] ? !has : has;
+    }
+    const negM = /^!\s*([A-Za-z_]\w*)$/.exec(atom);
+    if (negM) return !macros.has(negM[1]);
+    if (/^[A-Za-z_]\w*$/.test(atom)) return macros.has(atom);
+    throw new Error(`${fileName}:${lineNum}: unsupported #if/#elif expression '${atom}'`);
+  };
+  // Evaluate `||` over `&&` terms.
+  return expr.split("||").some(orPart =>
+    orPart.split("&&").every(andPart => evalAtom(andPart)),
+  );
+}
+
+function preprocessConditionals(rawLines: readonly string[], fileName: string): string[] {
+  const out: string[] = [];
+  const macros = new Set<string>(["__CASM__"]);
+  const condStack: CondFrame[] = [];
+  let inDraft = false;
+  let inBlockComment = false;
+
+  const isActive = (): boolean =>
+    condStack.length === 0 ? true : condStack[condStack.length - 1].active;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i];
+    const lineNum = i + 1;
+    const t = raw.trim();
+
+    if (inDraft) {
+      out.push(isActive() ? raw : "");
+      if (t === "</c-draft>" || t.startsWith("</c-draft>;") || /^<\/c-draft>\s*;/.test(t)) {
+        inDraft = false;
+      }
+      continue;
+    }
+
+    if (!inBlockComment && t.startsWith("#")) {
+      const ifdefM = /^#\s*(ifdef|ifndef)\s+([A-Za-z_]\w*)(?:\s*(?:\/\/.*|\/\*.*\*\/))?$/.exec(t);
+      if (ifdefM) {
+        const parentActive = isActive();
+        const cond = ifdefM[1] === "ifdef" ? macros.has(ifdefM[2]) : !macros.has(ifdefM[2]);
+        const active = parentActive && cond;
+        condStack.push({ lineNum, parentActive, active, seenTrue: active, seenElse: false });
+        out.push("");
+        continue;
+      }
+      const ifM = /^#\s*if\s+(.+)$/.exec(t);
+      if (ifM) {
+        const parentActive = isActive();
+        const cond = parentActive ? evalCondExpr(ifM[1], macros, fileName, lineNum) : false;
+        const active = parentActive && cond;
+        condStack.push({ lineNum, parentActive, active, seenTrue: active, seenElse: false });
+        out.push("");
+        continue;
+      }
+      const elifM = /^#\s*elif\s+(.+)$/.exec(t);
+      if (elifM) {
+        if (!condStack.length) {
+          throw new Error(`${fileName}:${lineNum}: unexpected #elif without matching #if/#ifdef`);
+        }
+        const top = condStack[condStack.length - 1];
+        if (top.seenElse) {
+          throw new Error(`${fileName}:${lineNum}: #elif after #else`);
+        }
+        if (top.parentActive && !top.seenTrue) {
+          const cond = evalCondExpr(elifM[1], macros, fileName, lineNum);
+          top.active = cond;
+          if (cond) top.seenTrue = true;
+        } else {
+          top.active = false;
+        }
+        out.push("");
+        continue;
+      }
+      if (/^#\s*else(?:\s*(?:\/\/.*|\/\*.*\*\/))?$/.test(t)) {
+        if (!condStack.length) {
+          throw new Error(`${fileName}:${lineNum}: unexpected #else without matching #if/#ifdef`);
+        }
+        const top = condStack[condStack.length - 1];
+        if (top.seenElse) {
+          throw new Error(`${fileName}:${lineNum}: duplicate #else`);
+        }
+        top.seenElse = true;
+        top.active = top.parentActive && !top.seenTrue;
+        if (top.active) top.seenTrue = true;
+        out.push("");
+        continue;
+      }
+      if (/^#\s*endif(?:\s*(?:\/\/.*|\/\*.*\*\/))?$/.test(t)) {
+        if (!condStack.length) {
+          throw new Error(`${fileName}:${lineNum}: unexpected #endif without matching #if/#ifdef`);
+        }
+        condStack.pop();
+        out.push("");
+        continue;
+      }
+      if (isActive()) {
+        const defM = /^#\s*define\s+([A-Za-z_]\w*)(?:\s|$)/.exec(t);
+        if (defM) macros.add(defM[1]);
+        const undefM = /^#\s*undef\s+([A-Za-z_]\w*)(?:\s|$)/.exec(t);
+        if (undefM) {
+          macros.delete(undefM[1]);
+          out.push("");
+          continue;
+        }
+      }
+    }
+
+    if (!isActive()) {
+      out.push("");
+      continue;
+    }
+
+    if (!inBlockComment && /^<c-draft(?:\s|>)/.test(t) && !t.includes("</c-draft>")) {
+      inDraft = true;
+    }
+    // Track multi-line /* ... */ comments outside strings so `#ifdef` inside comments is ignored.
+    let pos = 0;
+    while (pos < raw.length) {
+      if (inBlockComment) {
+        const end = raw.indexOf("*/", pos);
+        if (end < 0) break;
+        inBlockComment = false;
+        pos = end + 2;
+      } else {
+        const start = raw.indexOf("/*", pos);
+        const lineCmt = raw.indexOf("//", pos);
+        if (lineCmt >= 0 && (start < 0 || lineCmt < start)) break;
+        if (start < 0) break;
+        const end = raw.indexOf("*/", start + 2);
+        if (end < 0) {
+          inBlockComment = true;
+          break;
+        }
+        pos = end + 2;
+      }
+    }
+    out.push(raw);
+  }
+
+  if (condStack.length) {
+    const top = condStack[condStack.length - 1];
+    throw new Error(`${fileName}:${top.lineNum}: unclosed conditional directive (#if/#ifdef/#ifndef)`);
+  }
+  return out;
+}
+
 // ── parser ───────────────────────────────────────────────────────────────────
 export function parse(source: string, fileName = "<input>"): ASTNode[] {
-  const lines = source.split("\n");
+  const lines = preprocessConditionals(source.split("\n"), fileName);
 
   const stack: { node: TagNode }[] = [];
   const root: ASTNode[] = [];

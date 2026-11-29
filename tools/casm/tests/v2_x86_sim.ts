@@ -25,7 +25,8 @@ export interface ExternStub {
   readonly address: number; // code offset of stub trap
   readonly convention: CallConvention;
   readonly stackBytes: number;
-  readonly fn: (ctx: ExternStubContext) => number | void;
+  /** Explicit DX:AX returns for long helpers; scalar stubs still poison DX. */
+  readonly fn: (ctx: ExternStubContext) => number | { readonly ax: number; readonly dx: number } | void;
 }
 
 export type SimInterruptVector = 0x10 | 0x16 | 0x1a | 0x21 | 0x33;
@@ -378,9 +379,9 @@ export function runX86_16(opts: SimCallOptions): SimResult {
         readStack16: (off) => readSeg16(2, u16(spAtStubArgs + off)),
       };
       const retVal = stub.fn(ctx);
-      r[0] = retVal !== undefined ? u16(retVal) : 0x5a5a;
+      r[0] = typeof retVal === "object" ? u16(retVal.ax) : retVal !== undefined ? u16(retVal) : 0x5a5a;
       r[1] = 0x5c5c;
-      r[2] = 0x5d5d;
+      r[2] = typeof retVal === "object" ? u16(retVal.dx) : 0x5d5d;
       r[3] = 0x5b5b;
       sr[0] = 0xeeee; // clobber ES across call!
       if (stub.convention.endsWith("callee")) r[4] = u16(r[4] + stub.stackBytes);

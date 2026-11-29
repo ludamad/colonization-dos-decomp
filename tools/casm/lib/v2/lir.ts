@@ -15,7 +15,28 @@ const addrTakenByFunc = new WeakMap<LirFunction, ReadonlySet<HirVarId>>();
 const decChainAlus = new WeakSet<LirInst>();
 const orZeroWideAlus = new WeakSet<LirInst>();
 const lowFirstWideAlus = new WeakSet<LirInst>();
+// Explicit C stack snapshots may be consumed by an ordinary typed call.
+const prePushedCalls = new WeakMap<LirInst, ReadonlySet<number>>();
+export const prePushedCallArgs = (inst: LirInst) => prePushedCalls.get(inst);
+// A normalized saturation argument already has an explicit outgoing-stack
+// schedule and must not be sliced a second time by the RTL scheduler.
+const saturationCalls = new WeakMap<LirInst, { entry: BlockId; before: number }>();
+const saturationReloadRegs = new WeakMap<LirInst, "ax" | "dx">();
+const saturationSignTests = new WeakSet<LirInst>();
+export const isSaturationSignTest = (inst: LirInst) => saturationSignTests.has(inst);
+export const saturationReloadReg = (inst: LirInst) => saturationReloadRegs.get(inst);
 const EMPTY_VAR_SET: ReadonlySet<HirVarId> = new Set();
+
+// A discarded form=les pointer synthesizes a node-0 ES assignment.
+// Unlike explicit ES intrinsics, that assignment alone does not make ES
+// observable across ordinary far-pointer accesses.
+export function observesExplicitEs(lir: LirFunction): boolean {
+  return [...lir.blocks.values()].some(block => block.insts.some(i =>
+    i.kind === "intrinsic" && (i.name === "dos_get_es" ||
+      i.name === "dos_set_es" && (preservesLegacyLirEncoding(lir) || i.origin.nodeId !== 0) ||
+      i.name.startsWith("dos_es_") || i.name === "casm_repne_scasb" ||
+      i.name === "casm_stosb" || i.name === "casm_stosw")));
+}
 
 export function isAddrOfInst(inst: LirInst): boolean { return addrOfInsts.has(inst); }
 export function addressTakenVars(lir: LirFunction): ReadonlySet<HirVarId> { return addrTakenByFunc.get(lir) ?? EMPTY_VAR_SET; }
@@ -127,11 +148,123 @@ export function valueUses(lir: LirFunction): Map<VReg, number> {
   }
   return uses;
 }
+// F53e: match the directly bound SI:CX pair once for allocation and
+// selection. Selection consumes the pointer once and defines both words.
+export function boundWideNearLoad(lir: LirFunction, block: LirBlock, i: number, hints: HintTable) {
+  if (preservesLegacyLirEncoding(lir)) return undefined;
+  const [lo, hi] = block.insts.slice(i, i + 2);
+  if (lo?.kind !== "load-ind" || hi?.kind !== "load-ind" ||
+      lo.width !== 2 || hi.width !== 2 || lo.volatile || hi.volatile ||
+      !sameValue(lo.addr, hi.addr) || hi.disp !== lo.disp + 2 ||
+      lo.dst.kind !== "var" || hi.dst.kind !== "var" ||
+      [lo, hi].some(n => hints.listForNode(n.origin.nodeId).some(h => h.key === "form" || h.key === "pad"))) return undefined;
+  const lowId = lo.dst.varId, highId = hi.dst.varId;
+  const addr = lo.addr;
+  if (addr.kind === "var" && lir.vars.some(v => v.id === addr.varId && v.arrayBytes !== undefined)) return undefined;
+  const pair = [...(lir.wideVars?.values() ?? [])].find(p => p.loVarId === lowId && p.hiVarId === highId);
+  if (!pair || hints.peek("allocate", pair.declNodeId, "wide") !== "si:cx") return undefined;
+  return { lo, hi };
+}
+
+// The two byte extracts are a single representation change of the word
+// returned by XCHG. Match once for both allocation and selection so the
+// register lanes become live together, rather than overlapping the word.
+export function xchgByteUnpack(lir: LirFunction, block: LirBlock, i: number, hints: HintTable) {
+  if (preservesLegacyLirEncoding(lir)) return undefined;
+  const [lo, shift, hi] = block.insts.slice(i, i + 3);
+  if (lo?.kind !== "extend" || lo.mode !== "trunc" || lo.src.width !== 2 ||
+      shift?.kind !== "shift" || shift.op !== "shr" || shift.count.kind !== "imm" || shift.count.value !== 8 ||
+      hi?.kind !== "extend" || hi.mode !== "trunc" ||
+      !sameValue(lo.src, shift.value) || !sameValue(shift.dst, hi.src) ||
+      shift.dst.kind !== "vreg" || valueUses(lir).get(shift.dst.id) !== 1) return undefined;
+  const loc = (v: LirVal) => {
+    const info = v.kind === "var" ? lir.vars.find(lv => lv.id === v.varId) : undefined;
+    return info && !addressTakenVars(lir).has(info.id) ? hints.peek("allocate", info.declNodeId, "loc") : undefined;
+  };
+  if (loc(lo.dst) !== "al" || loc(hi.dst) !== "ah" ||
+      lo.src.kind === "var" && addressTakenVars(lir).has(lo.src.varId)) return undefined;
+  let producer = block.insts[i - 1];
+  let pair = lo.src;
+  if (producer?.kind === "mov" && sameValue(producer.dst, pair)) {
+    pair = producer.src;
+    producer = block.insts[i - 2];
+  }
+  if (producer?.kind !== "intrinsic" || producer.name !== "casm_xchg_al_ah" ||
+      !producer.dst || !sameValue(producer.dst, pair)) return undefined;
+  if ([lo, shift, hi].some(inst => [inst.origin.nodeId, inst.hintNodeId].some(n =>
+      n !== undefined && hints.listForNode(n).some(h => h.key === "form" || h.key === "pad" || (h.key === "loc" && h.targetKind !== "decl"))))) return undefined;
+  // Do not kill a word that is used again (including on another CFG path).
+  let reads = 0;
+  for (const b of lir.blocks.values()) {
+    for (const inst of b.insts) reads += instEffects(inst).uses.filter(v => sameValue(v, lo.src)).length;
+    reads += termUses(b.term).filter(v => sameValue(v, lo.src)).length;
+  }
+  return reads === 2 ? { lo, shift, hi } : undefined;
+}
+
+// Allocation may omit a compare's single-use memory result only when the
+// selector can consume the load at the terminator instead.
+export function branchLoadFold(lir: LirFunction, block: LirBlock, hints: HintTable, uses: ReadonlyMap<VReg, number>) {
+  const load = block.insts.at(-1), term = block.term;
+  if (preservesLegacyLirEncoding(lir) || !load || term.kind !== "branch-cmp" ||
+      !(load.kind === "load-global" && !load.volatile ||
+        load.kind === "load-far" ||
+        load.kind === "intrinsic" && load.name === "dos_es_load16") ||
+      load.dst?.kind !== "vreg" || uses.get(load.dst.id) !== 1 ||
+      [load.origin.nodeId, "hintNodeId" in load ? load.hintNodeId : undefined].some(n =>
+        n !== undefined && hints.listForNode(n).some(h => ["form", "pad", "loc"].includes(h.key)))) return;
+  const side = sameValue(load.dst, term.left) ? "left" : sameValue(load.dst, term.right) ? "right" : undefined;
+  if (!side) return;
+  const other = side === "left" ? term.right : term.left;
+  const info = other.kind === "var" ? lir.vars.find(v => v.id === other.varId) : undefined;
+  const pinned = !!info && !addressTakenVars(lir).has(info.id) && !info.arrayBytes &&
+    !!hints.peek("allocate", info.declNodeId, "loc") && hints.peek("allocate", info.declNodeId, "loc") !== "stack";
+  if (other.kind === "var" && !pinned &&
+      (load.kind === "load-global" || !info || info.arrayBytes || addressTakenVars(lir).has(info.id) ||
+       hints.peek("allocate", info.declNodeId, "loc") === "stack" ||
+       info.isParam && (info.paramIndex ?? -1) >= lir.callLayout.registers.length)) return;
+  const termHints = [term.compareNodeId, term.controlNodeId].flatMap(n => n === undefined ? [] : hints.listForNode(n));
+  if (termHints.some(h => h.key === "flags" && h.value === "reuse")) return;
+  const form = termHints.find(h => h.key === "form")?.value;
+  // Match the selector's narrower byte-far compare rules exactly.
+  if (load.kind === "load-far" && load.width === 1) {
+    if (side !== "left" || other.kind !== "imm" ||
+        !(other.value === 0 && form === "cmp-zero" ||
+          other.value !== 0 && !form && other.value >= (load.dst.signed ? -128 : 0) &&
+          other.value <= (load.dst.signed ? 127 : 255))) return;
+    return { load, dst: load.dst, side } as const;
+  }
+  if (form && (side === "right" ||
+      !(load.kind === "load-far" ? ["dir-rm"] : ["cmp-zero", "imm8", "imm16", "dir-rm", ...(load.kind === "load-global" ? ["share-tail"] : [])]).includes(form) ||
+      form === "dir-rm" && !pinned && !(load.kind === "load-global" && load.width === 1 && other.kind === "imm" && other.value === 0))) return;
+  return { load, dst: load.dst, side } as const;
+}
+
+// Two adjacent, nonvolatile words used exclusively by a wide arithmetic
+// operation can remain memory operands. Only addition can commute the pair.
+export function globalAluPairFold(lir: LirFunction, block: LirBlock, i: number, hints: HintTable, uses: ReadonlyMap<VReg, number>) {
+  if (preservesLegacyLirEncoding(lir)) return;
+  const [lo, hi, pair] = block.insts.slice(i, i + 3);
+  if (lo?.kind !== "load-global" || hi?.kind !== "load-global" || pair?.kind !== "alu-pair" ||
+      lo.volatile || hi.volatile || lo.width !== 2 || hi.width !== 2 ||
+      hi.address !== lo.address + 2 ||
+      [lo, hi, pair].some(x => [x.origin.nodeId, "hintNodeId" in x ? x.hintNodeId : undefined].some(n =>
+        n !== undefined && hints.listForNode(n).some(h => ["form", "pad", "loc"].includes(h.key))))) return;
+  const single = (def: LirVal, use: LirVal) => def.kind === "vreg" && uses.get(def.id) === 1 && sameValue(def, use);
+  const side = single(lo.dst, pair.rightLo) && single(hi.dst, pair.rightHi) ? "right" :
+    single(lo.dst, pair.leftLo) && single(hi.dst, pair.leftHi) ? "left" : undefined;
+  if (!side) return;
+  return { lo, hi, pair, side } as const;
+}
+
 export type MemoryFold =
   | { kind: "compare" | "test"; load: MemoryLoad; side: "left" | "right" }
+  | { kind: "far-alu"; load: Extract<LirInst, { kind: "load-far" }>; alu: Extract<LirInst, { kind: "alu" }>; side: "left" | "right" }
   | { kind: "alu"; load: MemoryLoad; alu: Extract<LirInst, { kind: "alu" }>; side: "left" | "right" }
   | { kind: "rmw"; load: MemoryLoad;
-      alu: Extract<LirInst, { kind: "alu" }>; store: MemoryStore; rhs: LirVal };
+      alu: Extract<LirInst, { kind: "alu" }>; store: MemoryStore; rhs: LirVal }
+  | { kind: "rmw-shift"; load: MemoryLoad;
+      shift: Extract<LirInst, { kind: "shift" }>; store: MemoryStore };
 
 export function memoryFolds(lir: LirFunction): Map<BlockId, MemoryFold[]> {
   const uses = valueUses(lir);
@@ -143,8 +276,28 @@ export function memoryFolds(lir: LirFunction): Map<BlockId, MemoryFold[]> {
     const folds: MemoryFold[] = [];
     for (let i = 0; i < insts.length; i++) {
       const load = insts[i];
-      if ((load.kind !== "load-global" && load.kind !== "load-ind") || load.volatile) continue;
       const alu = insts[i + 1], store = insts[i + 2];
+      if (load.kind === "load-far" && !preservesLegacyLirEncoding(lir) &&
+          load.width === 2 && alu?.kind === "alu" && alu.dst.width === 2 &&
+          ["+", "-", "|", "&", "^"].includes(alu.op)) {
+        const side = single(load.dst, alu.right) ? "right" :
+          alu.op !== "-" && single(load.dst, alu.left) ? "left" : undefined;
+        if (side && (side === "right" ? alu.left : alu.right).width === 2)
+          folds.push({ kind: "far-alu", load, alu, side });
+      }
+      if ((load.kind !== "load-global" && load.kind !== "load-ind") || load.volatile) continue;
+      // A word shifted by a constant and written back to the location it
+      // was read from can shift the memory operand in place.
+      if (!preservesLegacyLirEncoding(lir) && alu?.kind === "shift" && load.width === 2 &&
+          alu.dst.width === 2 && alu.count.kind === "imm" && alu.count.value >= 1 && alu.count.value <= 15 &&
+          single(load.dst, alu.value) &&
+          (store?.kind === "store-global" && load.kind === "load-global" && load.address === store.address ||
+           store?.kind === "store-ind" && load.kind === "load-ind" &&
+             load.disp === store.disp && sameValue(load.addr, store.addr)) &&
+          !store.volatile && store.width === 2 && single(alu.dst, store.src)) {
+        folds.push({ kind: "rmw-shift", load, shift: alu, store });
+        continue;
+      }
       if (alu?.kind === "alu") {
         const side = single(load.dst, alu.left) ? "left" : single(load.dst, alu.right) ? "right" : undefined;
         if (!side) continue;
@@ -242,6 +395,797 @@ export interface RtlCallPlan {
   readonly sliceSet: ReadonlySet<LirInst>;
 }
 
+// F56d: identify the private word store belonging to an explicitly
+// AX-pinned constant stack argument. The store is not an independent save.
+export function rtlPinnedConstantStore(lir: LirFunction, hints: HintTable,
+    slice: RtlCallPlan["argSlices"][number]) {
+  if (preservesLegacyLirEncoding(lir) || slice.insts.length !== 2) return undefined;
+  const [constant, store] = slice.insts;
+  if (constant.kind === "mov" && constant.src.kind === "imm" &&
+      constant.dst.kind === "vreg" && store.kind === "mov" && !isAddrOfInst(store) &&
+      store.dst.kind === "var" && sameValue(store.src,constant.dst) &&
+      hints.peek("allocate",constant.hintNodeId ?? constant.origin.nodeId,"loc") === "ax" &&
+      !addressTakenVars(lir).has(store.dst.varId)) return store;
+  return undefined;
+}
+
+// F56d: a signed byte numerator and a saved sign-extended word are
+// two independent wide arguments. Recognize the complete suffix so the
+// selector can stage the saved pair without exposing a partial argument.
+export function rtlSignedByteSavedWide(lir: LirFunction, hints: HintTable,
+    call: Extract<LirInst, {kind:"call"}>, suffix: readonly LirInst[]) {
+  if (preservesLegacyLirEncoding(lir) || call.stage !== "after-push" ||
+      hints.peek("lir",call.origin.nodeId,"order") !== "rtl" ||
+      call.indirect || call.callLayout.registers.length || call.callLayout.cleanup !== "callee" ||
+      call.stackArgBytes?.length !== 2 || call.stackArgBytes.some(b => b !== 4) ||
+      call.args.length !== 4 || (suffix.length !== 6 && suffix.length !== 7)) return undefined;
+  const [load, extend, left, right, lo, hi] = suffix.slice(-6);
+  const pointer = suffix.length === 7 ? suffix[0] : undefined;
+  if (load.kind !== "load-ind" || load.volatile || load.width !== 1 ||
+      extend.kind !== "extend" || extend.mode !== "sext" || !sameValue(extend.src,load.dst) ||
+      left.kind !== "sext16to32" || !sameValue(left.src,extend.dst) ||
+      right.kind !== "sext16to32" || right.src.kind !== "var" ||
+      lo.kind !== "mov" || hi.kind !== "mov" || isAddrOfInst(lo) || isAddrOfInst(hi) ||
+      lo.dst.kind !== "var" || hi.dst.kind !== "var" ||
+      !sameValue(lo.src,right.dstLo) || !sameValue(hi.src,right.dstHi) ||
+      ![left.dstLo,left.dstHi,right.dstLo,right.dstHi].every((v,i)=>sameValue(v,call.args[i])))
+    return undefined;
+  if (pointer ? pointer.kind !== "load-global" || pointer.volatile || pointer.width !== 2 ||
+      !sameValue(pointer.dst,load.addr) : load.addr.kind !== "var") return undefined;
+  const lowId = lo.dst.varId, highId = hi.dst.varId, priceId = right.src.varId;
+  const gross = [...lir.wideVars?.values() ?? []].find(p=>p.loVarId===lowId && p.hiVarId===highId);
+  const price = lir.vars.find(v=>v.id===priceId);
+  if (!gross || hints.peek("allocate",gross.declNodeId,"wide") !== "di:si" ||
+      !price || hints.peek("allocate",price.declNodeId,"loc") !== "ax" ||
+      [lowId,highId,priceId].some(id=>addressTakenVars(lir).has(id)) ||
+      lowId===priceId || highId===priceId ||
+      load.addr.kind === "var" && [lowId,highId,priceId].includes(load.addr.varId) ||
+      suffix.some(n => [n.origin.nodeId, "hintNodeId" in n ? n.hintNodeId : undefined].some(id=>
+        id!==undefined && hints.listForNode(id).some(h=>h.targetKind==="expr" || h.key!=="loc" && h.key!=="wide")))) return undefined;
+  const uses = valueUses(lir);
+  if (suffix.some(n=>instEffects(n).defs.some(d=>d.kind==="vreg" &&
+      (uses.get(d.id)??0)!==[...suffix,call].reduce((count,p)=>count+
+        instEffects(p).uses.filter(u=>sameValue(u,d)).length,0)))) return undefined;
+  return {pointer,load,extend,left,right,lo,hi};
+}
+
+// Nested plans own their argument producers. Keep the full slice for
+// dependency checks, but visit each producer only at its owning call.
+export function rtlSliceExecutionInsts(
+  slice: RtlCallPlan["argSlices"][number], plans: ReadonlyMap<LirInst, RtlCallPlan>,
+): readonly LirInst[] {
+  const owned = new Set<LirInst>();
+  for (const part of slice.insts)
+    for (const n of plans.get(part)?.sliceSet ?? []) owned.add(n);
+  return owned.size ? slice.insts.filter(n => !owned.has(n)) : slice.insts;
+}
+
+// A pair assignment split into two word slices still represents one C
+// argument. Identify it using the original parameter width and wide-var
+// identity, not merely two adjacent independent word assignments.
+export function rtlWideAssignment(lir: LirFunction, call: Extract<LirInst, { kind: "call" }>,
+                                  high: RtlCallPlan["argSlices"][number],
+                                  low: RtlCallPlan["argSlices"][number] | undefined) {
+  if (preservesLegacyLirEncoding(lir) || !low || high.argIndex !== low.argIndex + 1 ||
+      high.insts.length !== 1 || low.insts.length !== 1) return undefined;
+  let index = call.callLayout.registers.length;
+  const isPair = call.stackArgBytes?.some(bytes => {
+    const matches = bytes === 4 && index === low.argIndex;
+    index += bytes === 4 ? 2 : 1;
+    return matches;
+  });
+  if (!isPair) return undefined;
+  const [lo] = low.insts, [hi] = high.insts;
+  if (lo.kind !== "mov" || hi.kind !== "mov" || isAddrOfInst(lo) || isAddrOfInst(hi) ||
+      lo.dst.kind !== "var" || hi.dst.kind !== "var" ||
+      !sameValue(lo.src, call.args[low.argIndex]) || !sameValue(hi.src, call.args[high.argIndex]) ||
+      lo.dst.width !== 2 || hi.dst.width !== 2) return undefined;
+  const loId = lo.dst.varId, hiId = hi.dst.varId;
+  if (![...lir.wideVars?.values() ?? []].some(p => p.loVarId === loId && p.hiVarId === hiId) ||
+      addressTakenVars(lir).has(loId) || addressTakenVars(lir).has(hiId)) return undefined;
+  return { lo, hi };
+}
+
+// `(T __far *)p + K` and `&p->field` on a far pointer variable lower to
+// a segment copy slice and an offset `+ K` slice. Borland evaluates the
+// 32-bit argument as one DX:AX value: load both words, adjust AX, then
+// push DX and AX. Recognize the adjacent pair of explicit RTL slices.
+export function rtlFarOffsetPair(lir: LirFunction, call: Extract<LirInst, { kind: "call" }>,
+                                 high: RtlCallPlan["argSlices"][number],
+                                 low: RtlCallPlan["argSlices"][number] | undefined) {
+  if (preservesLegacyLirEncoding(lir) || !low || high.argIndex !== low.argIndex + 1 ||
+      high.insts.length !== 1 || low.insts.length !== 1) return undefined;
+  let index = call.callLayout.registers.length;
+  if (!call.stackArgBytes?.some(bytes => {
+    const matches = bytes === 4 && index === low.argIndex;
+    index += bytes === 4 ? 2 : 1;
+    return matches;
+  })) return undefined;
+  const [seg] = high.insts, [off] = low.insts;
+  if (seg.kind !== "mov" || isAddrOfInst(seg) || seg.src.kind !== "var" || seg.src.width !== 2 ||
+      !sameValue(seg.dst, call.args[high.argIndex]) || seg.dst.kind !== "vreg" ||
+      off.kind !== "alu" || (off.op !== "+" && off.op !== "-") || off.dst.width !== 2 ||
+      off.left.kind !== "var" || off.right.kind !== "imm" || off.dst.kind !== "vreg" ||
+      !sameValue(off.dst, call.args[low.argIndex])) return undefined;
+  const uses = valueUses(lir);
+  if (uses.get(seg.dst.id) !== 1 || uses.get(off.dst.id) !== 1) return undefined;
+  const loId = off.left.varId, hiId = seg.src.varId;
+  if (![...lir.wideVars?.values() ?? []].some(p => p.farPointer && p.loVarId === loId && p.hiVarId === hiId))
+    return undefined;
+  return { seg, off };
+}
+
+// An explicit after-push copy may reuse a saved register occupied by
+// a distinct value whose last use is an outgoing stack argument. Model
+// the logical uses before the copy, not merely the physical register name.
+export function stagedPinnedCopies(lir: LirFunction, hints: HintTable, plans = rtlCallArgSlices(lir, hints)) {
+  const result = new Map<LirInst, Extract<LirInst, { kind: "mov" }>>();
+  if (preservesLegacyLirEncoding(lir)) return result;
+  const sliced = new Set([...plans.values()].flatMap(p => [...p.sliceSet]));
+  const pin = (v: LirVal) => {
+    const info = v.kind === "var" ? lir.vars.find(x => x.id === v.varId) : undefined;
+    return info && hints.peek("allocate", info.declNodeId, "loc");
+  };
+  for (const block of lir.blocks.values()) for (const [i, call] of block.insts.entries()) {
+    if (call.kind !== "call" || call.stage !== "after-push" || call.indirect ||
+        sliced.has(call)) continue;
+    const plan = plans.get(call);
+    let j = i - 1;
+    // NEG/NOT and register shifts read and write only their private
+    // temporaries, so they may stay between the copy and the call.
+    const pureProducer = (n: LirInst): boolean =>
+      ["mov", "extend", "alu", "load-ind", "load-global", "unary", "shift"].includes(n.kind) &&
+      !isAddrOfInst(n) && instEffects(n).defs.every(d => d.kind === "vreg") &&
+      !((n.kind === "load-ind" || n.kind === "load-global") && n.volatile);
+    while (j >= 0 && (plan ? plan.sliceSet.has(block.insts[j]) : pureProducer(block.insts[j]))) j--;
+    const copy = block.insts[j];
+    if (copy?.kind !== "mov" || isAddrOfInst(copy) || copy.dst.kind !== "var" ||
+        copy.dst.width !== 2 || copy.src.width !== 2 || copy.src.kind === "imm" ||
+        sliced.has(copy) ||
+        addressTakenVars(lir).has(copy.dst.varId) ||
+        [copy.origin.nodeId, copy.hintNodeId].some(n => n !== undefined &&
+          hints.listForNode(n).some(h => h.key !== "loc"))) continue;
+    const target = pin(copy.dst);
+    if (target !== "si" && target !== "di") continue;
+    const stackArgs = call.args.slice(call.callLayout.registers.length);
+    const slices = block.insts.slice(j + 1, i);
+    if (!stackArgs.length || stackArgs.some(a => a.width !== 2 || sameValue(a, copy.dst) ||
+        a.kind === "var" && lir.vars.some(v => v.id === a.varId && v.arrayBytes !== undefined)) ||
+        slices.some(n => !(pureProducer(n) ||
+          // F56d: the outgoing saved-register value may itself be
+          // updated in place before its final push. The delayed copy
+          // must read an unchanged AX and write a distinct private local.
+          pin(copy.src) === "ax" && n.kind === "alu" && n.dst.kind === "var" &&
+          sameValue(n.dst,n.left) && pin(n.dst) === target &&
+          !addressTakenVars(lir).has(n.dst.varId) &&
+          stackArgs.some(a => sameValue(a,n.dst)) &&
+          [n.left,n.right].every(u => u.kind === "imm" || u.kind === "var" && !addressTakenVars(lir).has(u.varId))) ||
+          instEffects(n).uses.some(u => sameValue(u, copy.dst)) ||
+          instEffects(n).defs.some(d => sameValue(d, copy.dst)) ||
+          instEffects(n).defs.some(d => sameValue(d, copy.src)))) continue;
+    const reads = [...stackArgs, ...slices.flatMap(n => instEffects(n).uses)];
+    if (!reads.some(a => !sameValue(a, copy.dst) && pin(a) === target)) continue;
+    result.set(call, copy);
+  }
+  return result;
+}
+
+export interface DiamondHoistedEntry {
+  readonly call: Extract<LirInst, { kind: "call" }>;
+  readonly argIndices: readonly number[];
+  readonly vals: readonly LirVal[];
+  readonly globalLoads: ReadonlyMap<number, Extract<LirInst, { kind: "load-global" }>>;
+  readonly pureSlices: ReadonlyMap<number, readonly LirInst[]>;
+  readonly insertAfterIndex?: number;
+  readonly insertBeforeIndex?: number;
+}
+
+export interface DiamondHoistedCallPlan {
+  readonly byEntry: ReadonlyMap<BlockId, readonly DiamondHoistedEntry[]>;
+  readonly byCall: ReadonlyMap<LirInst, ReadonlySet<number>>;
+}
+
+// Borland C evaluates cdecl16 call arguments right-to-left. When an explicit
+// `order=rtl` call has a ternary (`?:`) expression as argument `k`, all
+// stack arguments strictly to the right (`k+1 .. N-1`) whose slices are empty,
+// single nonvolatile word global reads, or short independent pure chains
+// are pushed before the condition at the end of the diamond header block.
+export function diamondHoistedCallArgs(
+  lir: LirFunction,
+  hints: HintTable,
+  rtlPlans: ReadonlyMap<LirInst, RtlCallPlan>,
+): DiamondHoistedCallPlan {
+  const byEntry = new Map<BlockId, DiamondHoistedEntry[]>();
+  const byCall = new Map<LirInst, Set<number>>();
+  if (preservesLegacyLirEncoding(lir)) return { byEntry, byCall };
+
+  for (const block of lir.blocks.values()) for (const call of block.insts) {
+    const sat = saturationCalls.get(call);
+    if (!sat || call.kind !== "call") continue;
+    byEntry.set(sat.entry, [{ call, argIndices: [3, 2], vals: [call.args[3], call.args[2]],
+      globalLoads: new Map(), pureSlices: new Map(), insertBeforeIndex: sat.before }]);
+    byCall.set(call, new Set([3, 2]));
+  }
+
+  const uses = valueUses(lir);
+  const orderIdx = new Map(lir.blockOrder.map((bid, idx) => [bid, idx]));
+  const predecessors = new Map<BlockId, BlockId[]>();
+  for (const bid of lir.blockOrder) predecessors.set(bid, []);
+  for (const bid of lir.blockOrder) {
+    for (const s of new Set(successors(lir.blocks.get(bid)!.term))) {
+      predecessors.get(s)?.push(bid);
+    }
+  }
+  const stackArrayVars = new Set(
+    lir.vars.filter(v => v.arrayBytes !== undefined).map(v => v.id),
+  );
+
+  for (let mi = 1; mi < lir.blockOrder.length; mi++) {
+    const mergeId = lir.blockOrder[mi];
+    const mergeBlock = lir.blocks.get(mergeId)!;
+    if (!mergeBlock.label.startsWith("ternary_merge") && !mergeBlock.label.startsWith("if_merge")) continue;
+    const mergePreds = predecessors.get(mergeId) ?? [];
+    if (mergePreds.length < 2) continue;
+
+    let call: Extract<LirInst, { kind: "call" }> | undefined;
+    let callIdx = -1;
+    for (let ci = 0; ci < mergeBlock.insts.length; ci++) {
+      const inst = mergeBlock.insts[ci];
+      if (inst.kind === "call") { call = inst; callIdx = ci; break; }
+      if (inst.kind === "intrinsic") break;
+    }
+    if (!call || call.indirect || byCall.has(call) || prePushedCalls.has(call)) continue;
+    const plan = rtlPlans.get(call);
+    const explicitlyRtl = (c: LirInst) => hints.listForNode(c.origin.nodeId).some(h => h.key === "order" && h.value === "rtl");
+    // A callee-cleaned inner call in an explicitly RTL outer slice is
+    // already evaluated as a unit, even without its own order hint.
+    if (!explicitlyRtl(call) && !(call.callLayout.cleanup === "callee" &&
+        mergeBlock.insts.slice(callIdx + 1).some(c => c.kind === "call" &&
+          c.callLayout.cleanup === "callee" && explicitlyRtl(c) && rtlPlans.get(c)?.sliceSet.has(call!)))) continue;
+    const regCount = call.callLayout.registers.length;
+    if (call.args.length <= regCount) continue;
+
+    // F57e: chained 1-armed clamps (`if (v > g) v = g; ...`) feeding an
+    // explicit `order=rtl stage=after-push` mixed call can hoist independent
+    // stack arguments progressively before each clamp (e.g. surface words
+    // before a bottom-bound clamp, then the computed bottom word + color
+    // before the register-arg clamps so AX can be reused).
+    if (mergeBlock.label.startsWith("if_merge") && explicitlyRtl(call) &&
+        call.stage === "after-push" && regCount > 0 && !byCall.has(call)) {
+      type ClampLink = { entryId: BlockId; armId: BlockId; mergeId: BlockId; leftVar: HirVarId };
+      const chain: ClampLink[] = [];
+      let curMergeId = mergeId;
+      while (chain.length < 8) {
+        const curMerge = lir.blocks.get(curMergeId)!;
+        if (!curMerge.label.startsWith("if_merge")) break;
+        const preds = predecessors.get(curMergeId) ?? [];
+        if (preds.length !== 2) break;
+        let found: ClampLink | undefined;
+        for (const p of preds) {
+          const entryBlock = lir.blocks.get(p)!;
+          const head = entryBlock.term;
+          if (head.kind !== "branch-cmp" || (head.op !== "<" && head.op !== ">") ||
+              head.falseTarget !== curMergeId || head.left.kind !== "var" || head.left.width !== 2) continue;
+          const armId = head.trueTarget;
+          if (!preds.includes(armId) || armId === p) continue;
+          const leftVar = lir.vars.find(v => v.id === (head.left as Extract<LirVal, { kind: "var" }>).varId);
+          if (!leftVar || leftVar.isParam || addressTakenVars(lir).has(leftVar.id)) continue;
+          const pin = hints.peek("allocate", leftVar.declNodeId, "loc");
+          if (!pin || !["ax", "bx", "cx", "dx"].includes(pin)) continue;
+          const arm = lir.blocks.get(armId)!;
+          if (arm.term.kind !== "jump" || arm.term.target !== curMergeId) continue;
+          const set = arm.insts.at(-1);
+          const headGlobalLoad = head.right.kind === "vreg"
+            ? entryBlock.insts.find(n => n.kind === "load-global" && !n.volatile && sameValue(n.dst, head.right))
+            : undefined;
+          const armGlobalLoad = headGlobalLoad && (
+            (arm.insts.length === 1 && arm.insts[0].kind === "load-global" && !arm.insts[0].volatile &&
+              arm.insts[0].address === headGlobalLoad.address && sameValue(arm.insts[0].dst, head.left)) ||
+            (arm.insts.length === 2 && arm.insts[0].kind === "load-global" && !arm.insts[0].volatile &&
+              arm.insts[0].address === headGlobalLoad.address &&
+              set?.kind === "mov" && sameValue(set.dst, head.left) && sameValue(set.src, arm.insts[0].dst)));
+          const armImmOrMov = arm.insts.length === 1 && set?.kind === "mov" &&
+            sameValue(set.dst, head.left) && sameValue(set.src, head.right);
+          if (!armGlobalLoad && !armImmOrMov) continue;
+          const mergeInsts = curMergeId === mergeId ? curMerge.insts.slice(0, callIdx) : curMerge.insts;
+          if (mergeInsts.some(n => n.kind === "call" || n.kind === "intrinsic" || n.kind.startsWith("store-"))) continue;
+          if (orderIdx.get(p)! >= orderIdx.get(curMergeId)!) continue;
+          found = { entryId: p, armId, mergeId: curMergeId, leftVar: leftVar.id };
+          break;
+        }
+        if (!found) break;
+        chain.unshift(found);
+        curMergeId = found.entryId;
+      }
+      if (chain.length >= 2 && chain.every(c => !byEntry.has(c.entryId))) {
+        const sliceByArg = plan ? new Map(plan.argSlices.map(s => [s.argIndex, s])) : undefined;
+        let topArg = call.args.length - 1;
+        const plannedEntries: { entryId: BlockId; entry: DiamondHoistedEntry }[] = [];
+        const allHoisted = new Set<number>();
+        for (let ci = 0; ci < chain.length && topArg >= regCount; ci++) {
+          const link = chain[ci];
+          const tailChain = chain.slice(ci);
+          const tailInsts: LirInst[] = [];
+          for (const tl of tailChain) {
+            tailInsts.push(...lir.blocks.get(tl.armId)!.insts);
+            const mb = lir.blocks.get(tl.mergeId)!;
+            tailInsts.push(...(tl.mergeId === mergeId ? mb.insts.slice(0, callIdx) : mb.insts));
+          }
+          const taintedVars = new Set<HirVarId>();
+          const taintedVregs = new Set<VReg>();
+          for (const tl of tailChain) {
+            taintedVars.add(tl.leftVar);
+            for (const inst of lir.blocks.get(tl.armId)!.insts) {
+              for (const d of instEffects(inst).defs) {
+                if (d.kind === "var") taintedVars.add(d.varId);
+                else if (d.kind === "vreg") taintedVregs.add(d.id);
+              }
+            }
+          }
+          for (const inst of tailInsts) {
+            const eff = instEffects(inst);
+            const readsTainted = eff.uses.some(u =>
+              (u.kind === "var" && taintedVars.has(u.varId)) ||
+              (u.kind === "vreg" && taintedVregs.has(u.id)));
+            for (const d of eff.defs) {
+              if (d.kind === "var") {
+                taintedVars.add(d.varId);
+              } else if (d.kind === "vreg" && readsTainted) {
+                taintedVregs.add(d.id);
+              }
+            }
+          }
+          const hoistedIndices: number[] = [];
+          const globalLoads = new Map<number, Extract<LirInst, { kind: "load-global" }>>();
+          const entryBlock = lir.blocks.get(link.entryId)!;
+          let insertAfterIndex: number | undefined;
+          for (let ai = topArg; ai >= regCount; ai--) {
+            const a = call.args[ai];
+            if ((a.kind === "var" && taintedVars.has(a.varId)) ||
+                (a.kind === "vreg" && taintedVregs.has(a.id))) break;
+            if (sliceByArg) {
+              const sl = sliceByArg.get(ai);
+              if (!sl) break;
+              if (sl.insts.length > 0) {
+                const load = sl.insts[0];
+                if (sl.insts.length !== 1 || load.kind !== "load-global" || load.volatile ||
+                    load.width !== 2 || load.dst.kind !== "vreg" || uses.get(load.dst.id) !== 1 ||
+                    !sameValue(load.dst, a) ||
+                    [load.origin.nodeId, load.hintNodeId, call.argNodeIds?.[ai]].some(n => n !== undefined &&
+                      hints.listForNode(n).some(h => ["form", "pad", "loc"].includes(h.key)))) break;
+                globalLoads.set(ai, load);
+                hoistedIndices.push(ai);
+                continue;
+              }
+            }
+            if (a.kind === "var") {
+              if (stackArrayVars.has(a.varId) || addressTakenVars(lir).has(a.varId)) break;
+              // If this var is defined inside entryBlock (e.g. merge of the previous clamp),
+              // push right after its last definition and verify no later use before the call.
+              let lastDef = -1;
+              for (let k = 0; k < entryBlock.insts.length; k++) {
+                if (instEffects(entryBlock.insts[k]).defs.some(d => sameValue(d, a))) lastDef = k;
+              }
+              if (lastDef >= 0) {
+                const usedLaterInEntry = entryBlock.insts.slice(lastDef + 1).some(n =>
+                  instEffects(n).uses.some(u => sameValue(u, a))) ||
+                  termUses(entryBlock.term).some(u => sameValue(u, a));
+                const usedInTail = tailInsts.some(n => instEffects(n).uses.some(u => sameValue(u, a))) ||
+                  tailChain.some(tl => termUses(lir.blocks.get(tl.entryId)!.term).some(u => sameValue(u, a)) ||
+                    termUses(lir.blocks.get(tl.armId)!.term).some(u => sameValue(u, a)));
+                if (usedLaterInEntry || usedInTail) break;
+                insertAfterIndex = Math.max(insertAfterIndex ?? -1, lastDef);
+              }
+            } else if (a.kind === "vreg") {
+              break;
+            }
+            hoistedIndices.push(ai);
+          }
+          if (hoistedIndices.length > 0) {
+            const vals = hoistedIndices.filter(ai => !globalLoads.has(ai)).map(ai => call.args[ai]);
+            plannedEntries.push({
+              entryId: link.entryId,
+              entry: {
+                call,
+                argIndices: hoistedIndices,
+                vals,
+                globalLoads,
+                pureSlices: new Map(),
+                ...(insertAfterIndex !== undefined ? { insertAfterIndex } : {}),
+              },
+            });
+            for (const ai of hoistedIndices) allHoisted.add(ai);
+            topArg = Math.min(...hoistedIndices) - 1;
+          }
+        }
+        if (plannedEntries.length > 0) {
+          for (const { entryId, entry } of plannedEntries) {
+            const list = byEntry.get(entryId) ?? [];
+            list.push(entry);
+            byEntry.set(entryId, list);
+          }
+          byCall.set(call, allHoisted);
+          continue;
+        }
+      }
+    }
+
+    // Find the nearest single-entry, single-exit acyclic diamond header `entryId`.
+    // F56a: switch layout can place many other arms between a shared-call
+    // clamp and its merge. Its header must be a direct predecessor, so
+    // look there instead of imposing the ordinary layout-window limit.
+    const sharedClamp = mergeBlock.label.startsWith("if_merge") &&
+      ["shared-call", "shared-call-anchor"].includes(hints.peek("select", call.origin.nodeId, "form") ?? "");
+    const entryCandidates = sharedClamp
+      ? mergePreds.map(p => orderIdx.get(p)!).filter(ei => ei < mi).sort((a, b) => b - a)
+      : Array.from({ length: Math.min(mi, 12) }, (_, n) => mi - 1 - n);
+    for (const ei of entryCandidates) {
+      const entryId = lir.blockOrder[ei];
+      if (byEntry.has(entryId)) continue;
+      let regionIds = new Set(lir.blockOrder.slice(ei, mi + 1));
+      if (mergeBlock.label.startsWith("if_merge")) {
+        // Unlike ?:, an arbitrary preceding if is a separate full
+        // expression. Only cross a one-armed clamp (byte or pinned AX/CX).
+        const head = lir.blocks.get(entryId)!.term;
+        const shared = ["shared-call", "shared-call-anchor", "shared-call-keep-sp", "shared-call-reset-sp"].includes(
+          hints.peek("select", call.origin.nodeId, "form") ?? "");
+        // Shared-call layout can interleave another bucket's blocks with
+        // this clamp. Use its actual CFG diamond, not a layout interval.
+        if (shared && head.kind === "branch-cmp" && head.falseTarget === mergeId)
+          regionIds = new Set([entryId, head.trueTarget, mergeId]);
+        const sharedClampArm = sharedClamp && !preservesLegacyLirEncoding(lir);
+        // F58b: a stack-only long helper may stage its constant divisor
+        // across a private signed zero-clamp, just as a mixed call does.
+        const constantClamp = !preservesLegacyLirEncoding(lir) && explicitlyRtl(call) &&
+          call.stage === "after-push" && regCount === 0 && call.stackArgBytes?.length === 2 &&
+          call.stackArgBytes.every(w => w === 4) && call.args.slice(2).every(a => a.kind === "imm") &&
+          head.kind === "branch-cmp" && head.op === "<" && head.signed &&
+          head.right.kind === "imm" && head.right.value === 0;
+        const stagedFrameClamp = !preservesLegacyLirEncoding(lir) && explicitlyRtl(call) &&
+          call.stage === "after-push" && regCount > 0 && head.kind === "branch-cmp" &&
+          head.op === ">" && head.right.kind === "var" &&
+          !addressTakenVars(lir).has(head.right.varId);
+        if (regionIds.size !== 3 || head.kind !== "branch-cmp" ||
+            (head.op !== ">" && !(head.op === "<" && head.left.width === 2)) ||
+            (head.right.kind !== "imm" && !sharedClampArm && !stagedFrameClamp) ||
+            head.falseTarget !== mergeId) continue;
+        if (head.left.width !== 1) {
+          const left = head.left;
+          const v = left.kind === "var" ? lir.vars.find(x => x.id === left.varId) : undefined;
+          if (!v || v.isParam || addressTakenVars(lir).has(v.id)) continue;
+          const pin = hints.peek("allocate", v.declNodeId, "loc");
+          if (head.op === "<" ? pin !== "cx" && !((sharedClamp || constantClamp) && pin === "ax") :
+              pin !== "ax" && pin !== "cx" && !shared && !(stagedFrameClamp && pin === "bx")) continue;
+        }
+        const arm = lir.blocks.get(head.trueTarget);
+        const set = arm?.insts.at(-1);
+        const isZeroSub = sharedClampArm && head.right.kind === "imm" && head.right.value === 0 &&
+          set?.kind === "alu" && set.op === "-" && sameValue(set.dst, head.left) &&
+          sameValue(set.left, head.left) && sameValue(set.right, head.left);
+        const entryInsts = lir.blocks.get(entryId)!.insts;
+        const headGlobalLoad = sharedClampArm && head.right.kind === "vreg"
+          ? entryInsts.find(n => n.kind === "load-global" && !n.volatile && sameValue(n.dst, head.right))
+          : undefined;
+        const armGlobalLoad = sharedClampArm && headGlobalLoad && (
+          (arm?.insts.length === 1 && arm.insts[0].kind === "load-global" && !arm.insts[0].volatile &&
+            arm.insts[0].address === headGlobalLoad.address && sameValue(arm.insts[0].dst, head.left)) ||
+          (arm?.insts.length === 2 && arm.insts[0].kind === "load-global" && !arm.insts[0].volatile &&
+            arm.insts[0].address === headGlobalLoad.address &&
+            set?.kind === "mov" && sameValue(set.dst, head.left) && sameValue(set.src, arm.insts[0].dst)));
+        const armMatches = arm && arm.term.kind === "jump" && arm.term.target === mergeId && (
+          armGlobalLoad ||
+          (arm.insts.length === 1 && (
+            isZeroSub ||
+            (set?.kind === "mov" && sameValue(set.dst, head.left) && sameValue(set.src, head.right))
+          )));
+        const allowedClampHint = (id: number | undefined) => {
+          if (id === undefined) return true;
+          const hs = hints.listForNode(id);
+          if (!hs.length) return true;
+          return (sharedClampArm || constantClamp) && hs.every(h => h.key === "form" && (h.value === "or" || h.value === "dir-r" || h.value === "sub-zero"));
+        };
+        if (!armMatches ||
+            ![head.compareNodeId, head.controlNodeId, set?.origin.nodeId, set && "hintNodeId" in set ? set.hintNodeId : undefined].every(allowedClampHint)) continue;
+      }
+      let valid = true;
+      for (const bid of regionIds) {
+        if (bid !== entryId) {
+          const ps = predecessors.get(bid) ?? [];
+          if (!ps.length || ps.some(p => !regionIds.has(p))) { valid = false; break; }
+        }
+        if (bid !== mergeId) {
+          const ss = [...new Set(successors(lir.blocks.get(bid)!.term))];
+          const bIdx = orderIdx.get(bid)!;
+          if (!ss.length || ss.some(s => !regionIds.has(s) || orderIdx.get(s)! <= bIdx)) { valid = false; break; }
+          if (bid !== entryId) {
+            const bInsts = lir.blocks.get(bid)!.insts;
+            if (bInsts.some(inst => inst.kind === "call" || inst.kind === "intrinsic")) { valid = false; break; }
+          }
+        }
+      }
+      if (!valid) continue;
+
+      const interiorWrittenVars = new Set<HirVarId>();
+      const interiorWrittenVregs = new Set<VReg>();
+      for (const bid of regionIds) {
+        if (bid === entryId || bid === mergeId) continue;
+        for (const inst of lir.blocks.get(bid)!.insts) {
+          for (const d of instEffects(inst).defs) {
+            if (d.kind === "var") interiorWrittenVars.add(d.varId);
+            else if (d.kind === "vreg") interiorWrittenVregs.add(d.id);
+          }
+        }
+      }
+      if (interiorWrittenVars.size === 0 && interiorWrittenVregs.size === 0) continue;
+
+      // Propagate taint from interior writes through mergeBlock.insts[0..callIdx-1]
+      // to find the rightmost call argument `ternaryArgIdx` fed by the diamond.
+      const mergeWrittenVars = new Set<HirVarId>();
+      const mergeDefinedVregs = new Set<VReg>();
+      const taintedVars = new Set<HirVarId>(interiorWrittenVars);
+      const taintedVregs = new Set<VReg>(interiorWrittenVregs);
+      for (let k = 0; k < callIdx; k++) {
+        const eff = instEffects(mergeBlock.insts[k]);
+        const readsTainted = eff.uses.some(u =>
+          (u.kind === "var" && taintedVars.has(u.varId)) ||
+          (u.kind === "vreg" && taintedVregs.has(u.id)));
+        for (const d of eff.defs) {
+          if (d.kind === "var") {
+            mergeWrittenVars.add(d.varId);
+            if (readsTainted) taintedVars.add(d.varId);
+          } else if (d.kind === "vreg") {
+            mergeDefinedVregs.add(d.id);
+            if (readsTainted) taintedVregs.add(d.id);
+          }
+        }
+      }
+      let ternaryArgIdx = -1;
+      for (let ai = call.args.length - 1; ai >= 0; ai--) {
+        const a = call.args[ai];
+        if ((a.kind === "var" && taintedVars.has(a.varId)) ||
+            (a.kind === "vreg" && taintedVregs.has(a.id))) {
+          ternaryArgIdx = ai;
+          break;
+        }
+      }
+      if (ternaryArgIdx < 0) continue;
+
+      const sliceByArg = plan ? new Map(plan.argSlices.map(s => [s.argIndex, s])) : undefined;
+      const hoistedIndices: number[] = [];
+      const globalLoads = new Map<number, Extract<LirInst, { kind: "load-global" }>>();
+      const pureSlices = new Map<number, readonly LirInst[]>();
+      const intervening = [...regionIds].flatMap(bid => bid === entryId ? [] :
+        bid === mergeId ? mergeBlock.insts.slice(0, callIdx) : lir.blocks.get(bid)!.insts);
+      for (let ai = call.args.length - 1; ai > ternaryArgIdx && ai >= regCount; ai--) {
+        if (sliceByArg) {
+          const sl = sliceByArg.get(ai);
+          if (!sl) break;
+          if (sl.insts.length > 0) {
+            const load = sl.insts[0];
+            if (sl.insts.length !== 1 || load.kind !== "load-global" || load.volatile ||
+                load.width !== 2 || load.dst.kind !== "vreg" || uses.get(load.dst.id) !== 1 ||
+                !sameValue(load.dst, call.args[ai]) ||
+                [load.origin.nodeId, load.hintNodeId, call.argNodeIds?.[ai]].some(n => n !== undefined &&
+                  hints.listForNode(n).some(h => ["form", "pad", "loc"].includes(h.key))) ||
+                intervening.some(inst => inst.kind === "store-ind" || inst.kind === "store-far" ||
+                  inst.kind === "call" || inst.kind === "intrinsic" ||
+                  (inst.kind === "store-global" &&
+                    Array.from({ length: inst.width }, (_, n) => (inst.address + n) & 0xffff)
+                      .some(addr => addr === (load.address & 0xffff) || addr === ((load.address + 1) & 0xffff))))) {
+              // A short, closed pure chain can be evaluated at the entry.
+              // No value defined by the diamond or merge may feed it.
+              const defs = new Set<VReg>();
+              const pure = sl.insts.length <= 3 && !intervening.some(n =>
+                n.kind === "call" || n.kind === "intrinsic" || n.kind.startsWith("store-")) &&
+                !hints.listForNode(call.argNodeIds?.[ai] ?? 0).length &&
+                sl.insts.every(n => {
+                  if (!["load-global", "alu", "shift", "extend", "mov"].includes(n.kind) ||
+                      isAddrOfInst(n) || n.kind === "load-global" && n.volatile ||
+                      [n.origin.nodeId, "hintNodeId" in n ? n.hintNodeId : undefined].some(id => id !== undefined && hints.listForNode(id).length)) return false;
+                  const eff = instEffects(n);
+                  if (eff.uses.some(u => u.kind === "var" && (interiorWrittenVars.has(u.varId) || mergeWrittenVars.has(u.varId)) ||
+                      u.kind === "vreg" && !defs.has(u.id) && (interiorWrittenVregs.has(u.id) || mergeDefinedVregs.has(u.id)))) return false;
+                  if (eff.defs.some(d => d.kind !== "vreg" || uses.get(d.id) !== 1)) return false;
+                  for (const d of eff.defs) if (d.kind === "vreg") defs.add(d.id);
+                  return true;
+                });
+              if (!pure || !sl.insts.some(n => instEffects(n).defs.some(d => sameValue(d, call!.args[ai])))) break;
+              pureSlices.set(ai, sl.insts);
+            } else globalLoads.set(ai, load);
+            hoistedIndices.push(ai);
+            continue;
+          }
+        }
+        const arg = call.args[ai];
+        if (arg.kind === "var") {
+          if (stackArrayVars.has(arg.varId) || interiorWrittenVars.has(arg.varId) || mergeWrittenVars.has(arg.varId)) break;
+          // A mixed call pushes an unchanged frame parameter that the
+          // diamond itself reads directly in the merge block. One the
+          // diamond never reads is independent of it, so the explicit
+          // `order=rtl` (required above) pushes it ahead of the condition,
+          // just as for a pure stack call.
+          const info = lir.vars.find(v => v.id === arg.varId);
+          const readByDiamond = [...regionIds].some(bid => {
+            const b = lir.blocks.get(bid)!;
+            const reads = (v: LirVal) => v.kind === "var" && v.varId === arg.varId;
+            return bid === mergeId ? mergeBlock.insts.slice(0, callIdx).some(n => instEffects(n).uses.some(reads)) :
+              b.insts.some(n => instEffects(n).uses.some(reads)) || termUses(b.term).some(reads);
+          });
+          if (ternaryArgIdx >= regCount && regCount && info?.isParam && readByDiamond &&
+              !hints.peek("allocate", info.declNodeId, "loc") &&
+              (info.paramIndex ?? -1) >= lir.callLayout.registers.length) break;
+        } else if (arg.kind === "vreg") {
+          if (interiorWrittenVregs.has(arg.id) || mergeDefinedVregs.has(arg.id)) break;
+        }
+        hoistedIndices.push(ai);
+      }
+      if (hoistedIndices.length > 0) {
+        const list = byEntry.get(entryId) ?? [];
+        // The outer callee-cleaned call's right-hand arguments precede the
+        // entire inner call, including its own hoisted arguments. Require
+        // the outer RTL plan to contain the inner call and only move a
+        // suffix of independent scalar reads or constants.
+        let enclosing = call;
+        const outerEntries: DiamondHoistedEntry[] = [];
+        let complete = true;
+        for (const outer of mergeBlock.insts.slice(callIdx + 1)) {
+          if (outer.kind !== "call") continue;
+          const outerPlan = rtlPlans.get(outer);
+          const outerIdx = mergeBlock.insts.indexOf(outer);
+          const directNested = !outerPlan?.sliceSet.has(enclosing) &&
+            outerIdx === mergeBlock.insts.indexOf(enclosing) + 1 &&
+            enclosing.callLayout.cleanup === "callee" && outer.callLayout.cleanup === "callee" &&
+            !outer.callLayout.registers.length && outer.args.length === 4 &&
+            hints.listForNode(outer.origin.nodeId).some(h => h.key === "order" && h.value === "rtl") &&
+            enclosing.dst?.kind === "vreg" && enclosing.dstHi?.kind === "vreg" &&
+            sameValue(outer.args[0], enclosing.dst) && sameValue(outer.args[1], enclosing.dstHi) &&
+            uses.get(enclosing.dst.id) === 1 && uses.get(enclosing.dstHi.id) === 1 &&
+            outer.args[2].kind === "imm" && outer.args[3].kind === "imm";
+          if (!outerPlan?.sliceSet.has(enclosing) && !directNested) continue;
+          if (directNested) {
+            outerEntries.unshift({ call: outer, argIndices: [3, 2],
+              vals: [outer.args[3], outer.args[2]], globalLoads: new Map(), pureSlices: new Map() });
+            enclosing = outer;
+            continue;
+          }
+          if (enclosing.callLayout.cleanup !== "callee" || outer.callLayout.cleanup !== "callee" ||
+              !hints.listForNode(outer.origin.nodeId).some(h => h.key === "order" && h.value === "rtl")) {
+            complete = false; break;
+          }
+          const nestedIndex = outerPlan.argSlices.find(s => s.insts.includes(enclosing))!.argIndex;
+          const indices: number[] = [];
+          const globals = new Map<number, Extract<LirInst, { kind: "load-global" }>>();
+          const prefix = mergeBlock.insts.slice(0, mergeBlock.insts.indexOf(outer))
+            .filter(n => !outerPlan.sliceSet.has(n));
+          for (let ai = outer.args.length - 1; ai > nestedIndex && ai >= outer.callLayout.registers.length; ai--) {
+            const slice = outerPlan.argSlices.find(s => s.argIndex === ai);
+            const a = outer.args[ai];
+            const load = slice?.insts.length === 1 ? slice.insts[0] : undefined;
+            if (load?.kind === "load-global" && !load.volatile && load.width === 2 &&
+                load.dst.kind === "vreg" && uses.get(load.dst.id) === 1 && sameValue(load.dst, a) &&
+                [load.origin.nodeId, load.hintNodeId, outer.argNodeIds?.[ai]].every(n => n === undefined ||
+                  !hints.listForNode(n).some(h => ["form", "pad", "loc"].includes(h.key))) &&
+                ![...prefix, ...[...regionIds].filter(b => b !== entryId && b !== mergeId)
+                  .flatMap(b => lir.blocks.get(b)!.insts)].some(n =>
+                    n.kind === "call" || n.kind === "intrinsic" || n.kind.startsWith("store-"))) {
+              globals.set(ai, load);
+              indices.push(ai);
+              continue;
+            }
+            if (!slice || slice.insts.length || a.width !== 2 ||
+                a.kind !== "imm" && (a.kind !== "var" || stackArrayVars.has(a.varId) ||
+                  addressTakenVars(lir).has(a.varId) || interiorWrittenVars.has(a.varId) ||
+                  mergeBlock.insts.slice(0, mergeBlock.insts.indexOf(outer)).some(n => instEffects(n).defs.some(d => sameValue(d, a))))) {
+              complete = false; break;
+            }
+            indices.push(ai);
+          }
+          if (!complete) break;
+          if (indices.length) outerEntries.unshift({ call: outer, argIndices: indices,
+            vals: indices.filter(ai => !globals.has(ai)).map(ai => outer.args[ai]), globalLoads: globals, pureSlices: new Map() });
+          enclosing = outer;
+        }
+        // Do not interleave pre-pushed inner words with a later outer push.
+        if (!complete) continue;
+        for (const entry of outerEntries) {
+          list.push(entry);
+          byCall.set(entry.call, new Set(entry.argIndices));
+        }
+        list.push({ call, argIndices: hoistedIndices, vals: hoistedIndices.filter(ai => !globalLoads.has(ai) && !pureSlices.has(ai)).map(ai => call.args[ai]), globalLoads, pureSlices });
+        byEntry.set(entryId, list);
+        byCall.set(call, new Set(hoistedIndices));
+      }
+      break;
+    }
+  }
+  // F58b: push a private DX:AX wide value immediately after its two
+  // initialization moves, before an independent second wide computation.
+  // The same-block schedule keeps the original evaluation order; only the
+  // argument's stack capture moves. No calls, aliasing stores, or other
+  // staged slices may intervene.
+  for (const block of lir.blocks.values()) {
+    if (byEntry.has(block.id)) continue;
+    for (let ci = 0; ci < block.insts.length; ci++) {
+      const call = block.insts[ci];
+      if (call.kind !== "call" || call.indirect || call.stage !== "after-push" ||
+          call.callLayout.registers.length || call.args.length !== 4 || call.stackArgBytes?.length !== 2 ||
+          !call.stackArgBytes.every(w => w === 4) || rtlPlans.has(call) ||
+          hints.peek("select", call.origin.nodeId, "form") !== undefined ||
+          byCall.has(call) || hints.peek("lir", call.origin.nodeId, "order") !== "rtl") continue;
+      const [leftLo, leftHi, lo, hi] = call.args;
+      if (lo.kind !== "var" || hi.kind !== "var" || leftLo.kind !== "var" || leftHi.kind !== "var") continue;
+      const pair = [...lir.wideVars?.values() ?? []].find(p => p.loVarId === lo.varId && p.hiVarId === hi.varId);
+      if (!pair || hints.peek("allocate", pair.declNodeId, "wide") !== "dx:ax" ||
+          [lo,hi].some(v => addressTakenVars(lir).has(v.varId)) ||
+          [leftLo,leftHi].some(v => sameValue(v,lo) || sameValue(v,hi))) continue;
+      const code = block.insts;
+      for (let j = ci - 2; j >= 2; j--) {
+        const [producer, low, high] = code.slice(j-2,j+1);
+        if (producer.kind !== "sext16to32" || low.kind !== "mov" || high.kind !== "mov" ||
+            !sameValue(low.dst,lo) || !sameValue(high.dst,hi) ||
+            !sameValue(low.src,producer.dstLo) || !sameValue(high.src,producer.dstHi)) continue;
+        const tail = code.slice(j+1,ci);
+        if (!tail.some(n => n.kind === "alu-pair") || tail.some(n =>
+            !["mov","alu","alu-pair","shift","extend","sext16to32","load-global","load-ind"].includes(n.kind) ||
+            instEffects(n).defs.some(d => sameValue(d,lo) || sameValue(d,hi)) ||
+            isAddrOfInst(n))) break;
+        // Do not stage across any producer already owned by a different
+        // call's schedule, and leave the wide argument pure until the push.
+        if ([...rtlPlans.values()].some(p => [producer, low, high, ...tail, call].some(n => p.sliceSet.has(n)))) break;
+        byEntry.set(block.id, [{call, argIndices:[3,2], vals:[hi,lo], globalLoads:new Map(),
+          pureSlices:new Map(), insertAfterIndex:j}]);
+        byCall.set(call,new Set([3,2]));
+        break;
+      }
+      if (byEntry.has(block.id)) break;
+    }
+  }
+  return { byEntry, byCall };
+}
+
+// A private scalar snapshot that is consumed only by a trailing stack
+// argument may reside directly on the outgoing stack. Preserve the source
+// order of global reads, including reads before intervening memory writes.
+export function earlyGlobalArgPushes(lir: LirFunction, hints: HintTable, plans: ReadonlyMap<LirInst, RtlCallPlan>) {
+  const byLoad = new Map<LirInst, number>();
+  const byCall = new Map<LirInst, Set<number>>();
+  if (preservesLegacyLirEncoding(lir)) return { byLoad, byCall };
+  const taken = addressTakenVars(lir);
+  const allInsts = [...lir.blocks.values()].flatMap(b => [...b.insts]);
+  const sliced = new Set([...plans.values()].flatMap(p => [...p.sliceSet]));
+  for (const block of lir.blocks.values()) for (const [i, call] of block.insts.entries()) {
+    if (call.kind !== "call" || call.indirect || sliced.has(call) || call.stage === "before-push" || call.callLayout.registers.length ||
+        hints.peek("lir", call.origin.nodeId, "order") !== "rtl" ||
+        hints.listForNode(call.origin.nodeId).some(h => h.key === "form" && h.value !== "far" || h.key === "pad")) continue;
+    const captures: {load: Extract<LirInst,{kind:"load-global"}>; argIndex: number}[] = [];
+    let end = i;
+    for (let ai = call.args.length - 1; ai >= 0; ai--) {
+      const arg = call.args[ai];
+      if (arg.kind !== "var" || arg.width !== 2 || taken.has(arg.varId)) break;
+      const v = lir.vars.find(v => v.id === arg.varId);
+      if (!v || v.isParam || v.arrayBytes !== undefined || hints.listForNode(v.declNodeId).length) break;
+      const writes = allInsts.filter(n => instEffects(n).defs.some(d => sameValue(d,arg)));
+      const reads = allInsts.reduce((n,p) => n + instEffects(p).uses.filter(u => sameValue(u,arg)).length, 0) +
+        [...lir.blocks.values()].reduce((n,b) => n + termUses(b.term).filter(u => sameValue(u,arg)).length, 0);
+      const load = writes[0];
+      if (writes.length !== 1 || reads !== 1 || load.kind !== "load-global" || load.width !== 2 || load.volatile ||
+          sliced.has(load) || [load.origin.nodeId,load.hintNodeId].some(id => id !== undefined && hints.listForNode(id).length)) break;
+      const at = block.insts.indexOf(load);
+      if (at < 0 || at >= i || (captures.length && at !== end + 1)) break;
+      if (!captures.length && !block.insts.slice(at + 1,i).every(n =>
+        n.kind === "alu" || n.kind === "mov" || n.kind === "load-global" || n.kind === "store-global" ||
+        n.kind === "intrinsic" && ["dos_es_store16","dos_es_store8","dos_get_es"].includes(n.name))) break;
+      end = at;
+      captures.push({load,argIndex:ai});
+    }
+    if (captures.length < 2 || !block.insts.slice(end+1,i).some(n => n.kind === "store-global" ||
+        n.kind === "intrinsic" && n.name.startsWith("dos_es_store"))) continue;
+    byCall.set(call,new Set(captures.map(c => c.argIndex)));
+    for (const c of captures) byLoad.set(c.load,c.load.address);
+  }
+  return {byLoad,byCall};
+}
+
 export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirInst, RtlCallPlan> {
   const uses = valueUses(lir);
   const result = new Map<LirInst, RtlCallPlan>();
@@ -253,18 +1197,180 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
     const insts = block.insts;
     for (let i = 0; i < insts.length; i++) {
       const call = insts[i];
-      if (call.kind !== "call" || call.indirect) continue;
+      if (call.kind !== "call" || call.indirect || !preservesLegacyLirEncoding(lir) && (saturationCalls.has(call) || prePushedCalls.has(call))) continue;
       const orderHint = hints.listForNode(call.origin.nodeId).find(h => h.key === "order");
       const mixedCallee = call.callLayout.cleanup === "callee" &&
         call.callLayout.registers.length > 0 && call.callLayout.stackBytes > 0;
+      // F54b: a typed cache-index argument of an inner call also follows
+      // RTL when the enclosing call explicitly requests that schedule.
+      const lastArgLoad = insts[i - 1];
+      // F55a: a wide cached field owns its shared address and both loads;
+      // the right-hand signed pointer byte is an independent wide slice.
+      const wideCachedIndex = (at: number): boolean => {
+        if (preservesLegacyLirEncoding(lir) || at < 2) return false;
+        const [scale, lo, hi] = insts.slice(at - 2, at + 1);
+        return scale.kind === "mul" && scale.dst.kind === "vreg" &&
+          scale.hintNodeId !== undefined && hints.peek("select", scale.hintNodeId, "form") === "cache-index" &&
+          lo.kind === "load-ind" && hi.kind === "load-ind" && !lo.volatile && !hi.volatile &&
+          lo.width === 2 && hi.width === 2 && hi.disp === lo.disp + 2 &&
+          sameValue(lo.addr, scale.dst) && sameValue(hi.addr, scale.dst) && uses.get(scale.dst.id) === 2 &&
+          lo.dst.kind === "vreg" && hi.dst.kind === "vreg" && uses.get(lo.dst.id) === 1 && uses.get(hi.dst.id) === 1 &&
+          sameValue(lo.dst, call.args[0]) && sameValue(hi.dst, call.args[1]) &&
+          call.stackArgBytes?.[0] === 4;
+      };
+      const wideCachedArg = !preservesLegacyLirEncoding(lir) && !call.callLayout.registers.length && call.args.length === 4 &&
+        call.stackArgBytes?.[1] === 4 && i >= 7 && wideCachedIndex(i - 5) &&
+        insts[i - 4].kind === "load-global" && insts[i - 3].kind === "load-ind" &&
+        insts[i - 2].kind === "extend" && insts[i - 1].kind === "sext16to32";
+      const cachedIndexArg = !preservesLegacyLirEncoding(lir) && !orderHint &&
+        call.dst?.kind === "vreg" && call.callLayout.cleanup === "callee" &&
+        !call.callLayout.registers.length &&
+        (wideCachedArg || (lastArgLoad?.kind === "load-ind" && !lastArgLoad.volatile &&
+        call.args.length > 1 && sameValue(lastArgLoad.dst, call.args[0]) &&
+        insts.slice(0, i - 1).some(n => n.kind === "mul" && n.hintNodeId !== undefined &&
+          hints.peek("select", n.hintNodeId, "form") === "cache-index" &&
+          sameValue(n.dst, lastArgLoad.addr)) &&
+        call.args.slice(1).every(a => a.kind === "imm" || a.kind === "var" && !addressTakenVars(lir).has(a.varId)))) &&
+        insts.slice(i + 1).some(n => n.kind === "call" && n.args.some(a => sameValue(a, call.dst!)) &&
+          hints.peek("lir", n.origin.nodeId, "order") === "rtl" &&
+          (n.stage === "after-push" || wideCachedArg && n.stage !== "before-push"));
       const automatic = !preservesLegacyLirEncoding(lir) && !orderHint &&
-        (mixedCallee || !call.callLayout.registers.length &&
+        (cachedIndexArg || mixedCallee || call.stage === "after-push" && insts.slice(0, i).some(n =>
+          n.kind === "intrinsic" && n.name === "dos_get_es") ||
+          !call.callLayout.registers.length &&
           call.args.filter(a => a.kind === "vreg" && insts.slice(0, i).some(n =>
             n.kind === "extend" && n.mode !== "trunc" && sameValue(n.dst, a))).length >= 2);
       if (!automatic && orderHint?.value !== "rtl") continue;
       if (automatic && mixedCallee && insts[i - 1]?.kind === "near-to-far") continue;
       const regCount = call.callLayout.registers.length;
       if (call.args.length <= regCount) continue;
+      // A wide indexed read can follow the pushes of an independent
+      // local buffer address and radix, even when its index comes from a
+      // caller-cleaned nested call. Own the entire contiguous expression;
+      // both loads share the scale and the private assignment is retained.
+      if (!preservesLegacyLirEncoding(lir) && orderHint?.value === "rtl" &&
+          call.stage !== "before-push" && call.callLayout.cleanup === "caller" &&
+          regCount === 0 && call.args.length === 4 && call.stackArgBytes?.[0] === 4 && i >= 6) {
+        const [add, inner, save, scale, lo, hi] = insts.slice(i - 6, i);
+        const buffer = call.args[2], radix = call.args[3];
+        if (buffer.kind === "var" && lir.vars.some(v => v.id === buffer.varId && v.arrayBytes !== undefined) &&
+            radix.kind === "imm" && radix.width === 2 &&
+            add.kind === "alu" && add.op === "+" && add.left.kind === "var" && add.right.kind === "imm" &&
+            add.dst.kind === "vreg" && add.dst.width === 2 && uses.get(add.dst.id) === 1 &&
+            inner.kind === "call" && !inner.indirect && inner.stage === "after-push" &&
+            inner.callLayout.cleanup === "caller" && inner.callLayout.registers.length === 0 &&
+            inner.args.length === 1 && inner.callLayout.stackBytes === 2 && sameValue(inner.args[0], add.dst) &&
+            inner.dst?.kind === "vreg" && !inner.dstHi && uses.get(inner.dst.id) === 2 &&
+            save.kind === "mov" && save.dst.kind === "var" && !isAddrOfInst(save) &&
+            !addressTakenVars(lir).has(save.dst.varId) && sameValue(save.src, inner.dst) &&
+            scale.kind === "shift" && scale.op === "shl" && scale.count.kind === "imm" &&
+            sameValue(scale.value, inner.dst) && scale.dst.kind === "vreg" && uses.get(scale.dst.id) === 2 &&
+            lo.kind === "load-ind" && hi.kind === "load-ind" && !lo.volatile && !hi.volatile &&
+            lo.width === 2 && hi.width === 2 && hi.disp === lo.disp + 2 &&
+            sameValue(lo.addr, scale.dst) && sameValue(hi.addr, scale.dst) &&
+            lo.dst.kind === "vreg" && hi.dst.kind === "vreg" && uses.get(lo.dst.id) === 1 && uses.get(hi.dst.id) === 1 &&
+            sameValue(lo.dst, call.args[0]) && sameValue(hi.dst, call.args[1]) &&
+            [add, inner, save, scale, lo, hi].every(n => [n.origin.nodeId, "hintNodeId" in n ? n.hintNodeId : undefined].every(id =>
+              id === undefined || !hints.listForNode(id).some(h => h.key === "form" || h.key === "pad"))) &&
+            !result.get(inner)?.sliceSet.size) {
+          const suffix = insts.slice(i - 6, i);
+          result.set(call, { argSlices: [
+            {argIndex:3, insts:[]}, {argIndex:2, insts:[]},
+            {argIndex:1, insts:[add, inner, save, scale, hi]}, {argIndex:0, insts:[lo]},
+          ], sliceSet: new Set(suffix) });
+          continue;
+        }
+      }
+      // F56e: constant suffixes can be streamed through a complete nested
+      // expression, including atomic low/high producers. Only accept a
+      // contiguous, exclusively owned suffix. The constant words are
+      // independent of all reads/calls; no frame reset or indirect call may
+      // run with these outstanding words on the stack.
+      if (!preservesLegacyLirEncoding(lir) && orderHint?.value === "rtl" &&
+          regCount === 0 && call.stage !== "before-push") {
+        const firstWidth = call.stackArgBytes?.[0] === 4 ? 2 : 1;
+        const first = call.args.slice(0, firstWidth);
+        const rest = call.args.slice(firstWidth);
+        if (rest.length && rest.every(a => a.kind === "imm" && a.width === 2) &&
+            first.every(a => a.kind === "vreg")) {
+          const needed = new Set(first.map(a => (a as Extract<LirVal, {kind:"vreg"}>).id));
+          const suffix: LirInst[] = [];
+          let scan = i - 1, nestedCount = 0;
+          while (scan >= 0 && needed.size) {
+            const n = insts[scan];
+            const e = instEffects(n);
+            const safeNested = n.kind === "call" && !n.indirect &&
+              n.callLayout.cleanup === "callee" && !n.callLayout.registers.length &&
+              hints.peek("lir", n.origin.nodeId, "order") === "rtl" &&
+              !hints.listForNode(n.origin.nodeId).some(h => h.key === "form" || h.key === "pad");
+            const pure = n.kind === "mul-wide" || n.kind === "extend" ||
+              n.kind === "sext16to32" || n.kind === "load-global" && !n.volatile ||
+              n.kind === "load-ind" && !n.volatile || n.kind === "mul" || n.kind === "alu" ||
+              n.kind === "mov" && !isAddrOfInst(n);
+            if ((!safeNested && !pure) || !e.defs.length ||
+                e.defs.some(d => d.kind !== "vreg") ||
+                !e.defs.some(d => d.kind === "vreg" && needed.has(d.id))) break;
+            for (const d of e.defs) if (d.kind === "vreg") needed.delete(d.id);
+            for (const u of e.uses) if (u.kind === "vreg") needed.add(u.id);
+            suffix.unshift(n);
+            if (safeNested) nestedCount++;
+            scan--;
+          }
+          // At least one nested call, and either another nested level or
+          // wide arithmetic, distinguish this from the existing simple
+          // single-call scheduling rules.
+          if (!needed.size && nestedCount && (nestedCount > 1 || suffix.some(n => n.kind === "mul-wide")) &&
+              suffix.every(n => [...result.get(n)?.sliceSet ?? []].every(p => suffix.includes(p))) &&
+              suffix.every(n => instEffects(n).defs.every(d => d.kind !== "vreg" ||
+                (uses.get(d.id) ?? 0) === [...suffix, call].reduce((count,p) =>
+                  count + instEffects(p).uses.filter(u => sameValue(u,d)).length, 0)))) {
+            result.set(call, {
+              argSlices: call.args.map((_, argIndex) => ({
+                argIndex, insts: argIndex === firstWidth - 1 ? suffix : [],
+              })).reverse(),
+              sliceSet: new Set(suffix),
+            });
+            continue;
+          }
+        }
+      }
+      if (!preservesLegacyLirEncoding(lir)) {
+        const suffix = insts.slice(Math.max(0,i-7),i);
+        const candidate = rtlSignedByteSavedWide(lir,hints,call,suffix) ?
+          suffix : insts.slice(Math.max(0,i-6),i);
+        const saved = rtlSignedByteSavedWide(lir,hints,call,candidate);
+        if (saved) {
+          result.set(call, {
+            argSlices: [
+              {argIndex:3,insts:[saved.right,saved.lo,saved.hi]},
+              {argIndex:2,insts:[]},
+              {argIndex:1,insts:candidate.slice(0,-3)},
+              {argIndex:0,insts:[]},
+            ],
+            sliceSet:new Set(candidate),
+          });
+          continue;
+        }
+      }
+      // F58b: two independent in-place shift/increment arguments. Keep
+      // preceding copies/snapshots in the prefix even if the right word
+      // originally supplied the left word's value.
+      if (!preservesLegacyLirEncoding(lir) && orderHint?.value === "rtl" &&
+          call.stage === "after-push" && regCount === 0 && call.args.length === 2 &&
+          call.stackArgBytes?.length === 2 && call.stackArgBytes.every(w => w === 2) && i >= 4) {
+        const [left,right] = call.args;
+        const [ls,la,rs,ra] = insts.slice(i-4,i);
+        const matches = (s:LirInst,a:LirInst,v:LirVal) => v.kind === "var" && v.width === 2 &&
+          !addressTakenVars(lir).has(v.varId) && s.kind === "shift" &&
+          sameValue(s.dst,v) && sameValue(s.value,v) && s.count.kind === "imm" && s.count.value === 1 &&
+          a.kind === "alu" && a.op === "+" && sameValue(a.dst,v) && sameValue(a.left,v) &&
+          a.right.kind === "imm" && a.right.value === 1;
+        if (!sameValue(left,right) && matches(ls,la,left) && matches(rs,ra,right)) {
+          result.set(call,{argSlices:[{argIndex:1,insts:[rs,ra]},{argIndex:0,insts:[ls,la]}],
+            sliceSet:new Set([ls,la,rs,ra])});
+          continue;
+        }
+      }
       let cursor = i - 1;
       const collected: { argIndex: number; insts: LirInst[]; definedVregs: Set<VReg>; writtenVars: Set<HirVarId>; readVars: Set<HirVarId> }[] = [];
       let valid = true;
@@ -279,95 +1385,314 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
             x.kind === "load-ind" || x.kind === "store-ind" || x.kind === "load-far" || x.kind === "store-far" ||
             x.kind === "call" || x.kind === "intrinsic" || isAddrOfInst(x)))) return false;
         if (collected.some(c => c.readVars.has(def.varId) || c.writtenVars.has(def.varId))) return false;
+        // F58b: a separate private frame RMW is not part of a later
+        // constant-divisor wide multiply argument. Keep the update before
+        // the constant pushes; assignments to registers inside the arg
+        // remain eligible for slicing.
+        if (regCount === 0 && call.stage === undefined && call.stackArgBytes?.length === 2 &&
+            call.stackArgBytes.every(w => w === 4) && call.args.slice(2).every(a => a.kind === "imm") &&
+            candidate.kind === "alu" && sameValue(candidate.left,def) && candidate.right.kind === "var" &&
+            lir.vars.some(v => v.id === def.varId && hints.peek("allocate",v.declNodeId,"loc") === "stack") &&
+            (candidate.origin.span.endLine < call.origin.span.line ||
+              candidate.origin.span.endLine === call.origin.span.line && candidate.origin.span.endColumn <= call.origin.span.column)) return false;
         if (readVars.has(def.varId)) return true;
         return argIndex >= regCount && candidate.kind === "mov" && !isAddrOfInst(candidate) &&
           (candidate.src.kind === "var" && readVars.has(candidate.src.varId) ||
            candidate.src.kind === "vreg" && sameValue(candidate.src, call.args[argIndex]));
       };
-      for (let argIndex = call.args.length - 1; argIndex >= regCount; argIndex--) {
+      const explicitRtl = orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir);
+      const nestedRegisterArg = explicitRtl && regCount > 0 && insts.slice(0, i).some(n => n.kind === "call" && n.dst);
+      for (let argIndex = call.args.length - 1; argIndex >= (nestedRegisterArg ? 0 : regCount); argIndex--) {
+        // Register arguments normally remain in the prefix. A nested call
+        // producing one can instead execute after all outgoing stack pushes.
+        const registerSlice = argIndex < regCount;
         const arg = call.args[argIndex];
+        if (registerSlice && arg.kind !== "vreg") continue;
+        if (registerSlice && cursor < 0) break;
         const slice: LirInst[] = [];
         const definedVregs = new Set<VReg>();
         const writtenVars = new Set<HirVarId>();
         const readVars = new Set<HirVarId>();
+        // While walking a pure expression backward, recognize its embedded
+        // post-update as a unit: the captured old value feeds both the
+        // update and the rest of this argument, not another slice.
+        const absorbPostUpdate = (needed: Set<VReg>): boolean => {
+          if (!explicitRtl || registerSlice || cursor < 1) return false;
+          const update = insts[cursor], capture = insts[cursor - 1];
+          if (capture.kind !== "mov" || isAddrOfInst(capture) ||
+              capture.dst.kind !== "vreg" || capture.src.kind !== "var" ||
+              !needed.has(capture.dst.id) || uses.get(capture.dst.id) !== 2 ||
+              update.kind !== "alu" || (update.op !== "+" && update.op !== "-") ||
+              !sameValue(update.dst, capture.src) || !sameValue(update.left, capture.dst) ||
+              update.right.kind !== "imm" || update.right.value !== 1 ||
+              addressTakenVars(lir).has(capture.src.varId)) return false;
+          const id = capture.src.varId;
+          if (collected.some(c => c.readVars.has(id) || c.writtenVars.has(id) ||
+              c.insts.some(n => impure(n)))) return false;
+          needed.delete(capture.dst.id);
+          definedVregs.add(capture.dst.id);
+          writtenVars.add(id);
+          readVars.add(id);
+          slice.push(update, capture);
+          cursor -= 2;
+          return true;
+        };
+        const argTail = insts[cursor];
         let matchedPostInc = false;
         let handledArg = false;
-        if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && arg.kind === "vreg" && cursor >= 2 &&
-            collected.every(c => c.insts.every(x => !impure(x) && x.kind !== "load-far") &&
+        if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && arg.kind === "vreg" && cursor >= 1 &&
+            collected.every(c => c.insts.every(x => !impure(x) ||
+              (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && x.kind === "load-far")) &&
               [...c.readVars].every(v => lir.vars.find(lv => lv.id === v)?.arrayBytes !== undefined || !addressTakenVars(lir).has(v)))) {
-          const tailInst = insts[cursor];
-          const tailVarId = tailInst.kind === "mov" && !isAddrOfInst(tailInst) && tailInst.dst.kind === "var"
-            ? tailInst.dst.varId : undefined;
-          const hasVarAssign = tailVarId !== undefined && tailInst.kind === "mov" &&
-            !addressTakenVars(lir).has(tailVarId) &&
-            !collected.some(c => c.readVars.has(tailVarId) || c.writtenVars.has(tailVarId)) &&
-            sameValue(tailInst.src, arg);
-          const rmwEnd = hasVarAssign ? cursor - 1 : cursor;
-          if (rmwEnd >= 2) {
-            const st = insts[rmwEnd], al = insts[rmwEnd - 1], ld = insts[rmwEnd - 2];
-            if (ld.kind === "load-global" && !ld.volatile && sameValue(ld.dst, arg) &&
-                uses.get(arg.id) === (hasVarAssign ? 3 : 2) &&
-                al.kind === "alu" && (al.op === "+" || al.op === "-") &&
-                al.dst.kind === "vreg" && uses.get(al.dst.id) === 1 &&
-                sameValue(al.left, arg) && al.right.kind === "imm" &&
-                st.kind === "store-global" && !st.volatile &&
-                st.address === ld.address && st.width === ld.width && sameValue(st.src, al.dst)) {
-              slice.push(ld, al, st);
-              definedVregs.add(arg.id);
-              definedVregs.add(al.dst.id);
-              if (hasVarAssign && tailInst.kind === "mov" && tailInst.dst.kind === "var") {
-                slice.push(tailInst);
-                writtenVars.add(tailInst.dst.varId);
+          // A local post-update is a snapshot followed by an ALU write
+          // directly to the same variable (rather than a separate store).
+          const localAlu = insts[cursor], localRead = insts[cursor - 1];
+          if (localRead.kind === "mov" && !isAddrOfInst(localRead) &&
+              localRead.src.kind === "var" && localRead.src.width === 2 &&
+              localRead.dst.width === 2 && sameValue(localRead.dst, arg) &&
+              uses.get(arg.id) === 2 &&
+              localAlu.kind === "alu" && (localAlu.op === "+" || localAlu.op === "-") &&
+              sameValue(localAlu.dst, localRead.src) && sameValue(localAlu.left, arg) &&
+              localAlu.right.kind === "imm" && localAlu.right.value === 1 &&
+              !addressTakenVars(lir).has(localRead.src.varId)) {
+            slice.push(localRead, localAlu);
+            definedVregs.add(arg.id);
+            readVars.add(localRead.src.varId);
+            writtenVars.add(localRead.src.varId);
+            cursor -= 2;
+            matchedPostInc = true;
+          } else if (cursor >= 2) {
+            const tailInst = insts[cursor];
+            const tailVarId = tailInst.kind === "mov" && !isAddrOfInst(tailInst) && tailInst.dst.kind === "var"
+              ? tailInst.dst.varId : undefined;
+            const hasVarAssign = tailVarId !== undefined && tailInst.kind === "mov" &&
+              !addressTakenVars(lir).has(tailVarId) &&
+              !collected.some(c => c.readVars.has(tailVarId) || c.writtenVars.has(tailVarId)) &&
+              sameValue(tailInst.src, arg);
+            const rmwEnd = hasVarAssign ? cursor - 1 : cursor;
+            if (rmwEnd >= 2) {
+              const st = insts[rmwEnd], al = insts[rmwEnd - 1], ld = insts[rmwEnd - 2];
+              if (ld.kind === "load-global" && !ld.volatile && sameValue(ld.dst, arg) &&
+                  uses.get(arg.id) === (hasVarAssign ? 3 : 2) &&
+                  al.kind === "alu" && (al.op === "+" || al.op === "-") &&
+                  al.dst.kind === "vreg" && uses.get(al.dst.id) === 1 &&
+                  sameValue(al.left, arg) && al.right.kind === "imm" &&
+                  st.kind === "store-global" && !st.volatile &&
+                  st.address === ld.address && st.width === ld.width && sameValue(st.src, al.dst)) {
+                slice.push(ld, al, st);
+                definedVregs.add(arg.id);
+                definedVregs.add(al.dst.id);
+                if (hasVarAssign && tailInst.kind === "mov" && tailInst.dst.kind === "var") {
+                  slice.push(tailInst);
+                  writtenVars.add(tailInst.dst.varId);
+                }
+                cursor = rmwEnd - 3;
+                matchedPostInc = true;
               }
-              cursor = rmwEnd - 3;
-              matchedPostInc = true;
             }
           }
         }
-        if (matchedPostInc) {
+        if (explicitRtl && !registerSlice && !matchedPostInc && arg.kind === "vreg" &&
+            uses.get(arg.id) === 2 && cursor >= 1) {
+          const update = insts[cursor], capture = insts[cursor - 1];
+          const localId = capture.kind === "mov" && capture.src.kind === "var" ? capture.src.varId : undefined;
+          if (localId !== undefined && capture.kind === "mov" && !isAddrOfInst(capture) &&
+              sameValue(capture.dst, arg) && capture.src.kind === "var" &&
+              update.kind === "alu" && (update.op === "+" || update.op === "-") &&
+              sameValue(update.dst, capture.src) && sameValue(update.left, arg) &&
+              update.right.kind === "imm" && !addressTakenVars(lir).has(localId) &&
+              collected.every(c => !c.readVars.has(localId) && !c.writtenVars.has(localId) &&
+                c.insts.every(n => !impure(n)))) {
+            slice.push(capture, update);
+            definedVregs.add(arg.id);
+            writtenVars.add(capture.src.varId);
+            readVars.add(capture.src.varId);
+            cursor -= 2;
+            matchedPostInc = true;
+          }
+        }
+        // F56d: keep the explicitly AX-pinned constant and its private
+        // store together after independent right-hand global pushes.
+        if (explicitRtl && call.stage === "after-push" && arg.kind === "vreg" &&
+            uses.get(arg.id) === 2 && cursor >= 1) {
+          const store = insts[cursor], constant = insts[cursor - 1];
+          if (store.kind === "mov" && !isAddrOfInst(store) && store.dst.kind === "var" &&
+              sameValue(store.src,arg) && !addressTakenVars(lir).has(store.dst.varId) &&
+              constant.kind === "mov" && constant.src.kind === "imm" && sameValue(constant.dst,arg) &&
+              hints.peek("allocate", constant.hintNodeId ?? constant.origin.nodeId, "loc") === "ax" &&
+              collected.every(c => c.insts.every(n => n.kind === "load-global" && !n.volatile) &&
+                !c.readVars.has((store.dst as Extract<LirVal,{kind:"var"}>).varId))) {
+            slice.push(constant, store);
+            definedVregs.add(arg.id);
+            writtenVars.add(store.dst.varId);
+            cursor -= 2;
+            matchedPostInc = true;
+          }
+        }
+        if (wideCachedArg && (explicitRtl || cachedIndexArg) && argIndex === 1 && wideCachedIndex(cursor)) {
+          for (const part of insts.slice(cursor - 2, cursor + 1)) {
+            slice.push(part);
+            for (const d of instEffects(part).defs) if (d.kind === "vreg") definedVregs.add(d.id);
+            for (const u of instEffects(part).uses) if (u.kind === "var") readVars.add(u.varId);
+          }
+          cursor -= 3;
+          handledArg = true;
+        } else if (matchedPostInc) {
           handledArg = true;
         } else if (arg.kind === "vreg" && collected.some(c => c.definedVregs.has(arg.id))) {
           // Already produced by the high-word slice of a 32-bit nested call.
           handledArg = true;
         } else if (cursor >= 0 && (
-            (arg.kind === "vreg" && uses.get(arg.id) === 1) ||
+            (arg.kind === "vreg" && (uses.get(arg.id) === 1 ||
+              explicitRtl && uses.get(arg.id) === 2 &&
+              ((argTail.kind === "mov" && sameValue(argTail.src, arg)) ||
+               ((argTail.kind === "store-far" || argTail.kind === "store-ind" || argTail.kind === "store-global") && (sameValue(argTail.src, arg) ||
+                 cursor >= 1 && insts[cursor - 1].kind === "store-far" &&
+                 sameValue((insts[cursor - 1] as Extract<LirInst, { kind: "store-far" }>).src, arg)))))) ||
             (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && arg.kind === "var" && !addressTakenVars(lir).has(arg.varId)))) {
           const rightPure = collected.every(c =>
-            c.insts.every(x => !impure(x) && x.kind !== "load-far") &&
+            c.insts.every(x => !impure(x) ||
+              (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && x.kind === "load-far")) &&
             (orderHint?.value === "rtl" ||
               [...c.readVars].every(v => lir.vars.find(lv => lv.id === v)?.arrayBytes !== undefined || !addressTakenVars(lir).has(v))));
+          // Explicit RTL permits independently evaluated nested calls in
+          // separate slices, but not arbitrary intervening side effects.
+          const rightNested = explicitRtl && collected.every(c =>
+            !c.writtenVars.size && c.insts.every(x => !impure(x) || x.kind === "call" || x.kind === "load-far" ||
+              x.kind === "store-far" && !x.volatile && x.src.kind === "imm" &&
+              x.hintNodeId === call.argNodeIds?.[c.argIndex]));
           const isPureVal = (v: LirVal): boolean =>
             v.kind === "imm" || (v.kind === "var" &&
               (orderHint?.value === "rtl" || lir.vars.find(lv => lv.id === v.varId)?.arrayBytes !== undefined || !addressTakenVars(lir).has(v.varId)));
           const nestedCallArgInsts = (c: Extract<LirInst, { kind: "call" }>, callIdx: number): LirInst[] | undefined => {
-            if (c.indirect || result.has(c)) return undefined;
+            if (c.indirect || !preservesLegacyLirEncoding(lir) && prePushedCalls.has(c) || result.has(c) && !explicitRtl) return undefined;
             const neededVregs = new Set<VReg>();
             for (const a of c.args) {
               if (isPureVal(a)) continue;
-              if (a.kind === "vreg" && uses.get(a.id) === 1) neededVregs.add(a.id);
+              if (a.kind === "vreg" && (uses.get(a.id) === 1 || explicitRtl && uses.get(a.id) === 2)) neededVregs.add(a.id);
               else return undefined;
             }
-            if (neededVregs.size === 0) return [];
+            // F55d: for a constant long divisor, a nested planned
+            // numerator call can keep its existing pure suffix intact.
+            // Its variable argument setup stays in the prefix.
+            const innerPlanForDivisor = result.get(c);
+            if (explicitRtl && call.callee === "crt_signed_long_divide" &&
+                call.stackArgBytes?.at(-1) === 4 && call.args.length === 4 &&
+                call.args.slice(-2).every(a => a.kind === "imm") &&
+                c.callLayout.cleanup === "callee" && c.dstHi && innerPlanForDivisor) {
+              const pre = insts.slice(callIdx - innerPlanForDivisor.sliceSet.size, callIdx);
+              if (pre.every(n => innerPlanForDivisor.sliceSet.has(n) && !impure(n) &&
+                  instEffects(n).defs.every(d => d.kind === "vreg")) &&
+                  [...neededVregs].every(id => pre.some(n => instEffects(n).defs.some(d => d.kind === "vreg" && d.id === id))) &&
+                  pre.every(n => instEffects(n).defs.every(d => d.kind !== "vreg" ||
+                    uses.get(d.id) === [...pre, c].reduce((sum, x) => sum + instEffects(x).uses.filter(u => sameValue(u, d)).length, 0))))
+                return pre;
+            }
+            // A saved scalar copy or a private assignment to an inner
+            // argument may be part of the same contiguous evaluation.
+            const neededVars = new Set(c.args.flatMap(a => a.kind === "var" ? [a.varId] : []));
+            const canTakeCopy = (n: LirInst): n is Extract<LirInst, { kind: "mov" }> => {
+              if (!explicitRtl || n.kind !== "mov" || isAddrOfInst(n) || n.dst.kind !== "var" ||
+                  n.dst.width !== 2 || addressTakenVars(lir).has(n.dst.varId)) return false;
+              const dst = n.dst;
+              const info = lir.vars.find(v => v.id === dst.varId);
+              const pin = info && hints.peek("allocate", info.declNodeId, "loc");
+              return !!info && (!info.isParam || c.callLayout.registers.length > 0 && (!pin || pin === "stack") &&
+                (info.paramIndex ?? -1) >= lir.callLayout.registers.length &&
+                n.src.kind === "vreg" && neededVregs.has(n.src.id)) && !collected.some(s => s.readVars.has(dst.varId) || s.writtenVars.has(dst.varId) || sameValue(call.args[s.argIndex], dst)) &&
+                (neededVars.has(dst.varId) || c.args.some(a => sameValue(a, n.src)) || (pin === "si" || pin === "di") && n.src.kind === "var") &&
+                [n.origin.nodeId, n.hintNodeId].every(id => id === undefined || hints.listForNode(id).every(h => h.key === "loc"));
+            };
+            if (!neededVregs.size && !canTakeCopy(insts[callIdx - 1] ?? c))
+              return result.get(c)?.sliceSet.size ? undefined : [];
             const extra: LirInst[] = [];
+            const longCalleePair = !preservesLegacyLirEncoding(lir) &&
+              c.callLayout.cleanup === "callee" && call.callLayout.cleanup === "callee" &&
+              c.dstHi !== undefined && call.dstHi !== undefined;
             let scan = callIdx - 1;
             const maxScan = orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) ? 16 : 1;
-            while (neededVregs.size > 0 && scan >= 0 && extra.length < maxScan) {
+            while (scan >= 0 && extra.length < maxScan) {
               const prev = insts[scan];
+              if (canTakeCopy(prev)) {
+                if (prev.dst.kind === "var") neededVars.delete(prev.dst.varId);
+                if (prev.src.kind === "vreg") neededVregs.add(prev.src.id);
+                extra.unshift(prev);
+                scan--;
+                continue;
+              }
+              // F54b: a single pure word ALU defining the AX-bound
+              // argument local belongs with its saved copy and inner call.
+              if (explicitRtl && prev.kind === "alu" && prev.dst.kind === "var" &&
+                  prev.dst.width === 2 && neededVars.has(prev.dst.varId) &&
+                  !addressTakenVars(lir).has(prev.dst.varId)) {
+                const dstId = prev.dst.varId;
+                const info = lir.vars.find(v => v.id === dstId);
+                if (info && !info.isParam && hints.peek("allocate", info.declNodeId, "loc") === "ax" &&
+                    [prev.left, prev.right].every(u => u.kind === "imm" || u.kind === "var" &&
+                      !addressTakenVars(lir).has(u.varId) && !collected.some(s => s.writtenVars.has(u.varId))) &&
+                    !collected.some(s => s.readVars.has(dstId) || s.writtenVars.has(dstId)) &&
+                    [prev.origin.nodeId, prev.hintNodeId].every(id => id === undefined ||
+                      hints.listForNode(id).every(h => h.key === "loc"))) {
+                  neededVars.delete(dstId);
+                  extra.unshift(prev);
+                  scan--;
+                  continue;
+                }
+              }
+              if (!neededVregs.size) break;
+              if (explicitRtl && prev.kind === "call" && !prev.dstHi &&
+                  prev.dst?.kind === "vreg" && neededVregs.has(prev.dst.id)) {
+                const pre = nestedCallArgInsts(prev, scan);
+                if (pre === undefined || extra.length + pre.length + 1 > maxScan) break;
+                neededVregs.delete(prev.dst.id);
+                extra.unshift(...pre, prev);
+                scan -= pre.length + 1;
+                continue;
+              }
               if (prev.kind === "load-global" && !prev.volatile && prev.dst.kind === "vreg" && neededVregs.has(prev.dst.id)) {
                 neededVregs.delete(prev.dst.id);
                 extra.unshift(prev);
                 scan--;
                 continue;
               }
+              // A callee-cleaned long helper's sign extension defines
+              // both argument words atomically. Absorb it only if both
+              // results belong exclusively to this nested call.
+              if (!preservesLegacyLirEncoding(lir) && c.callLayout.cleanup === "callee" &&
+                  call.callLayout.cleanup === "callee" && (c.dstHi || result.get(c)?.sliceSet.has(prev)) && prev.kind === "sext16to32" &&
+                  prev.dstLo.kind === "vreg" && prev.dstHi.kind === "vreg" &&
+                  neededVregs.has(prev.dstLo.id) && neededVregs.has(prev.dstHi.id) &&
+                  (isPureVal(prev.src) || prev.src.kind === "vreg" && uses.get(prev.src.id) === 1)) {
+                neededVregs.delete(prev.dstLo.id);
+                neededVregs.delete(prev.dstHi.id);
+                if (prev.src.kind === "vreg") neededVregs.add(prev.src.id);
+                extra.unshift(prev);
+                scan--;
+                continue;
+              }
+              // A near address converted to a far pointer has two
+              // exclusive results; both words must belong to the inner call.
+              if (explicitRtl && prev.kind === "near-to-far" && (prev.seg === "ss" || prev.seg === "ds") &&
+                  prev.dstLo.kind === "vreg" && prev.dstHi.kind === "vreg" &&
+                  neededVregs.has(prev.dstLo.id) && neededVregs.has(prev.dstHi.id) &&
+                  (isPureVal(prev.src) || prev.src.kind === "vreg" && uses.get(prev.src.id) === 1)) {
+                neededVregs.delete(prev.dstLo.id);
+                neededVregs.delete(prev.dstHi.id);
+                if (prev.src.kind === "vreg") neededVregs.add(prev.src.id);
+                extra.unshift(prev);
+                scan--;
+                continue;
+              }
               if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
-                  (prev.kind === "load-ind" || prev.kind === "alu" || prev.kind === "shift" || prev.kind === "mul" || prev.kind === "extend" || prev.kind === "mov") &&
-                  !impure(prev)) {
+                  (prev.kind === "load-far" ||
+                   (prev.kind === "intrinsic" && ["dos_es_load16", "dos_es_load8", "dos_get_es", "dos_get_ds", "dos_get_ss"].includes(prev.name)) ||
+                   ((prev.kind === "load-ind" || prev.kind === "alu" || prev.kind === "shift" || prev.kind === "mul" || prev.kind === "extend" || prev.kind === "mov") && !impure(prev)))) {
                 const eff = instEffects(prev);
                 if (eff.defs.length === 1 && eff.defs[0].kind === "vreg" && neededVregs.has(eff.defs[0].id)) {
                   let ok = true;
                   for (const u of eff.uses) {
                     if (isPureVal(u)) continue;
-                    if (u.kind === "vreg" && uses.get(u.id) === 1) neededVregs.add(u.id);
+                    if (u.kind === "vreg") neededVregs.add(u.id);
                     else { ok = false; break; }
                   }
                   if (ok) {
@@ -380,21 +1705,142 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
               }
               break;
             }
-            return neededVregs.size === 0 ? extra : undefined;
+            // A ternary can split the inner argument producers across
+            // predecessor blocks. Those captures are already live at the
+            // merge, and must remain there; only the contiguous suffix moves.
+            if (longCalleePair && neededVregs.size &&
+                [...neededVregs].every(id => !insts.slice(0, callIdx).some(n =>
+                  instEffects(n).defs.some(d => d.kind === "vreg" && d.id === id)) &&
+                  [...lir.blocks.values()].some(b => b !== block && b.insts.some(n =>
+                    instEffects(n).defs.some(d => d.kind === "vreg" && d.id === id)))))
+              neededVregs.clear();
+            if (neededVregs.size) return undefined;
+            // Shared address arithmetic is safe when every use of its
+            // result belongs to the nested call, including both halves
+            // of a long load. Reject values still needed outside the slice.
+            if (explicitRtl && extra.some(n => instEffects(n).defs.some(d => d.kind === "vreg" &&
+                uses.get(d.id) !== [...extra, c].reduce((sum, x) => sum + instEffects(x).uses.filter(u => sameValue(u, d)).length, 0))))
+              return undefined;
+            // An assignment to a private frame scalar can accompany the
+            // numerator's sign extension. Keep it in the inner slice if
+            // the outer divisor does not observe the write.
+            const save = insts[scan];
+            if (longCalleePair && save?.kind === "mov" && !isAddrOfInst(save) &&
+                save.dst.kind === "var" && save.dst.width === 2 && save.src.width === 2) {
+              const varId = save.dst.varId;
+              const local = lir.vars.find(v => v.id === varId);
+              const loc = local && hints.peek("allocate", local.declNodeId, "loc");
+              if (local && !local.isParam && local.arrayBytes === undefined && (!loc || loc === "stack") &&
+                  !addressTakenVars(lir).has(varId) &&
+                  extra.some(n => n.kind === "sext16to32" && sameValue(n.src, save.src)) &&
+                  !collected.some(s => s.readVars.has(varId) || s.writtenVars.has(varId) ||
+                    sameValue(call.args[s.argIndex], save.dst)) &&
+                  ![save.origin.nodeId, save.hintNodeId].some(n => n !== undefined &&
+                    hints.listForNode(n).length)) extra.unshift(save);
+            }
+            // If the inner call has its own RTL plan, it must own only
+            // producers contained in this contiguous nested slice.
+            const innerPlan = result.get(c);
+            if (innerPlan && [...innerPlan.sliceSet].some(n => !extra.includes(n))) return undefined;
+            return extra;
           };
           let nested = insts[cursor];
           let postOps: LirInst[] = [];
           let nestedPre: LirInst[] | undefined;
-          if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && rightPure && cursor >= 1) {
+          // A far assignment returns both stored words. Move the two
+          // stores with their producing call, never independently.
+          if (explicitRtl && rightPure && cursor >= 2 && argIndex - 1 >= regCount &&
+              collected.every(c => c.insts.every(n => n.kind !== "load-far" &&
+                n.kind !== "load-ind" && n.kind !== "load-global"))) {
+            const first = insts[cursor - 1], second = insts[cursor], producer = insts[cursor - 2];
+            if (producer.kind === "call" && producer.dst?.kind === "vreg" && producer.dstHi?.kind === "vreg" &&
+                sameValue(producer.dstHi, arg) && sameValue(producer.dst, call.args[argIndex - 1]) &&
+                first.kind === "store-far" && second.kind === "store-far" &&
+                !first.volatile && !second.volatile && first.width === 2 && second.width === 2 &&
+                sameValue(first.off, second.off) && sameValue(first.seg, second.seg) &&
+                ((sameValue(first.src, producer.dst) && sameValue(second.src, producer.dstHi) && second.disp === first.disp + 2) ||
+                 (sameValue(first.src, producer.dstHi) && sameValue(second.src, producer.dst) && first.disp === second.disp + 2)) &&
+                uses.get(producer.dst.id) === 2 && uses.get(producer.dstHi.id) === 2) {
+              const pre = nestedCallArgInsts(producer, cursor - 2);
+              if (pre !== undefined) {
+                nested = producer;
+                nestedPre = pre;
+                postOps = [first, second];
+              }
+            }
+          }
+          // Likewise, a staged private wide assignment keeps its two
+          // word writebacks with the nested-call producer. The selector
+          // may then put both register pushes ahead of those writebacks.
+          if (nestedPre === undefined && explicitRtl && call.stage === "after-push" &&
+              rightPure && cursor >= 2 && argIndex - 1 >= regCount) {
+            const [producer, first, second] = insts.slice(cursor - 2, cursor + 1);
+            if (producer.kind === "call" && producer.dst?.kind === "vreg" && producer.dstHi?.kind === "vreg" &&
+                sameValue(producer.dstHi, arg) && sameValue(producer.dst, call.args[argIndex - 1]) &&
+                uses.get(producer.dst.id) === 2 && uses.get(producer.dstHi.id) === 2 &&
+                first.kind === "mov" && second.kind === "mov" && !isAddrOfInst(first) && !isAddrOfInst(second) &&
+                first.dst.kind === "var" && second.dst.kind === "var") {
+              const lo = sameValue(first.src, producer.dst) ? first : second;
+              const hi = lo === first ? second : first;
+              const loId = lo.dst.varId, hiId = hi.dst.varId;
+              if (sameValue(lo.src, producer.dst) && sameValue(hi.src, producer.dstHi) &&
+                  [...lir.wideVars?.values() ?? []].some(p => p.loVarId === loId && p.hiVarId === hiId) &&
+                  ![loId, hiId].some(v => addressTakenVars(lir).has(v) ||
+                    collected.some(s => s.readVars.has(v) || s.writtenVars.has(v) ||
+                      call.args[s.argIndex].kind === "var" && call.args[s.argIndex].varId === v))) {
+                const pre = nestedCallArgInsts(producer, cursor - 2);
+                if (pre !== undefined) {
+                  nested = producer;
+                  nestedPre = pre;
+                  postOps = [first, second];
+                }
+              }
+            }
+          }
+          // A nested scalar caller-cleaned result can be added to a
+          // typed word field and multiplied by another field. Keep both
+          // reads after the nested call and evaluate trailing arguments
+          // first under the explicit RTL schedule.
+          if (nestedPre === undefined && explicitRtl && rightPure && cursor >= 4 &&
+              call.stage === "after-push" && !registerSlice) {
+            const [producer, field, add, factor, mul] = insts.slice(cursor-4,cursor+1);
+            if (producer.kind === "call" && !producer.indirect && producer.callLayout.cleanup === "caller" &&
+                producer.dst?.kind === "vreg" && !producer.dstHi && uses.get(producer.dst.id) === 1 &&
+                field.kind === "load-far" && field.width === 2 && field.dst.kind === "vreg" && uses.get(field.dst.id) === 1 &&
+                add.kind === "alu" && add.op === "+" && add.dst.kind === "vreg" && uses.get(add.dst.id) === 1 &&
+                sameValue(add.left,producer.dst) && sameValue(add.right,field.dst) &&
+                factor.kind === "load-far" && factor.width === 2 && factor.dst.kind === "vreg" && uses.get(factor.dst.id) === 1 &&
+                sameValue(field.off,factor.off) && sameValue(field.seg,factor.seg) &&
+                mul.kind === "mul" && mul.dst.width === 2 && sameValue(mul.dst,arg) &&
+                sameValue(mul.left,add.dst) && sameValue(mul.right,factor.dst) &&
+                collected.every(c=>c.insts.every(n=>n.kind === "load-global" && !n.volatile)) &&
+                [field,add,factor,mul].every(n=>[n.origin.nodeId,n.hintNodeId].every(id=>id === undefined ||
+                  !hints.listForNode(id).some(h=>h.key === "form" || h.key === "pad" || h.key === "seg")))) {
+              const pre = nestedCallArgInsts(producer,cursor-4);
+              if (pre !== undefined) { nested=producer; nestedPre=pre; postOps=[field,add,factor,mul]; }
+            }
+          }
+          if (nestedPre === undefined && explicitRtl && (rightPure || rightNested) && cursor >= 1) {
             // Walk backward over a short pure post-chain (alu with imm, extend, or
-            // non-addr-taken var copy) fed by a preceding nested call's return value.
+            // neg, or non-addr-taken var copy) fed by a preceding nested call's return value.
             const chain: LirInst[] = [];
             let needVal: LirVal = arg;
             let scan = cursor;
+            let rhsLeftVarId: number | undefined;
+            let rhsSubInst: LirInst | undefined;
             while (scan >= 1 && chain.length < 8) {
               const cur = insts[scan];
+              const prevDefsVal = (v: LirVal) => scan >= 1 && (
+                instEffects(insts[scan - 1]).defs.some(d => sameValue(d, v)) ||
+                (insts[scan - 1].kind === "mov" && sameValue((insts[scan - 1] as Extract<LirInst, { kind: "mov" }>).src, v))
+              );
               if (cur.kind === "alu" && (cur.op === "+" || cur.op === "-" || cur.op === "&" || cur.op === "|" || cur.op === "^") &&
-                  sameValue(cur.dst, needVal) && cur.right.kind === "imm" &&
+                  sameValue(cur.dst, needVal) &&
+                  (cur.right.kind === "imm" ||
+                   (!preservesLegacyLirEncoding(lir) && cur.right.kind === "var" &&
+                    !addressTakenVars(lir).has(cur.right.varId) &&
+                    !collected.some(c => c.writtenVars.has(cur.right.varId)) &&
+                    !(cur.op === "-" && cur.left.kind === "var" && prevDefsVal(cur.right) && !prevDefsVal(cur.left)))) &&
                   (cur.left.kind === "vreg" || cur.left.kind === "var")) {
                 if (cur.left.kind === "vreg" && uses.get(cur.left.id) !== 1 && !chain.some(c => instEffects(c).uses.some(u => sameValue(u, cur.left)))) break;
                 chain.unshift(cur);
@@ -402,10 +1848,40 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
                 scan--;
                 continue;
               }
+              if (!preservesLegacyLirEncoding(lir) && rhsSubInst === undefined &&
+                  cur.kind === "alu" && cur.op === "-" && sameValue(cur.dst, needVal) &&
+                  cur.left.kind === "var" && !addressTakenVars(lir).has(cur.left.varId) &&
+                  !collected.some(c => c.writtenVars.has(cur.left.varId)) &&
+                  (cur.right.kind === "vreg" || cur.right.kind === "var")) {
+                if (cur.right.kind === "vreg" && uses.get(cur.right.id) !== 1 && !chain.some(c => instEffects(c).uses.some(u => sameValue(u, cur.right)))) break;
+                rhsLeftVarId = cur.left.varId;
+                rhsSubInst = cur;
+                chain.unshift(cur);
+                needVal = cur.right;
+                scan--;
+                continue;
+              }
+              if (cur.kind === "unary" && cur.op === "neg" &&
+                  sameValue(cur.dst, needVal) && cur.src.kind === "vreg" && uses.get(cur.src.id) === 1) {
+                chain.unshift(cur);
+                needVal = cur.src;
+                scan--;
+                continue;
+              }
               if (cur.kind === "extend" && (cur.mode === "sext" || cur.mode === "zext") &&
                   sameValue(cur.dst, needVal) && cur.src.kind === "vreg" && uses.get(cur.src.id) === 1) {
                 chain.unshift(cur);
                 needVal = cur.src;
+                scan--;
+                continue;
+              }
+              if ((cur.kind === "store-far" || cur.kind === "store-ind" || cur.kind === "store-global") &&
+                  !cur.volatile && sameValue(cur.src, needVal) &&
+                  rightPure && collected.every(c => c.insts.every(n => n.kind !== "load-far" &&
+                    n.kind !== "load-ind" && n.kind !== "load-global")) &&
+                  (cur.kind === "store-far" ? [cur.off, cur.seg] : cur.kind === "store-ind" ? [cur.addr] : []).every(v => v.kind !== "vreg" ||
+                    insts.slice(0, scan).some(n => instEffects(n).defs.some(d => sameValue(d, v))))) {
+                chain.unshift(cur);
                 scan--;
                 continue;
               }
@@ -427,7 +1903,54 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
               const pre = prevCall.kind === "call" && !prevCall.dstHi &&
                 prevCall.dst?.kind === "vreg" && sameValue(prevCall.dst, needVal)
                 ? nestedCallArgInsts(prevCall, scan) : undefined;
-              if (prevCall.kind === "call" && pre !== undefined) {
+              if (prevCall.kind === "call" && pre !== undefined &&
+                  (arg.kind !== "vreg" || uses.get(arg.id) === 1 || uses.get(arg.id) === 1 +
+                    chain.reduce((n, op) => n + instEffects(op).uses.filter(u => sameValue(u, arg)).length, 0))) {
+                // F58a: if the post-chain subtracts from a private frame/reg var
+                // (`(slot += K) - call()`), sink that independent pre-call update
+                // after the call so it stays inside the RTL slice without clobbering.
+                const preStart = scan - pre.length;
+                if (!preservesLegacyLirEncoding(lir) && rhsLeftVarId !== undefined && rhsSubInst !== undefined && preStart >= 1) {
+                  const sunk: LirInst[] = [];
+                  let s = preStart - 1;
+                  const needSinkVars = new Set<number>([rhsLeftVarId]);
+                  const needSinkVregs = new Set<VReg>();
+                  while (s >= 0 && sunk.length < 4) {
+                    const cand = insts[s];
+                    if (impure(cand)) break;
+                    const ce = instEffects(cand);
+                    if (ce.defs.length !== 1) break;
+                    const cd = ce.defs[0];
+                    const varSafe = (vid: number) =>
+                      !addressTakenVars(lir).has(vid) &&
+                      !collected.some(c => c.readVars.has(vid) || c.writtenVars.has(vid)) &&
+                      !pre.some(p => instEffects(p).uses.some(u => u.kind === "var" && u.varId === vid) ||
+                                     instEffects(p).defs.some(d => d.kind === "var" && d.varId === vid)) &&
+                      !prevCall.args.some(a => a.kind === "var" && a.varId === vid);
+                    const matchesVar = cd.kind === "var" && needSinkVars.has(cd.varId) && varSafe(cd.varId);
+                    const isStoreOfNeeded = cand.kind === "mov" && !isAddrOfInst(cand) &&
+                      cd.kind === "var" && varSafe(cd.varId) &&
+                      cand.src.kind === "var" && needSinkVars.has(cand.src.varId);
+                    const matchesVreg = cd.kind === "vreg" && needSinkVregs.has(cd.id) && uses.get(cd.id) === 1;
+                    if (!matchesVar && !isStoreOfNeeded && !matchesVreg) break;
+                    if (!ce.uses.every(u => u.kind === "imm" || u.kind === "vreg" ||
+                        (u.kind === "var" && !addressTakenVars(lir).has(u.varId) &&
+                         !collected.some(c => c.writtenVars.has(u.varId))))) break;
+                    if (cd.kind === "vreg") needSinkVregs.delete(cd.id);
+                    else if (matchesVar) needSinkVars.delete(cd.varId);
+                    for (const u of ce.uses) {
+                      if (u.kind === "vreg") needSinkVregs.add(u.id);
+                      else if (u.kind === "var" && u.varId !== rhsLeftVarId && (cd.kind !== "var" || u.varId !== cd.varId) && !isStoreOfNeeded) needSinkVars.add(u.varId);
+                    }
+                    sunk.unshift(cand);
+                    s--;
+                    if (needSinkVregs.size === 0 && needSinkVars.size === 0) break;
+                  }
+                  if (sunk.length > 0 && needSinkVregs.size === 0) {
+                    const subPos = chain.indexOf(rhsSubInst);
+                    if (subPos >= 0) chain.splice(subPos, 0, ...sunk);
+                  }
+                }
                 postOps = chain;
                 nested = prevCall;
                 nestedPre = pre;
@@ -435,21 +1958,27 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
             }
           }
           if (nestedPre === undefined && orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
-              rightPure && nested.kind === "call") {
+              (rightPure || rightNested) && nested.kind === "call") {
             nestedPre = nestedCallArgInsts(nested, cursor);
           }
           const nestedCall = nestedPre !== undefined && nested.kind === "call" ? nested : undefined;
           const recordNestedPre = (pre: readonly LirInst[]): void => {
             for (const p of pre) {
               const pe = instEffects(p);
-              for (const d of pe.defs) if (d.kind === "vreg") definedVregs.add(d.id);
+              for (const d of pe.defs) {
+                if (d.kind === "vreg") definedVregs.add(d.id);
+                else if (d.kind === "var") writtenVars.add(d.varId);
+              }
               for (const u of pe.uses) if (u.kind === "var" && !writtenVars.has(u.varId)) readVars.add(u.varId);
             }
           };
+          if (registerSlice && nestedCall && (nestedCall.dstHi || !nestedCall.dst ||
+              !sameValue(nestedCall.dst, arg) && !postOps.length)) break;
           if (nestedCall && postOps.length > 0 && nestedCall.dst?.kind === "vreg") {
             slice.push(...nestedPre!, nestedCall, ...postOps);
             recordNestedPre(nestedPre!);
             definedVregs.add(nestedCall.dst.id);
+            if (explicitRtl && nestedCall.dstHi?.kind === "vreg") definedVregs.add(nestedCall.dstHi.id);
             for (const po of postOps) {
               for (const d of instEffects(po).defs) {
                 if (d.kind === "vreg") definedVregs.add(d.id);
@@ -469,6 +1998,28 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
             for (const a of nestedCall.args) if (a.kind === "var") readVars.add(a.varId);
             cursor -= 1 + nestedPre!.length;
             handledArg = true;
+          } else if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && rightPure &&
+              cursor >= 1 && insts[cursor].kind === "near-to-far" &&
+              sameValue((insts[cursor] as Extract<LirInst, { kind: "near-to-far" }>).dstHi, arg) &&
+              argIndex - 1 >= regCount &&
+              sameValue((insts[cursor] as Extract<LirInst, { kind: "near-to-far" }>).dstLo, call.args[argIndex - 1]) &&
+              insts[cursor - 1].kind === "call" &&
+              !(insts[cursor - 1] as Extract<LirInst, { kind: "call" }>).dstHi &&
+              (insts[cursor - 1] as Extract<LirInst, { kind: "call" }>).dst?.kind === "vreg" &&
+              sameValue((insts[cursor - 1] as Extract<LirInst, { kind: "call" }>).dst!, (insts[cursor] as Extract<LirInst, { kind: "near-to-far" }>).src) &&
+              uses.get((insts[cursor - 1] as Extract<LirInst, { kind: "call" }>).dst!.id) === 1 &&
+              nestedCallArgInsts(insts[cursor - 1] as Extract<LirInst, { kind: "call" }>, cursor - 1) !== undefined) {
+            const n2f = insts[cursor] as Extract<LirInst, { kind: "near-to-far" }>;
+            const inner = insts[cursor - 1] as Extract<LirInst, { kind: "call" }>;
+            const innerPre = nestedCallArgInsts(inner, cursor - 1)!;
+            slice.push(...innerPre, inner, n2f);
+            recordNestedPre(innerPre);
+            definedVregs.add((inner.dst as Extract<LirVal, { kind: "vreg" }>).id);
+            if (n2f.dstLo.kind === "vreg") definedVregs.add(n2f.dstLo.id);
+            if (n2f.dstHi.kind === "vreg") definedVregs.add(n2f.dstHi.id);
+            for (const a of inner.args) if (a.kind === "var") readVars.add(a.varId);
+            cursor -= 2 + innerPre.length;
+            handledArg = true;
           } else if (nestedCall && nestedCall.dst?.kind === "vreg" && nestedCall.dstHi?.kind === "vreg" &&
               sameValue(nestedCall.dstHi, arg) && argIndex - 1 >= regCount &&
               sameValue(nestedCall.dst, call.args[argIndex - 1]) &&
@@ -481,13 +2032,30 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
             cursor -= 1 + nestedPre!.length;
             handledArg = true;
           } else if (arg.kind === "vreg") {
+            // A DS global assignment is the same two-use tail as `*p = expr`;
+            // the right-hand slices may not read memory the store could alias.
+            const nearStoreTail = explicitRtl && !registerSlice && uses.get(arg.id) === 2 &&
+              (argTail.kind === "store-ind" || argTail.kind === "store-global") &&
+              !argTail.volatile && sameValue(argTail.src, arg) &&
+              rightPure && collected.every(c =>
+                c.insts.every(n => n.kind !== "load-global" && n.kind !== "load-ind" && n.kind !== "load-far") &&
+                [...c.readVars].every(v => !addressTakenVars(lir).has(v)));
+            if (uses.get(arg.id) !== 1 && !nearStoreTail) { valid = false; break; }
             handledArg = true;
             const needed = new Set<VReg>([arg.id]);
+            if (nearStoreTail) {
+              slice.push(argTail);
+              if (argTail.kind === "store-ind") {
+                if (argTail.addr.kind === "vreg") needed.add(argTail.addr.id);
+                else if (argTail.addr.kind === "var") readVars.add(argTail.addr.varId);
+              }
+              cursor--;
+            }
             let sliceHasEsLoad = false;
             while (cursor >= 0) {
               const candidate = insts[cursor];
               const isDsGet = orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
-                candidate.kind === "intrinsic" && (candidate.name === "dos_get_ds" || candidate.name === "dos_get_es") &&
+                candidate.kind === "intrinsic" && (candidate.name === "dos_get_ds" || candidate.name === "dos_get_es" || candidate.name === "dos_get_ss") &&
                 candidate.dst?.kind === "vreg" && needed.has(candidate.dst.id) && uses.get(candidate.dst.id) === 1;
               if (isDsGet) {
                 const dst = candidate.dst as Extract<LirVal, { kind: "vreg" }>;
@@ -527,6 +2095,35 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
                 cursor--;
                 continue;
               }
+              if (absorbPostUpdate(needed)) continue;
+              // F57c: in an explicitly RTL call, a callee-cleaned nested RTL call
+              // (such as `crt_signed_long_divide` inside `clamp_value` or `crt_lmul_long`)
+              // can be absorbed into its owning argument slice so earlier pure arguments
+              // are evaluated after the nested call returns.
+              if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && !registerSlice &&
+                  candidate.kind === "call" && !candidate.indirect &&
+                  candidate.callLayout.cleanup === "callee" && !candidate.callLayout.registers.length &&
+                  hints.peek("lir", candidate.origin.nodeId, "order") === "rtl" &&
+                  !hints.listForNode(candidate.origin.nodeId).some(h => h.key === "form" || h.key === "pad") &&
+                  !collected.some(c => c.insts.some(n => n.kind === "call"))) {
+                const cEff = instEffects(candidate);
+                const vDefs = cEff.defs.filter((d): d is Extract<LirVal, { kind: "vreg" }> => d.kind === "vreg");
+                const matchesNeeded = vDefs.length > 0 && vDefs.length === cEff.defs.length &&
+                  vDefs.every(d => uses.get(d.id) === 1 || (d.id === candidate.dstHi?.id && (uses.get(d.id) ?? 0) === 0)) &&
+                  vDefs.some(d => needed.has(d.id)) &&
+                  vDefs.every(d => needed.has(d.id) || (uses.get(d.id) ?? 0) === 0 ||
+                    (argIndex - 1 >= regCount && sameValue(d, call.args[argIndex - 1])));
+                if (matchesNeeded) {
+                  for (const d of vDefs) { definedVregs.add(d.id); needed.delete(d.id); }
+                  slice.push(candidate);
+                  for (const u of cEff.uses) {
+                    if (u.kind === "vreg") needed.add(u.id);
+                    else if (u.kind === "var") readVars.add(u.varId);
+                  }
+                  cursor--;
+                  continue;
+                }
+              }
               if (impure(candidate)) break;
               const eff = instEffects(candidate);
               if (eff.defs.length === 2 && !preservesLegacyLirEncoding(lir)) {
@@ -543,6 +2140,68 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
                   break;
                 }
               } else if (eff.defs.length === 1) {
+                const def = eff.defs[0];
+                if (def.kind === "vreg") {
+                  if (!needed.has(def.id) || (uses.get(def.id) !== 1 &&
+                      !(nearStoreTail && def.id === arg.id))) break;
+                  definedVregs.add(def.id);
+                  needed.delete(def.id);
+                } else if (!registerSlice && def.kind === "var" && canAbsorbVarDef(candidate, def, readVars, argIndex)) {
+                  writtenVars.add(def.varId);
+                  readVars.delete(def.varId);
+                } else {
+                  break;
+                }
+              } else {
+                break;
+              }
+              slice.push(candidate);
+              for (const u of eff.uses) {
+                if (u.kind === "vreg") needed.add(u.id);
+                else if (u.kind === "var") readVars.add(u.varId);
+              }
+              cursor--;
+            }
+            // A shared address or other value defined in the unchanged prefix
+            // stays live during all slices. Never borrow another slice's result.
+            if (needed.size && (preservesLegacyLirEncoding(lir) || [...needed].some(id => !insts.slice(0, cursor + 1).some(n =>
+                instEffects(n).defs.some(d => d.kind === "vreg" && d.id === id))))) {
+              if (!registerSlice) valid = false;
+              break;
+            }
+            slice.reverse();
+          }
+        }
+        if (registerSlice && !handledArg) break;
+        if (handledArg) {
+          // Already handled above.
+        } else if (arg.kind === "var" && collected.some(c => c.writtenVars.has(arg.varId))) {
+          // Already produced by the paired high-word slice of a far-pointer/32-bit arg.
+        } else if (arg.kind === "var") {
+          if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
+              collected.every(c => c.insts.length === 0) &&
+              cursor >= 0 && (insts[cursor].kind === "store-ind" || insts[cursor].kind === "store-global") &&
+              !(insts[cursor] as Extract<LirInst, { kind: "store-ind" | "store-global" }>).volatile &&
+              sameValue((insts[cursor] as Extract<LirInst, { kind: "store-ind" | "store-global" }>).src, arg)) {
+            const needed = new Set<VReg>();
+            readVars.add(arg.varId);
+            while (cursor >= 0) {
+              const cand = insts[cursor];
+              if (cand.kind === "store-ind" && !cand.volatile && sameValue(cand.src, arg)) {
+                slice.push(cand);
+                if (cand.addr.kind === "vreg") needed.add(cand.addr.id);
+                else if (cand.addr.kind === "var") readVars.add(cand.addr.varId);
+                cursor--;
+              } else if (cand.kind === "store-global" && !cand.volatile && sameValue(cand.src, arg)) {
+                slice.push(cand);
+                cursor--;
+              } else break;
+            }
+            while (cursor >= 0 && (needed.size > 0 || readVars.size > 0)) {
+              const candidate = insts[cursor];
+              if (impure(candidate)) break;
+              const eff = instEffects(candidate);
+              if (eff.defs.length === 1) {
                 const def = eff.defs[0];
                 if (def.kind === "vreg") {
                   if (!needed.has(def.id) || uses.get(def.id) !== 1) break;
@@ -564,37 +2223,25 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
               }
               cursor--;
             }
-            // A shared address or other value defined in the unchanged prefix
-            // stays live during all slices. Never borrow another slice's result.
-            if (needed.size && (preservesLegacyLirEncoding(lir) || [...needed].some(id => !insts.slice(0, cursor + 1).some(n =>
-                instEffects(n).defs.some(d => d.kind === "vreg" && d.id === id))))) {
-              valid = false; break;
-            }
-            slice.reverse();
-          }
-        }
-        if (handledArg) {
-          // Already handled above.
-        } else if (arg.kind === "var" && collected.some(c => c.writtenVars.has(arg.varId))) {
-          // Already produced by the paired high-word slice of a far-pointer/32-bit arg.
-        } else if (arg.kind === "var") {
-          if (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
-              collected.every(c => c.insts.length === 0) &&
-              cursor >= 0 && insts[cursor].kind === "store-ind" &&
-              !(insts[cursor] as Extract<LirInst, { kind: "store-ind" }>).volatile &&
-              sameValue((insts[cursor] as Extract<LirInst, { kind: "store-ind" }>).src, arg)) {
-            while (cursor >= 0) {
-              const cand = insts[cursor];
-              if (cand.kind !== "store-ind" || cand.volatile || !sameValue(cand.src, arg)) break;
-              slice.push(cand);
-              if (cand.addr.kind === "var") readVars.add(cand.addr.varId);
-              cursor--;
-            }
+            if (needed.size > 0) { valid = false; break; }
             slice.reverse();
           } else {
-          const pairLowArg = orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
-            argIndex - 1 >= regCount && call.args[argIndex - 1].kind === "var"
+          let wordIndex = regCount;
+          const isWideHigh = call.stackArgBytes?.some(bytes => {
+            const high = bytes === 4 && wordIndex + 1 === argIndex;
+            wordIndex += bytes === 4 ? 2 : 1;
+            return high;
+          });
+          const prevArg = argIndex - 1 >= regCount && call.args[argIndex - 1].kind === "var"
             ? (call.args[argIndex - 1] as Extract<LirVal, { kind: "var" }>) : undefined;
+          const argVarInfo = lir.vars.find(v => v.id === arg.varId);
+          const prevVarInfo = prevArg && lir.vars.find(v => v.id === prevArg.varId);
+          const argPin = argVarInfo && hints.peek("allocate", argVarInfo.declNodeId, "loc");
+          const prevPin = prevVarInfo && hints.peek("allocate", prevVarInfo.declNodeId, "loc");
+          const isRegPair = prevPin === "ax" && argPin === "dx";
+          const pairLowArg = orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) &&
+            (isWideHigh || isRegPair) && prevArg
+            ? prevArg : undefined;
           const pairLowVar = pairLowArg && !addressTakenVars(lir).has(pairLowArg.varId) &&
             !collected.some(c => c.readVars.has(pairLowArg.varId) || c.writtenVars.has(pairLowArg.varId))
             ? pairLowArg.varId : undefined;
@@ -618,7 +2265,18 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
             cursor--;
             while (cursor >= 0 && (needed.size > 0 || (orderHint?.value === "rtl" && !preservesLegacyLirEncoding(lir) && readVars.size > 0))) {
               const candidate = insts[cursor];
-              if (impure(candidate)) break;
+              if (absorbPostUpdate(needed)) continue;
+              // F56c: a far byte read can stay in a private local's RMW
+              // slice. Do not cross a push of an address-taken local.
+              const privateFarByte = explicitRtl && candidate.kind === "load-far" &&
+                candidate.width === 1 && candidate.dst.kind === "vreg" &&
+                [candidate.hintNodeId,candidate.origin.nodeId].some(id =>
+                  id !== undefined && hints.peek("select",id,"seg") === "es") &&
+                needed.has(candidate.dst.id) && uses.get(candidate.dst.id) === 1 &&
+                !addressTakenVars(lir).has(arg.varId) &&
+                collected.every(c => c.insts.length === 0 &&
+                  [...c.readVars].every(v => !addressTakenVars(lir).has(v) && v !== arg.varId));
+              if (impure(candidate) && !privateFarByte) break;
               const eff = instEffects(candidate);
               if (eff.defs.length === 2 && !preservesLegacyLirEncoding(lir)) {
                 const [d0, d1] = eff.defs;
@@ -679,7 +2337,34 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
           const cand = insts[cursor];
           const rightNoGlobal = collected.every(c => c.insts.every(x =>
             !impure(x) && x.kind !== "load-global" && x.kind !== "load-ind" && x.kind !== "load-far"));
-          if (cand.kind === "store-global" && !cand.volatile && cand.width === 2 &&
+          if (cand.kind === "store-far" && !cand.volatile && cand.width === 2 &&
+              sameValue(cand.src, arg) && rightNoGlobal &&
+              cand.hintNodeId === call.argNodeIds?.[argIndex]) {
+            // Keep the contiguous address calculation with the store when
+            // it belongs solely to this argument (e.g. a global far pair).
+            const needed = new Set<VReg>();
+            const recordInputs = (n: LirInst) => {
+              for (const u of instEffects(n).uses) {
+                if (u.kind === "var") readVars.add(u.varId);
+                else if (u.kind === "vreg") needed.add(u.id);
+              }
+            };
+            slice.push(cand);
+            recordInputs(cand);
+            cursor--;
+            while (cursor >= 0 && needed.size) {
+              const producer = insts[cursor];
+              const eff = instEffects(producer);
+              const d = eff.defs[0];
+              if (impure(producer) || eff.defs.length !== 1 || d.kind !== "vreg" ||
+                  !needed.has(d.id) || uses.get(d.id) !== 1) break;
+              needed.delete(d.id);
+              definedVregs.add(d.id);
+              slice.unshift(producer);
+              recordInputs(producer);
+              cursor--;
+            }
+          } else if (cand.kind === "store-global" && !cand.volatile && cand.width === 2 &&
               cand.src.kind === "imm" && cand.src.value === arg.value && rightNoGlobal) {
             slice.push(cand);
             cursor--;
@@ -702,9 +2387,108 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
         }
         collected.push({ argIndex, insts: slice, definedVregs, writtenVars, readVars });
       }
+      // F54d: keep the AX-to-SI save at the merge, rather than
+      // tying it to the independent right-hand push before a CX clamp.
+      if (explicitRtl && call.stage === "after-push" && block.label.startsWith("if_merge") &&
+          collected.length === 2) {
+        const [right, left] = collected;
+        const copy = right.insts.length === 1 ? right.insts[0] : undefined;
+        const slot = left.insts.length === 1 ? left.insts[0] : undefined;
+        const pin = (v: LirVal) => v.kind === "var" ? hints.peek("allocate",
+          lir.vars.find(x => x.id === v.varId)?.declNodeId ?? 0, "loc") : undefined;
+        if (copy?.kind === "mov" && copy.dst.kind === "var" && sameValue(copy.src, call.args[right.argIndex]) &&
+            pin(copy.src) === "ax" && pin(copy.dst) === "si" &&
+            !addressTakenVars(lir).has(copy.dst.varId) &&
+            !isAddrOfInst(copy) && [copy.origin.nodeId, copy.hintNodeId].every(id =>
+              id === undefined || hints.listForNode(id).every(h => h.key === "loc")) &&
+            slot?.kind === "mov" && slot.dst.kind === "var" &&
+            sameValue(slot.src, call.args[left.argIndex]) && pin(slot.src) === "cx" &&
+            !sameValue(slot.dst, copy.src) && !sameValue(slot.dst, copy.dst)) {
+          right.insts.length = 0;
+          right.writtenVars.delete(copy.dst.varId);
+          left.insts.push(copy);
+          left.writtenVars.add(copy.dst.varId);
+          if (copy.src.kind === "var") left.readVars.add(copy.src.varId);
+        }
+      }
+      // A private snapshot of the CX operand belongs to the independent
+      // first argument's in-place shift. Schedule the snapshot and its
+      // saved-register copy after the two right-hand pushes, allowing AX
+      // to be reused after the right-hand limit has been consumed.
+      if (!preservesLegacyLirEncoding(lir) && explicitRtl && call.stage === "after-push" &&
+          regCount === 0 && call.args.length === 3 && collected.length === 3 &&
+          call.args[1].kind === "imm" && call.args[2].kind === "var" && cursor >= 1) {
+        const [right, middle, left] = collected;
+        const [snapshot, save] = insts.slice(cursor - 1, cursor + 1);
+        const shift = left.insts[0];
+        const pin = (v: LirVal) => v.kind === "var" ? hints.peek("allocate",
+          lir.vars.find(x => x.id === v.varId)?.declNodeId ?? 0, "loc") : undefined;
+        const privateWord = (v: LirVal) => v.kind === "var" && v.width === 2 &&
+          !addressTakenVars(lir).has(v.varId);
+        if (!right.insts.length && !middle.insts.length &&
+            snapshot.kind === "mov" && save.kind === "mov" &&
+            !isAddrOfInst(snapshot) && !isAddrOfInst(save) &&
+            privateWord(snapshot.dst) && privateWord(snapshot.src) && privateWord(save.dst) &&
+            pin(snapshot.dst) === "ax" && pin(snapshot.src) === "cx" &&
+            (pin(save.dst) === "di" || pin(save.dst) === "si") &&
+            sameValue(save.src, snapshot.dst) &&
+            shift?.kind === "shift" && sameValue(shift.value, snapshot.src) &&
+            sameValue(shift.dst, snapshot.src) &&
+            ![snapshot, save].some(n => [n.origin.nodeId, n.hintNodeId].some(id =>
+              id !== undefined && hints.listForNode(id).some(h => h.key !== "loc"))) &&
+            !call.args.some(a => sameValue(a, snapshot.dst) || sameValue(a, save.dst)) &&
+            left.insts.every(n => [...instEffects(n).uses, ...instEffects(n).defs].every(v =>
+              !sameValue(v, snapshot.dst) && !sameValue(v, save.dst)))) {
+          left.insts.unshift(snapshot, save);
+          for (const n of [snapshot, save]) {
+            if (n.dst.kind === "var") left.writtenVars.add(n.dst.varId);
+            if (n.src.kind === "var") left.readVars.add(n.src.varId);
+          }
+        }
+      }
+      // Pure register-only slices are useful here only when they let us
+      // reach a nested call. Otherwise keep the existing register setup.
+      // F51b: on a caller-cleaned call, memory-free register slices also
+      // follow a nested call in a stack argument slice, so the register
+      // setup runs after every push. (Memory reads stay ahead of the nested
+      // call; callee-cleaned calls defer their setup separately.)
+      const f51PureRegistersAfterNested = call.callLayout.cleanup === "caller" &&
+        collected.some(c => c.argIndex >= regCount && c.insts.some(n => n.kind === "call")) &&
+        collected.filter(c => c.argIndex < regCount).every(c => c.insts.length > 0 && !c.writtenVars.size &&
+          c.insts.every(n => !impure(n) && (n.kind === "alu" || n.kind === "mov" || n.kind === "extend" || n.kind === "shift") &&
+            instEffects(n).uses.every(u => u.kind !== "var" || !addressTakenVars(lir).has(u.varId))));
+      if (nestedRegisterArg && !f51PureRegistersAfterNested &&
+          !collected.some(c => c.argIndex < regCount && c.insts.some(n => n.kind === "call"))) {
+        const firstRegister = collected.findIndex(c => c.argIndex < regCount);
+        if (firstRegister >= 0) collected.splice(firstRegister);
+      }
       if (!valid || !collected.some(c => c.insts.length > 0)) continue;
       if (automatic && collected.some(c => c.writtenVars.size ||
-          c.insts.some(n => !["load-global", "load-ind", "extend", "mov", "alu", "shift", "mul"].includes(n.kind)))) continue;
+          c.insts.some(n => !["load-global", "load-ind", "extend", "mov", "alu", "shift", "mul"].includes(n.kind) &&
+            !(wideCachedArg && n.kind === "sext16to32")))) continue;
+      // A nested AX-returning register call can precede private DX
+      // arithmetic once all outer stack words have been pushed. This
+      // keeps the DX computation out of the inner call's clobber set.
+      // Only swap the final two register slices, with no memory accesses
+      // through pointers or address-taken locals in the DX computation.
+      if (!preservesLegacyLirEncoding(lir) && explicitRtl && call.stage === "after-push" &&
+          call.callLayout.cleanup === "callee" && call.callLayout.registers.join(",") === "ax,dx,bx" &&
+          call.args[2]?.kind === "imm" && collected.length >= 2) {
+        const dx = collected.at(-2)!, ax = collected.at(-1)!;
+        const inner = ax.insts[0];
+        if (dx.argIndex === 1 && ax.argIndex === 0 && ax.insts.length === 1 &&
+            inner?.kind === "call" && !inner.indirect && inner.dst?.width === 2 && !inner.dstHi &&
+            !inner.callLayout.stackBytes && sameValue(inner.dst, call.args[0]) &&
+            dx.insts.length > 0 && dx.insts.every(n =>
+              (n.kind === "shift" || n.kind === "alu" || n.kind === "mov" && !isAddrOfInst(n)) &&
+              instEffects(n).defs.every(d => d.kind === "vreg") &&
+              instEffects(n).uses.every(u => u.kind === "imm" ||
+                u.kind === "vreg" && dx.definedVregs.has(u.id) ||
+                u.kind === "var" && !addressTakenVars(lir).has(u.varId))) &&
+            insts.indexOf(inner) < insts.indexOf(dx.insts[0])) {
+          collected.splice(collected.length - 2, 2, ax, dx);
+        }
+      }
       // Every dependency outside its own slice must still be defined in
       // the unchanged prefix, rather than in a later-evaluated argument.
       const slicedDefs = new Set(collected.flatMap(c => [...c.definedVregs]));
@@ -733,12 +2517,42 @@ export function rtlCallArgSlices(lir: LirFunction, hints: HintTable): Map<LirIns
       if (!valid) continue;
       const sliceSet = new Set<LirInst>();
       for (const s of collected) for (const inst of s.insts) sliceSet.add(inst);
+      // Explicit ES loads must see the same preceding segment definition.
+      // If setup and use belong to different slices, keep the original order.
+      if (!preservesLegacyLirEncoding(lir)) {
+        const execution = [...insts.slice(0, i).filter(n => !sliceSet.has(n)), ...collected.flatMap(s => s.insts)];
+        const esWriter = (n: LirInst) => n.kind === "call" || n.kind === "intrinsic" && n.name === "dos_set_es";
+        const esReader = (n: LirInst) => {
+          if (n.kind === "intrinsic")
+            return ["dos_es_load8", "dos_es_load16", "dos_es_store8", "dos_es_store16", "dos_get_es"].includes(n.name);
+          if (n.kind !== "load-far") return false;
+          return [n.hintNodeId, n.origin.nodeId].some(id =>
+            id !== undefined && hints.peek("select", id, "seg") === "reuse") ||
+            insts.slice(0, insts.indexOf(n)).some(p => p.kind === "intrinsic" &&
+              (p.name === "dos_set_es" && sameValue(p.args[0], n.seg) ||
+               p.name === "dos_get_es" && p.dst !== undefined && sameValue(p.dst, n.seg)));
+        };
+        const precedingSet = (seq: readonly LirInst[], n: LirInst) => seq.slice(0, seq.indexOf(n)).findLast(esWriter);
+        if (execution.some(n => esReader(n) && precedingSet(execution, n) !== precedingSet(insts, n))) continue;
+      }
+      // The byte unpack must execute as a pair in the unchanged prefix,
+      // rather than as two independently scheduled outgoing arguments.
+      if (!preservesLegacyLirEncoding(lir) && insts.some((_, j) => {
+        const unpack = xchgByteUnpack(lir, block, j, hints);
+        return unpack && [unpack.lo, unpack.shift, unpack.hi].some(n => sliceSet.has(n));
+      })) continue;
       result.set(call, {
         argSlices: collected.map(s => ({ argIndex: s.argIndex, insts: s.insts })),
         sliceSet,
       });
     }
   }
+  // A pre-pushed call is inseparable from its earlier explicit snapshots.
+  // It must never be pulled into another call's argument evaluation.
+  if (!preservesLegacyLirEncoding(lir))
+    for (const [call, plan] of result)
+      if ([...plan.sliceSet].some(n => prePushedCalls.has(n)))
+        result.delete(call);
   return result;
 }
 
@@ -750,12 +2564,14 @@ export function deferredCalleeRegSetupStart(
   allUses: ReadonlyMap<VReg, number>,
   ownRtlSliceSet?: ReadonlySet<LirInst>,
   hints?: HintTable,
+  skipIgnored?: ReadonlySet<LirInst>,
 ): number {
   if (preservesLegacyLirEncoding(lir)) return callIdx;
   const call = block.insts[callIdx];
-  if (call.kind !== "call" || call.indirect || call.callLayout.cleanup !== "callee" ||
-      call.stage === "before-push" ||
-      !call.callLayout.registers.length || !call.callLayout.stackParamCount) return callIdx;
+  if (call.kind !== "call" || call.indirect || call.stage === "before-push" ||
+      !call.callLayout.stackParamCount) return callIdx;
+  const mixedCallee = call.callLayout.cleanup === "callee" && call.callLayout.registers.length > 0;
+  if (!mixedCallee && call.stage !== "after-push") return callIdx;
   const regCount = call.callLayout.registers.length;
   const valKey = (v: LirVal): string | undefined =>
     v.kind === "var" ? "v:" + v.varId : v.kind === "vreg" ? "t:" + v.id : undefined;
@@ -801,12 +2617,42 @@ export function deferredCalleeRegSetupStart(
   let start = callIdx;
   let esUsed = false;
   let hasMultiOp = false;
+  let hasEsSave = false;
   let hasComplexRtlSlice = false;
+  let crossedNestedCall = false;
+  const frameLocal = (inst: LirInst): boolean => {
+    if (!["mov", "alu", "unary", "shift", "mul", "mul-wide", "extend"].includes(inst.kind) ||
+        isAddrOfInst(inst)) return false;
+    const { uses, defs } = instEffects(inst);
+    const allowAddrTakenRead = call.stage === "after-push";
+    return defs.every(v => v.kind !== "var" || !addressTakenVars(lir).has(v.varId)) &&
+      (allowAddrTakenRead || uses.every(v => v.kind !== "var" || !addressTakenVars(lir).has(v.varId)));
+  };
+  // Borland evaluates a register argument after the stack arguments, so a
+  // plain far read of a register argument follows the nested call. The
+  // load reloads ES:base itself; only its private far-pointer operands
+  // must be unchanged between the original and deferred positions.
+  // Reused-ES loads and loads based on captured segment registers stay put.
+  const deferrableFarLoad = (inst: LirInst, at: number): boolean => {
+    if (inst.kind !== "load-far" || !hints ||
+        [inst.hintNodeId, inst.origin.nodeId].some(id => id !== undefined && hints.listForNode(id).length)) return false;
+    return [inst.off, inst.seg].every(v => {
+      if (v.kind === "var") return !addressTakenVars(lir).has(v.varId) &&
+        !block.insts.slice(at + 1, callIdx).some(n => instEffects(n).defs.some(d => sameValue(d, v)));
+      return v.kind === "vreg" && !block.insts.slice(0, at).some(n => n.kind === "intrinsic" &&
+        instEffects(n).defs.some(d => sameValue(d, v)));
+    });
+  };
   const skippedFoldedDefs = new Set<string>();
   const skippedFoldedGlobalAddrs = new Set<number>();
   const skippedRtlUses = new Set<string>();
+  const skippedRtlDefs = new Set<string>();
   for (let j = callIdx - 1; j >= 0; j--) {
     const cand = block.insts[j];
+    // The unpack owns all three instructions as one allocation/selection
+    // step. Do not split it across the outgoing argument pushes.
+    if (hints && j >= 2 && xchgByteUnpack(lir, block, j - 2, hints)) break;
+    if (skipIgnored?.has(cand)) continue;
     if (excluded.has(cand)) {
       if (cand.kind === "load-global" && !cand.volatile && cand.width === 2 &&
           cand.dst.kind === "vreg" && stackArgKeys.has("t:" + cand.dst.id)) {
@@ -817,15 +2663,19 @@ export function deferredCalleeRegSetupStart(
       if (ownRtlSliceSet?.has(cand)) {
         const eff = instEffects(cand);
         const sideEffectFree =
-          cand.kind === "mov" || cand.kind === "alu" || cand.kind === "shift" ||
+          cand.kind === "mov" || cand.kind === "alu" || cand.kind === "shift" || cand.kind === "unary" || cand.kind === "mul" ||
           cand.kind === "extend" || cand.kind === "near-to-far" ||
           cand.kind === "load-far" ||
           ((cand.kind === "load-global" || cand.kind === "load-ind") && !cand.volatile) ||
           (cand.kind === "intrinsic" && (cand.name === "dos_es_load16" || cand.name === "dos_es_load8" ||
             cand.name === "dos_ds_load16" || cand.name === "dos_get_ds" || cand.name === "dos_get_ss" || cand.name === "dos_get_es"));
-        if (sideEffectFree && !eff.defs.some(d => { const dk = valKey(d); return dk !== undefined && needed.has(dk); })) {
+        if ((sideEffectFree || cand.kind === "call") &&
+            !eff.defs.some(d => { const dk = valKey(d); return dk !== undefined && needed.has(dk); })) {
+          if (cand.kind === "call") crossedNestedCall = true;
           if (cand.kind !== "load-global") hasComplexRtlSlice = true;
           for (const d of eff.defs) {
+            const dk = valKey(d);
+            if (dk !== undefined) skippedRtlDefs.add(dk);
             if (d.kind === "vreg") skippedFoldedDefs.add("t:" + d.id);
           }
           for (const u of eff.uses) {
@@ -837,6 +2687,10 @@ export function deferredCalleeRegSetupStart(
       }
       break;
     }
+    // A nested stack-argument call may modify arbitrary memory. Only move
+    // frame-local computations across it; already-computed prefix values
+    // remain live and are preserved by allocation.
+    if (crossedNestedCall && !frameLocal(cand) && !deferrableFarLoad(cand, j)) break;
     if (cand.kind === "intrinsic" && cand.name === "dos_set_es") {
       if (!esUsed) break;
       esUsed = false;
@@ -874,44 +2728,61 @@ export function deferredCalleeRegSetupStart(
       break;
     }
     const allowed =
-      (cand.kind === "mov" && cand.dst.width === 2 && cand.src.width === 2) ||
-      (cand.kind === "alu" && ["+", "-", "&", "|", "^"].includes(cand.op) && cand.dst.width === 2) ||
+      (cand.kind === "mov" && (cand.dst.width === 1 || cand.dst.width === 2) && cand.src.width === cand.dst.width) ||
+      (cand.kind === "alu" && ["+", "-", "&", "|", "^"].includes(cand.op) && (cand.dst.width === 1 || cand.dst.width === 2)) ||
       (cand.kind === "unary" && cand.dst.width === 2) ||
       (cand.kind === "shift" && cand.count.kind === "imm" && cand.dst.width === 2) ||
+      (cand.kind === "mul" && cand.dst.width === 2) ||
       ((cand.kind === "load-global" || cand.kind === "load-ind") && !cand.volatile && (cand.width === 1 || cand.width === 2)) ||
-      (cand.kind === "extend" && cand.src.width === 1 && cand.dst.width === 2) ||
-      (cand.kind === "intrinsic" && cand.name === "dos_es_load16");
+      (cand.kind === "load-far" && (cand.width === 1 || cand.width === 2)) ||
+      (cand.kind === "extend" && ((cand.src.width === 1 && cand.dst.width === 2) || (cand.src.width === 2 && cand.dst.width === 1))) ||
+      (cand.kind === "intrinsic" && (cand.name === "dos_es_load16" || cand.name === "dos_get_es"));
     if (!allowed) break;
     const eff = instEffects(cand);
     if (eff.defs.length !== 1) break;
     const def = eff.defs[0];
     const defKey = valKey(def);
-    if (!defKey || stackArgKeys.has(defKey) || skippedRtlUses.has(defKey)) break;
+    if (!defKey || stackArgKeys.has(defKey) || skippedRtlUses.has(defKey) ||
+        skippedRtlDefs.has(defKey) || eff.uses.some(u => skippedRtlDefs.has(valKey(u) ?? ""))) break;
     const candSrcVarId = cand.kind === "mov" && cand.src.kind === "var" ? cand.src.varId : undefined;
     const defVar = def.kind === "var" ? lir.vars.find(lv => lv.id === def.varId) : undefined;
     const defLoc = defVar && hints ? hints.peek("allocate", defVar.declNodeId, "loc") : undefined;
-    const isCalleeRegSave = (defLoc === "si" || defLoc === "di") &&
-      candSrcVarId !== undefined && !addressTakenVars(lir).has(candSrcVarId);
-    const isSaveCopy = (ownRtlSliceSet !== undefined || skippedFoldedDefs.size > 0) && cand.kind === "mov" && !isAddrOfInst(cand) &&
+    const isCalleeRegSave = (defLoc === "si" || defLoc === "di") && cand.kind === "mov" &&
+      (cand.src.kind === "vreg" || candSrcVarId !== undefined && !addressTakenVars(lir).has(candSrcVarId));
+    const isEsGetter = cand.kind === "intrinsic" && cand.name === "dos_get_es";
+    const isPinnedEsSave = isEsGetter && (defLoc === "si" || defLoc === "di");
+    // A private copy of a register argument (or a saved-register setup)
+    // need not die at the call. The stack-use checks above and the
+    // reordered allocation steps ensure it cannot overwrite a pending push.
+    const isSaveCopy = cand.kind === "mov" && !isAddrOfInst(cand) &&
       def.kind === "var" && !addressTakenVars(lir).has(def.varId) &&
       !defVar?.isParam &&
       (cand.src.kind === "var" || cand.src.kind === "vreg") &&
-      (call.args.slice(0, regCount).some(a => sameValue(a, cand.src)) || isCalleeRegSave) &&
+      (((hints?.peek("lir", call.origin.nodeId, "stage") === "after-push" ||
+         hints?.peek("lir", call.origin.nodeId, "order") === "rtl") &&
+        needed.has(valKey(cand.src) ?? "")) ||
+       call.args.slice(0, regCount).some(a => sameValue(a, cand.src)) ||
+       (isCalleeRegSave && (call.stage === "after-push" || hints?.peek("lir", call.origin.nodeId, "order") === "rtl"))) &&
       !skippedFoldedDefs.has(valKey(cand.src) ?? "");
     const isFrameRegArgStore = !isDeadAfterCall(def) &&
-      (cand.kind === "mov" && !isAddrOfInst(cand) || (cand.kind === "load-global" && !cand.volatile && cand.width === 2)) &&
+      (cand.kind === "mov" && !isAddrOfInst(cand) ||
+       (cand.kind === "load-global" && !cand.volatile && cand.width === 2) ||
+       (cand.kind === "alu" && ["+", "-", "&", "|", "^"].includes(cand.op) &&
+        sameValue(cand.left, def) && cand.dst.width <= 2)) &&
       def.kind === "var" && !addressTakenVars(lir).has(def.varId) &&
       !defVar?.isParam &&
-      call.args.slice(0, regCount).some(a => sameValue(a, def));
+      (call.args.slice(0, regCount).some(a => sameValue(a, def)) ||
+       (cand.kind === "alu" && needed.has(defKey)));
     if (!needed.has(defKey)) {
-      if (!isSaveCopy) break;
-    } else if (!isDeadAfterCall(def) && !isFrameRegArgStore) {
+      if (!isSaveCopy && !isPinnedEsSave) break;
+    } else if (!isDeadAfterCall(def) && !isFrameRegArgStore && !isPinnedEsSave) {
       break;
     }
-    if (isFrameRegArgStore || isSaveCopy) {
+    if (isEsGetter) hasEsSave = true;
+    if (isFrameRegArgStore || isSaveCopy || isEsGetter) {
       hasMultiOp = true;
     }
-    if (cand.kind === "shift" || isAddrOfInst(cand)) hasMultiOp = true;
+    if (cand.kind === "shift" || cand.kind === "mul" || cand.kind === "load-far" || isAddrOfInst(cand) || (cand.kind === "load-global" && cand.width === 1)) hasMultiOp = true;
     if (cand.kind === "alu" && !(block.insts[j + 1]?.kind === "intrinsic" &&
         (block.insts[j + 1] as Extract<LirInst, { kind: "intrinsic" }>).name === "dos_es_load16" &&
         def.kind === "vreg" && allUses.get(def.id) === 1)) {
@@ -930,7 +2801,11 @@ export function deferredCalleeRegSetupStart(
       ((a.kind === "vreg" && !skippedFoldedDefs.has("t:" + a.id)) ||
        (a.kind === "var" && !addressTakenVars(lir).has(a.varId) && !lir.vars.find(lv => lv.id === a.varId)?.isParam)) &&
       isDeadAfterCall(a));
-  return (hasMultiOp || hasPriorRegStackArg || hasComplexRtlSlice) && start < callIdx ? start : callIdx;
+  // Existing single-copy staging handles ordinary caller-cleaned calls.
+  // Extend the multi-op path to them only for ES captures, where the
+  // segment observation itself must move along with the saved-register copy.
+  return (mixedCallee || hasEsSave) &&
+    (hasMultiOp || hasPriorRegStackArg || hasComplexRtlSlice) && start < callIdx ? start : callIdx;
 }
 
 export function callArgumentFolds(lir: LirFunction): Map<LirInst, CallArgFold[]> {
@@ -1107,11 +2982,12 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
   }
 
   let nextVar = Math.max(0, ...hir.vars.map(v => v.id + 1));
-  const wideVars = new Map<HirVarId, { loVarId: HirVarId; hiVarId: HirVarId; declNodeId: number }>();
+  const wideVars = new Map<HirVarId, { loVarId: HirVarId; hiVarId: HirVarId; declNodeId: number; farPointer?: boolean }>();
   const vars: HirVar[] = hir.vars.flatMap(v => {
     if (typeWidthBytes(v.type) !== 4) return [v];
     const hiVarId = nextVar++;
-    wideVars.set(v.id, { loVarId: v.id, hiVarId, declNodeId: v.declNodeId });
+    wideVars.set(v.id, { loVarId: v.id, hiVarId, declNodeId: v.declNodeId,
+      ...(isFarPtrType(v.type) ? { farPointer: true } : {}) });
     return [
       { ...v, type: UINT16_TYPE },
       { ...v, id: hiVarId, name: v.name + "$hi", type: isSignedType(v.type) ? INT16_TYPE : UINT16_TYPE, declNodeId: 0 },
@@ -1133,6 +3009,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
   // Record the extension, not the result type: a uint16_t converted to
   // signed long still requires an unsigned 16x16 multiply.
   const extended16 = new Map<VReg, boolean>();
+  const zeroHighShiftOrigins = new Map<VReg, Origin>();
   const isWide = (id: VReg) => typeWidthBytes(hir.vregTypes.get(id)!) === 4;
   for (const [id, type] of hir.vregTypes) {
     if (typeWidthBytes(type) === 4)
@@ -1401,7 +3278,11 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
         inst.kind === "unary" || inst.kind === "cast" || inst.kind === "load" ||
         inst.kind === "global-read" ||
         (compactWideZero && inst.kind === "intrinsic" &&
-          (inst.name === "dos_get_es" || inst.name === "dos_get_ss" || inst.name === "dos_get_ds" || inst.name === "dos_es_load16" || inst.name === "dos_es_load8" || inst.name === "dos_ds_load16"))) && inst.dst !== undefined && !isWide(inst.dst) &&
+          (inst.name === "dos_get_es" || inst.name === "dos_get_ss" || inst.name === "dos_get_ds" ||
+           inst.name === "dos_es_load16" || inst.name === "dos_es_load8" ||
+           inst.name === "dos_ss_load16" || inst.name === "dos_ss_load8" ||
+           inst.name === "dos_lds_ptr" || inst.name === "dos_lds_es" || inst.name === "dos_lds_ds" ||
+           inst.name === "dos_ds_load16" || inst.name === "casm_make16" || inst.name === "casm_xchg_al_ah"))) && inst.dst !== undefined && !isWide(inst.dst) &&
         !(inst.kind === "binary" && typeWidthBytes(inst.operandType) === 4) &&
         !(inst.kind === "unary" && isWide(inst.src));
       const next = block.insts[i + 1], next2 = block.insts[i + 2];
@@ -1456,12 +3337,22 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
         case "const":
           if (isWide(inst.dst)) {
             const src = constantPair(inst.value, isSignedType(inst.type));
-            wideAliases.set(inst.dst, src);
-            if (!localUses(inst.dst)) movPair(wideRegs.get(inst.dst)!, src, origin);
+            if (!preservesLegacyBodyEncoding(hir) && hints.peek("select", origin.nodeId, "form") === "cwd" &&
+                isSignedType(inst.type) && inst.value >= -32768 && inst.value <= 32767) {
+              const dst = wideRegs.get(inst.dst)!;
+              insts.push({ kind: "sext16to32", dstLo: dst.lo, dstHi: dst.hi, src: imm(inst.value), origin });
+            } else {
+              wideAliases.set(inst.dst, src);
+              if (!localUses(inst.dst)) movPair(wideRegs.get(inst.dst)!, src, origin);
+            }
           } else {
             const src = imm(inst.value, valueShape(inst.type));
-            aliases.set(inst.dst, src);
-            if (!localUses(inst.dst)) mov(vreg(inst.dst), src, origin);
+            if (!preservesLegacyBodyEncoding(hir) && hints.peek("allocate", origin.nodeId, "loc") === "ax" && src.width === 2) {
+              mov(vreg(inst.dst), src, origin, origin.nodeId);
+            } else {
+              aliases.set(inst.dst, src);
+              if (!localUses(inst.dst)) mov(vreg(inst.dst), src, origin);
+            }
           }
           break;
         case "var-read": {
@@ -1477,15 +3368,21 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             insts.push(addrInst);
             break;
           }
-          if (isWide(inst.dst) && forwardedWideVars.has(inst.varId)) {
-            wideAliases.set(inst.dst, forwardedWideVars.get(inst.varId)!);
-            break;
-          }
+          const forwarded = isWide(inst.dst) ? forwardedWideVars.get(inst.varId) : undefined;
           const aliasable = localUses(inst.dst) && (uses.get(inst.dst) ?? []).every(u =>
             !writtenBetween(inst.varId, i, u.index));
           if (isWide(inst.dst)) {
-            const src = varPair(inst.varId);
-            if (aliasable) wideAliases.set(inst.dst, src);
+            const src = forwarded ?? varPair(inst.varId);
+            const baseLoc = !preservesLegacyBodyEncoding(hir) && isFarPtrType(inst.type)
+              ? hints.peek("allocate", origin.nodeId, "loc") : undefined;
+            if (baseLoc === "si" || baseLoc === "di") {
+              // The expression hint pins the offset only. Keep the selector
+              // word in its original storage when it is safe to alias.
+              const dst = wideRegs.get(inst.dst)!;
+              mov(dst.lo, src.lo, origin, origin.nodeId);
+              if (forwarded || aliasable) wideAliases.set(inst.dst, { lo: dst.lo, hi: src.hi });
+              else mov(dst.hi, src.hi, synthetic(origin));
+            } else if (forwarded || aliasable) wideAliases.set(inst.dst, src);
             else movPair(wideRegs.get(inst.dst)!, src, origin);
           } else {
             const src = variable(inst.varId);
@@ -1512,7 +3409,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
               }
               break;
             }
-            if (writeOrder === "rtl") {
+            if (writeOrder === "rtl" || (!preservesLegacyBodyEncoding(hir) && writeOrder === "hi-first")) {
               mov(d.hi, s.hi, origin, inst.hintNodeId);
               mov(d.lo, s.lo, synthetic(origin));
             } else movPair(d, s, origin, inst.hintNodeId);
@@ -1520,7 +3417,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
           break;
         }
         case "binary": {
-          const evalOrder = hints.consume("lir", origin.nodeId, "order") ?? "ltr";
+          const evalOrder = hints.consume("lir", origin.nodeId, "order") === "rtl" ? "rtl" : "ltr";
           const signed = isSignedType(inst.operandType), op = inst.op;
           if (typeWidthBytes(inst.operandType) === 4) {
             const left = pair(inst.left);
@@ -1554,7 +3451,8 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
                   })) {
                 wideAliases.set(inst.dst, { lo: left.hi, hi: imm(0) });
               } else insts.push({ kind: "shift-pair", op: op === "<<" ? "shl" : signed ? "sar" : "shr",
-                dstLo: dst.lo, dstHi: dst.hi, srcLo: left.lo, srcHi: left.hi, count: count.value, origin });
+                dstLo: dst.lo, dstHi: dst.hi, srcLo: left.lo, srcHi: left.hi, count: count.value,
+                origin: zeroHighShiftOrigins.get(inst.left) ?? origin });
               break;
             }
             const right = pair(inst.right);
@@ -1612,6 +3510,19 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
                   if (op === "|" || op === "^") {
                     if (a.kind === "imm" && a.value === 0) return b;
                     if (b.kind === "imm" && b.value === 0) return a;
+                  }
+                  // F53d: a mask that discards or preserves an entire
+                  // word turns a half assignment into an immediate or an
+                  // identity copy rather than a register ALU sequence.
+                  if (!preservesLegacyBodyEncoding(hir) &&
+                      !hints.listForNode(origin.nodeId).some(h => h.key === "form" || h.key === "pad")) {
+                    const c = a.kind === "imm" ? a : b.kind === "imm" ? b : undefined;
+                    const other = c === a ? b : a;
+                    if (c && op === "&") {
+                      if ((c.value & 0xffff) === 0) return c;
+                      if ((c.value & 0xffff) === 0xffff) return other;
+                    }
+                    if (c && op === "|" && (c.value & 0xffff) === 0xffff) return c;
                   }
                   return undefined;
                 };
@@ -1688,7 +3599,11 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             if (inst.op === "lognot") compareValue("==", destination(inst.dst), src, constantPair(0, false), false, origin);
             else {
               const dst = wideRegs.get(inst.dst)!;
-              if (inst.op === "neg") insts.push({ kind: "alu-pair", op: "sub",
+              if (!preservesLegacyBodyEncoding(hir) && inst.op === "neg" &&
+                  hints.peek("select", origin.nodeId, "form") === "cwd" && isSignedType(inst.type) &&
+                  src.lo.kind === "imm" && src.hi.kind === "imm" && src.hi.value === 0 && src.lo.value <= 32768) {
+                insts.push({ kind: "sext16to32", dstLo: dst.lo, dstHi: dst.hi, src: imm(-src.lo.value), origin });
+              } else if (inst.op === "neg") insts.push({ kind: "alu-pair", op: "sub",
                 dstLo: dst.lo, dstHi: dst.hi, leftLo: imm(0), leftHi: imm(0), rightLo: src.lo, rightHi: src.hi, origin });
               else insts.push({ kind: "unary", op: "bitnot", dst: dst.lo, src: src.lo, hintNodeId, origin },
                 { kind: "unary", op: "bitnot", dst: dst.hi, src: src.hi, origin: synthetic(origin) });
@@ -1730,11 +3645,19 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             const producer = producers.get(inst.src);
             // A representation-only 4-byte conversion (far pointer cast, signedness
             // cast, or uint32_t <-> far pointer) needs no pair copy when stable.
-            if (!write && localUses(inst.dst) && !hints.listForNode(origin.nodeId).some(h => h.key !== "order") &&
+            // F56e: the implicit signedness conversion of a hinted wide
+            // multiply shares its source node. The form belongs to the
+            // multiplication, not to the representation-only copy.
+            const mulOwnsForm = !preservesLegacyBodyEncoding(hir) &&
+              producer?.kind === "binary" && producer.op === "*" &&
+              producer.origin.nodeId === origin.nodeId &&
+              hints.peek("select",origin.nodeId,"form") === "shift-add";
+            if (!write && localUses(inst.dst) && !hints.listForNode(origin.nodeId).some(h =>
+                  h.key !== "order" && !(mulOwnsForm && h.key === "form")) &&
                 (producer?.kind === "intrinsic" && producer.name === "dos_make_far_ptr" || compactWideZero) &&
                 (uses.get(inst.dst) ?? []).every(u => stable(src.lo, i, u.index) && stable(src.hi, i, u.index)))
               wideAliases.set(inst.dst, src);
-            else movPair(wideRegs.get(inst.dst)!, src, origin);
+            else movPair(wideRegs.get(inst.dst)!, src, mulOwnsForm ? synthetic(origin) : origin);
             const extension = extended16.get(inst.src);
             if (extension !== undefined) extended16.set(inst.dst, extension);
           } else if (to === 4) {
@@ -1761,9 +3684,20 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             }
             extended16.set(inst.dst, signed);
             if (signed) insts.push({ kind: "sext16to32", dstLo: dst.lo, dstHi: dst.hi, src, origin });
-            else if (!write && localUses(inst.dst) && (uses.get(inst.dst) ?? []).every(u => stable(src, i, u.index)))
+            else if (!write && localUses(inst.dst) && (uses.get(inst.dst) ?? []).every(u => stable(src, i, u.index))) {
+              // The cast's high word is normally an immediate alias.
+              // Preserve its zeroing form at the consuming byte shift.
+              if (!preservesLegacyBodyEncoding(hir) && hints.peek("select", origin.nodeId, "form") === "sub-zero") {
+                const at = singleUse(inst.dst);
+                const consumer = at === undefined ? undefined : block.insts[at];
+                if (consumer?.kind === "binary" && consumer.op === "<<" && consumer.left === inst.dst &&
+                    block.insts.some(n => n.kind === "const" && n.dst === consumer.right && n.value === 8) &&
+                    !hints.listForNode(consumer.origin.nodeId).length) {
+                  zeroHighShiftOrigins.set(inst.dst, origin);
+                }
+              }
               wideAliases.set(inst.dst, { lo: src, hi: imm(0) });
-            else movPair(dst, { lo: src, hi: imm(0) }, origin);
+            } else movPair(dst, { lo: src, hi: imm(0) }, origin);
           } else if (from === 4) {
             const src = pair(inst.src).lo, dst = destination(inst.dst);
             if (to === 2) {
@@ -1800,7 +3734,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
           const seg = far ? pair(inst.base).hi : baseEntry?.seg;
           const idx = isWide(inst.index) ? pair(inst.index).lo : val(inst.index);
           const dst = far ? wideRegs.get(inst.dst)!.lo : destination(inst.dst);
-          const evalOrder = hints.consume("lir", origin.nodeId, "order") ?? "ltr";
+          const evalOrder = hints.consume("lir", origin.nodeId, "order") === "rtl" ? "rtl" : "ltr";
           const scaleHints = [hintNodeId, origin.nodeId, scaleHintOwners.get(inst.dst)].flatMap(id => id === undefined ? [] : hints.listForNode(id));
           const scalingHint = scaleHints.find(h => h.key === "form" && (h.value === "imul" || h.value === "shift" || h.value === "shift-add" || h.value === "cache-index"))
             ?? scaleHints.find(h => h.key === "loc" && h.targetKind === "expr");
@@ -1902,6 +3836,13 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
           dsts.forEach((dst, half) => insts.push({ kind: "load-global", dst, address: inst.address + 2 * half,
             width: dst.width, volatile: inst.volatile, hintNodeId: half ? undefined : hintNodeId,
             origin: half ? synthetic(origin) : origin }));
+          // F54e: an explicitly discarded far-pointer LES expression
+          // still assigns ES. Represent that effect in LIR, not as a
+          // dead pointer read that selection may discard.
+          if (!preservesLegacyBodyEncoding(hir) && isFarPtrType(inst.type) && dsts.length === 2 &&
+              !inst.volatile && !(uses.get(inst.dst)?.length) &&
+              hints.peek("select", hintNodeId ?? origin.nodeId, "form") === "les")
+            insts.push({kind:"intrinsic",name:"dos_set_es",args:[dsts[1]],origin:synthetic(origin)});
           break;
         }
         case "global-write":
@@ -1926,9 +3867,22 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             break;
           }
           const { addr, disp, seg, segKeyId } = address(inst.addr, origin, i, inst.isFar ?? isFarPtrType(hir.vregTypes.get(inst.addr)!));
-          const values = inst.kind === "load"
+          let values = inst.kind === "load"
             ? isWide(inst.dst) ? [wideRegs.get(inst.dst)!.lo, wideRegs.get(inst.dst)!.hi] : [destination(inst.dst)]
             : words(inst.src);
+          // F53e: directly define the requested register pair for an adjacent
+          // nonvolatile wide load/write, avoiding short-lived AX:DX copies.
+          if (!preservesLegacyBodyEncoding(hir) && inst.kind === "load" && !seg && !inst.volatile &&
+              isWide(inst.dst) && next?.kind === "var-write" && next.src === inst.dst &&
+              singleUse(inst.dst) === i + 1 && !addrTaken.has(next.varId)) {
+            const hv = hir.vars.find(v => v.id === next.varId);
+            if (hv && hints.peek("allocate", hv.declNodeId, "wide") === "si:cx" &&
+                !hints.listForNode(next.origin.nodeId).some(h => h.key !== "wide")) {
+              const d = varPair(next.varId);
+              values = [d.lo, d.hi];
+              foldedWrites.add(i + 1);
+            }
+          }
           values.forEach((value, half) => {
             const at = disp + 2 * half, width = value.width;
             const partOrigin = half || scalingHintNodes.has(origin.nodeId) ? synthetic(origin) : origin;
@@ -1966,7 +3920,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             ...(indirect ? {indirect} : {}),
             ...(inst.sameSegmentFar ? { sameSegmentFar: true } : {}),
             ...(stageHint ? { stage: stageHint } : {}),
-            args: inst.args.flatMap(words), registerArgTypes: inst.argTypes.slice(0, inst.callLayout.registers.length), ...(inst.argNodeIds ? { registerArgNodeIds: inst.argNodeIds.slice(0, inst.callLayout.registers.length) } : {}), stackArgBytes: inst.argTypes.slice(inst.callLayout.registers.length).map(t => typeWidthBytes(t) as 1 | 2 | 4), callLayout: inst.callLayout, returnBytes: typeWidthBytes(inst.returnType), origin });
+            args: inst.args.flatMap(words), registerArgTypes: inst.argTypes.slice(0, inst.callLayout.registers.length), ...(inst.argNodeIds ? { registerArgNodeIds: inst.argNodeIds.slice(0, inst.callLayout.registers.length), argNodeIds: inst.args.flatMap((a, ai) => words(a).map(() => inst.argNodeIds![ai])) } : {}), stackArgBytes: inst.argTypes.slice(inst.callLayout.registers.length).map(t => typeWidthBytes(t) as 1 | 2 | 4), callLayout: inst.callLayout, returnBytes: typeWidthBytes(inst.returnType), origin });
           break;
         }
         case "intrinsic": {
@@ -1992,7 +3946,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             }
           }
           if (dsts && inst.name !== "dos_far_read32" && inst.name !== "dos_relocated_address" && inst.name !== "dos_make_far_ptr" &&
-              inst.name !== "casm_repne_scasb" && inst.name !== "casm_lodsb" &&
+              inst.name !== "casm_repne_scasb" && inst.name !== "casm_lodsb" && inst.name !== "casm_lodsb8" &&
               inst.name !== "dos_query_max_conventional_bytes")
             unsupported(origin, "wide intrinsic return value");
           insts.push({ kind: "intrinsic", name: inst.name, dst: dsts?.lo ?? (inst.dst === undefined ? undefined : destination(inst.dst)),
@@ -2045,6 +3999,16 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
               nodeId: term.controlNodeId, span: term.origin.span });
           const targets = new Map(term.cases.map(c => [c.value, c.target]));
           let swVal = val(term.value);
+          // F53a: the unsigned byte range check can precede widening.
+          if (!preservesLegacyBodyEncoding(hir) && minVal > 0 && maxVal <= 255) {
+            const ext = insts.at(-1);
+            if (ext?.kind === "extend" && ext.mode === "zext" && ext.src.width === 1 &&
+                sameValue(ext.dst, swVal) && singleUse(term.value) === block.insts.length &&
+                !hints.listForNode(ext.origin.nodeId).length) {
+              insts.pop();
+              swVal = ext.src;
+            }
+          }
           if (swVal.kind !== "vreg") {
             const loaded = fresh({ width: swVal.width, signed: swVal.signed });
             mov(loaded, swVal, synthetic(term.origin));
@@ -2260,12 +4224,36 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
           continue;
         }
       }
+      // F51g: a byte result of a promoted multiply requested as
+      // `form=shift-add` is computed in the byte lane (`uint8_t * 3` ->
+      // `mov cx, ax; shl al, 1; add al, cl`); the low byte of a product
+      // depends only on the low bytes of its operands.
+      {
+        const tr = block.insts[i + 2];
+        const shiftAddNode = tr && [op?.origin.nodeId, op && "hintNodeId" in op ? op.hintNodeId : undefined,
+          tr.origin.nodeId, "hintNodeId" in tr ? tr.hintNodeId : undefined].find(n => n !== undefined &&
+            hints.listForNode(n).some(h => h.key === "form" && h.value === "shift-add"));
+        if (!preservesLegacyBodyEncoding(hir) && shiftAddNode !== undefined &&
+            ext.kind === "extend" && ext.mode !== "trunc" && ext.src.width === 1 &&
+            ext.dst.kind === "vreg" && lirUses.get(ext.dst.id) === 1 &&
+            op?.kind === "mul" && op.dst.kind === "vreg" && lirUses.get(op.dst.id) === 1 &&
+            sameValue(op.left, ext.dst) && op.right.kind === "imm" &&
+            tr?.kind === "extend" && tr.mode === "trunc" && tr.dst.width === 1 && sameValue(op.dst, tr.src) &&
+            ![ext, op, tr].some(n => [n.origin.nodeId, "hintNodeId" in n ? n.hintNodeId : undefined].some(id =>
+              id !== undefined && id !== shiftAddNode && hints.listForNode(id).some(h => h.key === "form" || h.key === "pad")))) {
+          narrowed.push({ ...op, dst: tr.dst, left: ext.src, right: imm(op.right.value & 255, tr.dst),
+            hintNodeId: shiftAddNode });
+          i += 2;
+          continue;
+        }
+      }
       // Low-byte consumers of a promoted ALU result do not need its high
       // byte. Arithmetic and bitwise operations commute with truncation.
       const trunc = block.insts[i + 2];
       const hasNonIncDecHint = (inst: LirInst) => [inst.origin.nodeId, "hintNodeId" in inst ? inst.hintNodeId : undefined]
         .some(n => n !== undefined && hints.listForNode(n).some(h =>
-          h.key === "pad" || (h.key === "form" && h.value !== "inc" && h.value !== "dec")));
+          h.key === "pad" || (h.key === "form" && h.value !== "inc" && h.value !== "dec" &&
+            !(compactWideZero && h.value === "wide-inc"))));
       if (ext.kind === "extend" && ext.mode !== "trunc" && ext.src.width === 1 &&
           ext.dst.kind === "vreg" && lirUses.get(ext.dst.id) === 1 &&
           op?.kind === "alu" && op.dst.kind === "vreg" && lirUses.get(op.dst.id) === 1 &&
@@ -2303,6 +4291,35 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
           hints.listForNode(n).some(h => h.key === "pad"));
         if (!opHints && !extensionPad && op.kind === "shift" && ((ext.mode === "sext" && op.op === "sar") || (ext.mode === "zext" && (op.op === "shr" || op.op === "sar"))) &&
             matches(op.value) && op.count.kind === "imm" && op.count.value >= 1 && op.count.value <= 7) {
+          const truncate = block.insts[i + 2];
+          // Keep the existing extend/truncate shape for memory RMW folds.
+          // A pinned CL destination instead wants the byte result directly.
+          const pinnedByteId = truncate?.kind === "extend" && truncate.dst.kind === "var"
+            ? truncate.dst.varId : undefined;
+          const pinnedByte = vars.find(v => v.id === pinnedByteId);
+          if (!preservesLegacyBodyEncoding(hir) && ext.mode === "zext" && pinnedByte &&
+              hints.peek("allocate", pinnedByte.declNodeId, "loc") === "cl" &&
+              op.dst.kind === "vreg" && lirUses.get(op.dst.id) === 1 &&
+              truncate?.kind === "extend" && truncate.mode === "trunc" &&
+              truncate.dst.width === 1 && sameValue(op.dst, truncate.src) &&
+              !hasSelectHint(ext) && !hasSelectHint(truncate)) {
+            narrowed.push({ ...op, op: "shr", dst: truncate.dst, value: ext.src });
+            i += 2;
+            continue;
+          }
+          // F51f: `int8_t x; x >>= imm;` on a byte-register local stays
+          // 8-bit: `sar r8, imm` with no sign extension of the result.
+          const pinnedLoc = pinnedByte && hints.peek("allocate", pinnedByte.declNodeId, "loc");
+          if (!preservesLegacyBodyEncoding(hir) && ext.mode === "sext" && op.op === "sar" && pinnedByte &&
+              typeof pinnedLoc === "string" && ["al", "ah", "bl", "bh", "cl", "ch", "dl", "dh"].includes(pinnedLoc) &&
+              op.dst.kind === "vreg" && lirUses.get(op.dst.id) === 1 &&
+              truncate?.kind === "extend" && truncate.mode === "trunc" &&
+              truncate.dst.width === 1 && sameValue(op.dst, truncate.src) &&
+              !hasSelectHint(ext) && !hasSelectHint(truncate)) {
+            narrowed.push({ ...op, dst: truncate.dst, value: ext.src });
+            i += 2;
+            continue;
+          }
           const byte = fresh({ width: 1, signed: ext.mode === "sext" });
           narrowed.push({ ...op, op: ext.mode === "zext" ? "shr" : "sar", dst: byte, value: ext.src }, { ...ext, dst: op.dst, src: byte });
           i++;
@@ -2328,6 +4345,26 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
       }
       narrowed.push(ext);
     }
+    // Comparison values are exactly 0 or 1. Narrow after promotion
+    // removal, so the compare itself can use the final byte destination.
+    if (!preservesLegacyBodyEncoding(hir)) for (let i = 0; i + 1 < narrowed.length; i++) {
+      const cmp = narrowed[i], trunc = narrowed[i + 1];
+      if (cmp.kind !== "cmp-val" || cmp.signed || cmp.left.width !== 1 ||
+          !["<", ">=", "!="].includes(cmp.op) || cmp.dst.kind !== "vreg" || lirUses.get(cmp.dst.id) !== 1 ||
+          trunc.kind !== "extend" || trunc.mode !== "trunc" || trunc.dst.width !== 1 ||
+          !sameValue(cmp.dst, trunc.src) || hasSelectHint(cmp) || hasSelectHint(trunc)) continue;
+      // -(uint8_t)comparison, truncated again, is a byte borrow mask.
+      const [ext, neg, final] = narrowed.slice(i + 2, i + 5);
+      if (trunc.dst.kind === "vreg" && lirUses.get(trunc.dst.id) === 1 &&
+          ext?.kind === "extend" && ext.mode === "zext" && sameValue(ext.src, trunc.dst) &&
+          ext.dst.kind === "vreg" && lirUses.get(ext.dst.id) === 1 &&
+          neg?.kind === "unary" && neg.op === "neg" && sameValue(neg.src, ext.dst) &&
+          neg.dst.kind === "vreg" && lirUses.get(neg.dst.id) === 1 &&
+          final?.kind === "extend" && final.mode === "trunc" && final.dst.width === 1 &&
+          sameValue(final.src, neg.dst) && [ext, neg, final].every(n => !hasSelectHint(n))) {
+        narrowed.splice(i, 5, { ...cmp, dst: trunc.dst }, { ...neg, dst: final.dst, src: trunc.dst });
+      } else narrowed.splice(i, 2, { ...cmp, dst: trunc.dst });
+    }
     // x86 variable shifts consume CL, irrespective of the promoted C count.
     for (let i = 0; i < narrowed.length; i++) {
       const ext = narrowed[i];
@@ -2342,6 +4379,21 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
       if (shift.kind !== "shift") continue;
       narrowed[use] = { ...shift, count: ext.src };
       narrowed.splice(i--, 1);
+    }
+    // Unsigned bytes remain nonnegative after C promotion. After count
+    // normalization, a variable right shift followed by truncation needs
+    // only its byte lane (for all defined C counts, 0..15).
+    if (!preservesLegacyBodyEncoding(hir)) for (let i = 0; i + 2 < narrowed.length; i++) {
+      const [ext, shift, trunc] = narrowed.slice(i, i + 3);
+      if (ext.kind !== "extend" || ext.mode !== "zext" || ext.src.width !== 1 ||
+          ext.dst.kind !== "vreg" || lirUses.get(ext.dst.id) !== 1 ||
+          shift.kind !== "shift" || (shift.op !== "sar" && shift.op !== "shr") ||
+          shift.count.kind === "imm" || !sameValue(ext.dst, shift.value) ||
+          shift.dst.kind !== "vreg" || lirUses.get(shift.dst.id) !== 1 ||
+          trunc.kind !== "extend" || trunc.mode !== "trunc" ||
+          !sameValue(shift.dst, trunc.src) || trunc.dst.width !== 1 ||
+          [ext, shift, trunc].some(hasSelectHint)) continue;
+      narrowed.splice(i, 3, { ...shift, op: "shr", dst: trunc.dst, value: ext.src });
     }
     if (term.kind === "branch-test" || term.kind === "branch-cmp" &&
         (term.op === "==" || term.op === "!=" || compactWideZero)) {
@@ -2652,6 +4704,7 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
     }
   const result = { nodeId: hir.nodeId, span: hir.span, name: hir.name, returnType: hir.returnType,
     callLayout: hir.callLayout, vars, wideVars, blockOrder, blocks };
+  if (preservesLegacyBodyEncoding(hir)) legacyBodyLirs.add(result);
   const unhinted = (inst: LirInst) =>
     ![inst.origin.nodeId, "hintNodeId" in inst ? inst.hintNodeId : undefined].some(id =>
       id !== undefined && hints.listForNode(id).length);
@@ -2660,10 +4713,12 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
   // otherwise remain in a virtual register through several CFG edges and
   // force a spill. For explicitly ordered RTL calls, defer a private-frame
   // read to the register-argument transfer, which selection already emits
-  // after all outgoing stack pushes. Prove on *every* predecessor path
-  // that the capture is reached and the source has not changed; reject
+  // after all outgoing stack pushes. F52c also sinks earlier simple stack
+  // arguments to the ternary merge, where they can be pushed from memory.
+  // Prove on *every* predecessor path that the capture is reached and the
+  // source has not changed; reject
   // cycles, aliased storage, opaque effects, and hinted captures.
-  if (!preservesLegacyBodyEncoding(hir)) {
+  if (!preservesLegacyLirEncoding(result)) {
     const useCounts = valueUses(result);
     type Site = { block: BlockId; index: number; inst: LirInst };
     const definitions = new Map<VReg, Site | null>();
@@ -2678,25 +4733,71 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
     };
     const removed = new Set<LirInst>();
     const rewritten = new Map<LirInst, LirInst>();
+    const relocated = new Map<LirInst, LirInst[]>();
     for (const id of blockOrder) {
       const block = blocks.get(id)!;
       for (const [callIndex, call] of block.insts.entries()) {
         if (call.kind !== "call" || call.indirect || call.args.length <= call.callLayout.registers.length ||
             !hints.listForNode(call.origin.nodeId).some(h => h.key === "order" && h.value === "rtl")) continue;
         const args = [...call.args];
-        for (let j = 0; j < call.callLayout.registers.length; j++) {
+        for (let j = 0; j < call.args.length; j++) {
           const arg = args[j];
-          if (arg.kind !== "vreg" || useCounts.get(arg.id) !== 1) continue;
+          if (arg.kind !== "vreg" || (useCounts.get(arg.id) !== 1 &&
+              !(call.stage === "after-push" && useCounts.get(arg.id) === 2))) continue;
           const site = definitions.get(arg.id);
           if (!site || site.block === id) continue;
           const capture = site.inst;
-          if (capture.kind !== "mov" || capture.src.kind !== "var" || capture.src.width !== arg.width ||
-              isAddrOfInst(capture) || !unhinted(capture) || !privateScalar(capture.src.varId)) continue;
-          const varId = capture.src.varId;
+          const frameSource = capture.kind === "mov" && capture.src.kind === "var" && capture.src.width === arg.width &&
+            !isAddrOfInst(capture) ? capture.src : undefined;
+          const sourceInfo = frameSource && vars.find(v => v.id === frameSource.varId);
+          const pin = sourceInfo && hints.peek("allocate", sourceInfo.declNodeId, "loc");
+          // F55c/F56b: an escaped incoming frame parameter is still stable
+          // across a pure ternary, even if an earlier call took its address.
+          // Both register setup and stack pushes can read the frame at the merge.
+          const deferredFrameArg = call.stage === "after-push" && block.label.startsWith("ternary_merge") &&
+            sourceInfo?.isParam && sourceInfo.arrayBytes === undefined &&
+            (sourceInfo.paramIndex ?? -1) >= hir.callLayout.registers.length && (!pin || pin === "stack");
+          const frameRead = !!frameSource && (privateScalar(frameSource.varId) || deferredFrameArg);
+          const globalRead = capture.kind === "load-global" && !capture.volatile && capture.width === 2;
+          if ((!frameRead && !globalRead) || !unhinted(capture)) continue;
+          // A private frame assignment can share the captured saved
+          // register with this call argument. Keep the store at its
+          // original position and defer only the argument read.
+          const source = frameRead ? frameSource : undefined;
+          const save = useCounts.get(arg.id) === 2 ? blocks.get(site.block)!.insts[site.index + 1] : undefined;
+          if (useCounts.get(arg.id) !== 1 && !(source && save?.kind === "mov" &&
+              save.dst.kind === "var" && save.dst.width === source.width && privateScalar(save.dst.varId) &&
+              sameValue(save.src, arg) && unhinted(save) && (pin === "si" || pin === "di"))) continue;
+
+          if (j >= call.callLayout.registers.length || globalRead) {
+            if (!block.label.startsWith("ternary_merge") ||
+                !call.args.slice(j + 1).some(a => a.kind === "vreg" && definitions.get(a.id) === null ||
+                  a.kind === "var" && [...predecessors.get(id) ?? []].filter(b =>
+                    blocks.get(b)!.insts.some(n => instEffects(n).defs.some(d => sameValue(d, a)))).length >= 2)) continue;
+          }
+          const varId = source?.varId;
+          // F54d: the original, unescaped frame parameter survives calls
+          // in either ternary arm. For escaped parameters, reject opaque
+          // effects and writes to escaped storage, but permit a sibling
+          // saved-register assignment to a distinct private frame slot.
+          const escapedFrameArg = deferredFrameArg && varId !== undefined && !privateScalar(varId);
           const safeRange = (b: BlockId, start: number, limit: number): boolean =>
             blocks.get(b)!.insts.slice(start, limit).every(inst =>
-              !["call", "intrinsic", "store-global", "store-ind", "store-far"].includes(inst.kind) &&
-              !instEffects(inst).defs.some(d => d.kind === "var" && d.varId === varId));
+              (deferredFrameArg && j < call.callLayout.registers.length && !escapedFrameArg && inst.kind === "call" ||
+                !["call", "intrinsic", "store-global", "store-ind", "store-far"].includes(inst.kind)) &&
+              !instEffects(inst).defs.some(d => {
+                if (d.kind !== "var") return false;
+                if (d.varId === varId) return true;
+                if (!escapedFrameArg) return false;
+                if (!privateScalar(d.varId)) return true;
+                const owner = [...wideVars].find(([, pair]) => pair.hiVarId === d.varId)?.[0] ?? d.varId;
+                const info = vars.find(v => v.id === owner);
+                // A synthetic conditional result is not a C-visible write.
+                if (info?.declNodeId === 0) return false;
+                // The sibling assignment precedes the conditional; do not
+                // admit writes to real locals/parameters in its arms.
+                return b !== site.block || info?.isParam || inst.kind !== "mov";
+              }));
           const memo = new Map<BlockId, boolean>(), active = new Set<BlockId>();
           const proven = (b: BlockId): boolean => {
             if (active.has(b)) return false;
@@ -2713,7 +4814,15 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
             return answer;
           };
           if (!proven(id)) continue;
-          args[j] = capture.src;
+          if (frameRead && capture.kind === "mov") {
+            args[j] = capture.src;
+            if (save?.kind === "mov") rewritten.set(save, { ...save, src: capture.src });
+          }
+          else {
+            const loads = relocated.get(call) ?? [];
+            loads.push(capture);
+            relocated.set(call, loads);
+          }
           removed.add(capture);
         }
         if (args.some((a, j) => a !== call.args[j])) rewritten.set(call, { ...call, args });
@@ -2721,7 +4830,8 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
     }
     if (removed.size) for (const id of blockOrder) {
       const block = blocks.get(id)!;
-      blocks.set(id, { ...block, insts: block.insts.filter(inst => !removed.has(inst)).map(inst => rewritten.get(inst) ?? inst) });
+      blocks.set(id, { ...block, insts: block.insts.filter(inst => !removed.has(inst))
+        .flatMap(inst => [...relocated.get(inst) ?? [], rewritten.get(inst) ?? inst]) });
     }
   }
 
@@ -2855,7 +4965,336 @@ export function lowerToLir(hir: HirFunction, hints: HintTable, compactWideZero =
     const seed = blockEndShifts.get(pred);
     if (seed?.size) runShiftCse(id, seed);
   }
+  // F54c: keep a sign-extended high word in DX for the staged
+  // long argument and its private wide frame writeback.
+  if (!preservesLegacyLirEncoding(result)) {
+    const uses = valueUses(result);
+    const wideStackArg = (call: Extract<LirInst, { kind: "call" }>, lo: LirVal, hi: LirVal): boolean => {
+      let ai = call.callLayout.registers.length;
+      return call.stackArgBytes?.some(bytes => {
+        const matches = bytes === 4 && sameValue(call.args[ai], lo) && sameValue(call.args[ai + 1], hi);
+        ai += bytes === 4 ? 2 : 1;
+        return matches;
+      }) ?? false;
+    };
+    const stagedWideCall = (call: Extract<LirInst, { kind: "call" }>, parent: LirInst | undefined): boolean =>
+      call.callLayout.cleanup === "callee" && (call.stage === "after-push" ||
+        call.stage === undefined && call.dst?.kind === "vreg" && parent?.kind === "call" &&
+        parent.stage === "after-push" && hints.peek("lir", parent.origin.nodeId, "order") === "rtl" &&
+        parent.args.some(a => sameValue(a, call.dst!)));
+    for (const [id, block] of blocks) {
+      const code = [...block.insts];
+      // An unbound high-word copy used only by the wide save is
+      // redundant when the call already consumes its original source.
+      for (let i = 0; i + 4 < code.length; i++) {
+        const [hi, lo, saveLo, saveHi, call] = code.slice(i, i + 5);
+        if (hi.kind !== "mov" || hi.dst.kind !== "var" || hi.dst.width !== 2 || hi.src.width !== 2 ||
+            lo.kind !== "mov" || lo.dst.kind !== "var" || lo.dst.width !== 2 ||
+            saveLo.kind !== "mov" || saveLo.dst.kind !== "var" || !sameValue(saveLo.src, lo.dst) ||
+            saveHi.kind !== "mov" || saveHi.dst.kind !== "var" || !sameValue(saveHi.src, hi.dst) ||
+            call.kind !== "call" || !stagedWideCall(call, code[i + 5]) ||
+            !wideStackArg(call, lo.src, hi.src) ||
+            [hi, lo, saveLo, saveHi].some(isAddrOfInst) ||
+            sameValue(hi.src, lo.dst) || sameValue(hi.src, saveLo.dst) ||
+            !unhinted(hi)) continue;
+        const highId = hi.dst.varId, lowId = lo.dst.varId;
+        const high = vars.find(v => v.id === highId), low = vars.find(v => v.id === lowId);
+        if (!high || high.isParam || addrTaken.has(highId) || hints.listForNode(high.declNodeId).length ||
+            !low || hints.peek("allocate", low.declNodeId, "loc") !== "di" ||
+            ![...wideVars.values()].some(p => sameValue(saveLo.dst, variable(p.loVarId)) &&
+              sameValue(saveHi.dst, variable(p.hiVarId)) &&
+              hints.peek("allocate", p.declNodeId, "wide") === "stack")) continue;
+        const all = [...blocks.values()];
+        if (all.some(b => termUses(b.term).some(u => sameValue(u, hi.dst)) ||
+              b.insts.some(n => n !== hi && n !== saveHi &&
+                [...instEffects(n).uses, ...instEffects(n).defs].some(v => sameValue(v, hi.dst))))) continue;
+        code[i + 3] = { ...saveHi, src: hi.src };
+        code[i + 4] = { ...call, stage: "after-push" };
+        code.splice(i, 1);
+      }
+      for (let i = 0; i + 1 < code.length; i++) {
+        const ext = code[i], copy = code[i + 1];
+        if (ext.kind !== "sext16to32" || ext.dstHi.kind !== "vreg" || uses.get(ext.dstHi.id) !== 2 ||
+            copy.kind !== "mov" || copy.dst.kind !== "var" || !sameValue(copy.src, ext.dstHi) ||
+            addrTaken.has(copy.dst.varId) || isAddrOfInst(copy) ||
+            [copy.origin.nodeId, copy.hintNodeId].some(n => n !== undefined &&
+              hints.listForNode(n).some(h => h.key !== "loc"))) continue;
+        const dst = copy.dst;
+        const variable = vars.find(v => v.id === dst.varId);
+        if (!variable || hints.peek("allocate", variable.declNodeId, "loc") !== "dx") continue;
+        const callAt = code.findIndex((n, j) => j > i + 1 && n.kind === "call");
+        const call = code[callAt];
+        if (call?.kind !== "call" || call.callLayout.cleanup !== "callee" ||
+            !wideStackArg(call, ext.dstLo, ext.dstHi) ||
+            code.slice(i + 2, callAt).some(n => n.kind !== "mov" || isAddrOfInst(n) ||
+              instEffects(n).defs.some(d => sameValue(d, dst)))) continue;
+        if (!stagedWideCall(call, code[callAt + 1])) continue;
+        code[i] = { ...ext, dstHi: dst };
+        code[callAt] = { ...call, stage: "after-push", args: call.args.map(a => sameValue(a, ext.dstHi) ? dst : a) };
+        code.splice(i + 1, 1);
+      }
+      blocks.set(id, { ...block, insts: code });
+    }
+  }
+  // F53b: two casts of a nonvolatile global far pointer may each
+  // materialize both halves. Remove the unused companion words only in
+  // the contiguous offset-copy / set-ES sequence, so LES can consume
+  // the surviving pair without allocating dead temporary registers.
+  if (!preservesLegacyBodyEncoding(hir)) {
+    const uses = valueUses(result);
+    const deadWord = (n: LirInst) => n.kind === "load-global" &&
+      n.dst.kind === "vreg" && !uses.get(n.dst.id);
+    const soleWord = (d: LirVal, u: LirVal) =>
+      d.kind === "vreg" && uses.get(d.id) === 1 && sameValue(d, u);
+    for (const [id, block] of blocks) {
+      const remove = new Set<LirInst>();
+      for (let i = 0; i + 5 < block.insts.length; i++) {
+        const [lo, unusedHi, copy, unusedLo, hi, set] = block.insts.slice(i, i + 6);
+        if (lo.kind !== "load-global" || unusedHi.kind !== "load-global" ||
+            copy.kind !== "mov" || isAddrOfInst(copy) || unusedLo.kind !== "load-global" ||
+            hi.kind !== "load-global" || set.kind !== "intrinsic" || set.name !== "dos_set_es" ||
+            [lo, unusedHi, unusedLo, hi].some(n => n.volatile || n.width !== 2) ||
+            lo.address < 0 || lo.address > 65532 || unusedLo.address !== lo.address ||
+            hi.address !== lo.address + 2 || unusedHi.address !== hi.address ||
+            !soleWord(lo.dst, copy.src) || !soleWord(hi.dst, set.args[0]) ||
+            !deadWord(unusedHi) || !deadWord(unusedLo) ||
+            [lo, unusedHi, copy, unusedLo, hi, set].some(n =>
+              [n.origin.nodeId, "hintNodeId" in n ? n.hintNodeId : undefined].some(node =>
+                node !== undefined && hints.listForNode(node).some(h => h.key === "form" || h.key === "pad")))) continue;
+        remove.add(unusedHi);
+        remove.add(unusedLo);
+        i += 5;
+      }
+      if (remove.size) blocks.set(id, { ...block, insts: block.insts.filter(n => !remove.has(n)) });
+    }
+  }
+  // F58b: ordinary C assignments `v = (v >> 1) + 1` avoid
+  // nested unsequenced writes. Fold the single-use shift temporary into
+  // its private destination before building the two RTL argument slices.
+  if (!preservesLegacyLirEncoding(result)) {
+    const uses = valueUses(result);
+    for (const [id, block] of blocks) {
+      const code = [...block.insts];
+      for (let i = 4; i < code.length; i++) {
+        const call = code[i];
+        if (call.kind !== "call" || call.indirect || call.stage !== "after-push" ||
+            call.callLayout.registers.length || call.args.length !== 2 ||
+            call.stackArgBytes?.length !== 2 || !call.stackArgBytes.every(w => w === 2) ||
+            hints.peek("lir", call.origin.nodeId, "order") !== "rtl") continue;
+        const [left, right] = call.args;
+        if (sameValue(left, right)) continue;
+        const fold = (s: LirInst, a: LirInst, v: LirVal) => {
+          if (v.kind !== "var" || v.width !== 2 || addrTaken.has(v.varId) ||
+              s.kind !== "shift" || s.dst.kind !== "vreg" || s.dst.width !== 2 || uses.get(s.dst.id) !== 1 ||
+              !sameValue(s.value, v) || s.count.kind !== "imm" || s.count.value !== 1 ||
+              a.kind !== "alu" || a.op !== "+" || !sameValue(a.dst,v) || !sameValue(a.left,s.dst) ||
+              a.right.kind !== "imm" || a.right.value !== 1 || !unhinted(s)) return undefined;
+          const info = vars.find(x => x.id === v.varId);
+          if (!info || !["ax","bx","cx","dx","si","di"].includes(hints.peek("allocate",info.declNodeId,"loc") ?? "")) return undefined;
+          return [{ ...s, dst: v }, { ...a, left: v }] as const;
+        };
+        const l = fold(code[i-4],code[i-3],left), r = fold(code[i-2],code[i-1],right);
+        if (l && r) code.splice(i-4,4,...l,...r);
+      }
+      blocks.set(id, { ...block, insts: code });
+    }
+  }
+  // A signed wide upper saturation of a frame RMW, used as the second
+  // of four RTL word arguments, is a particularly useful Borland idiom.
+  // Normalize only the closed diamond: save the sum first, reload both
+  // words into the conditional result, then overwrite it on the clamp arm.
+  // The other three args must be independent, private scalar frame reads.
+  if (!preservesLegacyLirEncoding(result)) {
+    const counts = valueUses(result);
+    const zero = (v: LirVal) => v.kind === "imm" && v.value === 0;
+    const privateWord = (v: LirVal) => v.kind === "var" && v.width === 2 &&
+      !addrTaken.has(v.varId) && vars.some(x => x.id === v.varId && x.arrayBytes === undefined);
+    const onlyPreds = (id: BlockId, expected: BlockId[]) => {
+      const actual = [...blocks.values()].filter(b => successors(b.term).includes(id)).map(b => b.id);
+      return actual.length === expected.length && expected.every(p => actual.includes(p));
+    };
+    const noTermHint = (t: LirTerm) => [t.origin.nodeId, "compareNodeId" in t ? t.compareNodeId : undefined,
+      "controlNodeId" in t ? t.controlNodeId : undefined].every(n => n === undefined || !hints.listForNode(n).length);
+    const same = sameValue;
+    for (let bi = 0; bi + 5 < blockOrder.length; bi++) {
+      const [headId, signId, lowId, clampId, passId, joinId] = blockOrder.slice(bi, bi + 6);
+      const [head, sign, low, clamp, pass, join] = [headId, signId, lowId, clampId, passId, joinId].map(id => blocks.get(id)!);
+      const [h, s, l] = [head.term, sign.term, low.term];
+      if (h.kind !== "branch-cmp" || h.op !== ">" || !h.signed || !zero(h.right) ||
+          h.trueTarget !== clampId || h.falseTarget !== signId ||
+          s.kind !== "branch-cmp" || s.op !== "<" || !s.signed || !zero(s.right) ||
+          !same(s.left, h.left) || s.trueTarget !== passId || s.falseTarget !== lowId ||
+          l.kind !== "branch-cmp" || l.op !== ">" || l.signed || l.right.kind !== "imm" || l.right.value !== 32767 ||
+          l.trueTarget !== clampId || l.falseTarget !== passId ||
+          ![h,s,l,clamp.term,pass.term].every(noTermHint) || sign.insts.length || low.insts.length ||
+          clamp.term.kind !== "jump" || clamp.term.target !== joinId ||
+          pass.term.kind !== "jump" || pass.term.target !== joinId ||
+          !onlyPreds(signId,[headId]) || !onlyPreds(lowId,[signId]) ||
+          !onlyPreds(clampId,[headId,lowId]) || !onlyPreds(passId,[signId,lowId]) ||
+          !onlyPreds(joinId,[clampId,passId]) || !join.label.startsWith("ternary_merge")) continue;
+      const [pair, writeLo, writeHi] = head.insts.slice(-3);
+      if (pair?.kind !== "alu-pair" || pair.op !== "add" || pair.dstLo.kind !== "vreg" || pair.dstHi.kind !== "vreg" ||
+          counts.get(pair.dstLo.id) !== 2 || counts.get(pair.dstHi.id) !== 3 ||
+          !same(h.left,pair.dstHi) || !same(l.left,pair.dstLo) ||
+          writeLo?.kind !== "mov" || writeHi?.kind !== "mov" ||
+          !same(writeLo.src,pair.dstLo) || !same(writeHi.src,pair.dstHi) ||
+          !same(writeLo.dst,pair.leftLo) || !same(writeHi.dst,pair.leftHi) ||
+          !privateWord(writeLo.dst) || !privateWord(writeHi.dst) ||
+          ![pair,writeLo,writeHi].every(unhinted)) continue;
+      const wide = [...wideVars.values()].find(w =>
+        same(writeLo.dst,variable(w.loVarId)) && same(writeHi.dst,variable(w.hiVarId)));
+      if (!wide || wide.farPointer || hints.peek("allocate",wide.declNodeId,"wide") !== "stack") continue;
+      const [clo,chi] = clamp.insts, [plo,phi] = pass.insts;
+      if (clamp.insts.length !== 2 || pass.insts.length !== 2 ||
+          clo.kind !== "mov" || chi.kind !== "mov" || plo.kind !== "mov" || phi.kind !== "mov" ||
+          clo.src.kind !== "imm" || clo.src.value !== 32767 || !zero(chi.src) ||
+          !same(clo.dst,plo.dst) || !same(chi.dst,phi.dst) ||
+          !same(plo.src,writeLo.dst) || !same(phi.src,writeHi.dst) ||
+          !privateWord(plo.dst) || !privateWord(phi.dst) ||
+          ![clo,chi,plo,phi].every(unhinted)) continue;
+      const logicLo = plo.dst, logicHi = phi.dst;
+      if (![logicLo,logicHi].every(v => v.kind === "var" && vars.some(x => x.id === v.varId && x.declNodeId === 0))) continue;
+      const [saveLo, saveHi, castOrCall, maybeCall] = join.insts;
+      if (saveLo?.kind !== "mov" || saveHi?.kind !== "mov" ||
+          !same(saveLo.dst,writeLo.dst) || !same(saveHi.dst,writeHi.dst) ||
+          !same(saveLo.src,logicLo) || !same(saveHi.src,logicHi) || ![saveLo,saveHi].every(unhinted)) continue;
+      const cast = castOrCall?.kind === "mov" ? castOrCall : undefined;
+      const call = cast ? maybeCall : castOrCall;
+      if (call?.kind !== "call" || call.indirect || call.dst || call.dstHi || call.stage !== "after-push" ||
+          call.callLayout.registers.length || call.callLayout.cleanup !== "caller" ||
+          call.args.length !== 4 || call.callLayout.stackBytes !== 8 ||
+          hints.peek("lir",call.origin.nodeId,"order") !== "rtl" ||
+          hints.listForNode(call.origin.nodeId).some(h => h.key !== "order" && h.key !== "stage") ||
+          call.argNodeIds?.some(id => id !== undefined && hints.listForNode(id).length) ||
+          !same(call.args[1],cast ? cast.dst : logicLo) ||
+          cast && (!unhinted(cast) || !same(cast.src,logicLo) || cast.dst.kind !== "vreg" || counts.get(cast.dst.id) !== 1) ||
+          ![call.args[2],call.args[3]].every(privateWord) ||
+          call.args.slice(2).some(a => same(a,writeLo.dst) || same(a,writeHi.dst) || same(a,logicLo) || same(a,logicHi))) continue;
+      // Match the complete read-only signed-byte/shift/CWD RHS slice.
+      let start = head.insts.length - 7;
+      const [load,ext,shift,cwd] = head.insts.slice(start,start+4);
+      if (load?.kind !== "load-ind" || load.volatile || load.width !== 1 ||
+          ext?.kind !== "extend" || ext.mode !== "sext" || !same(ext.src,load.dst) ||
+          shift?.kind !== "shift" || shift.op !== "shl" || shift.count.kind !== "imm" || !same(shift.value,ext.dst) ||
+          cwd?.kind !== "sext16to32" || !same(cwd.src,shift.dst) ||
+          !same(cwd.dstLo,pair.rightLo) || !same(cwd.dstHi,pair.rightHi) ||
+          ![load,ext,shift,cwd].every(n => unhinted(n) && instEffects(n).defs.every(d => d.kind === "vreg"))) continue;
+      const base = head.insts[start-1];
+      if (base?.kind === "load-global" && !base.volatile && base.width === 2 && base.dst.kind === "vreg" && same(base.dst,load.addr) && unhinted(base)) start--;
+      else if (load.addr.kind !== "var") continue;
+      let first = call.args[0], removeCapture = false;
+      if (first.kind === "vreg") {
+        const capture = head.insts[start-1];
+        if (capture?.kind !== "mov" || !same(capture.dst,first) ||
+            counts.get(first.id) !== 1 || !unhinted(capture) || !privateWord(capture.src)) continue;
+        first = capture.src;
+        removeCapture = true;
+      }
+      if (!privateWord(first) || [writeLo.dst,writeHi.dst,logicLo,logicHi].some(v => same(v,first))) continue;
+      // No alternate definitions of the conditional result may exist.
+      if ([...blocks.values()].some(b => b.insts.some(n => ![clo,chi,plo,phi].includes(n as typeof clo) &&
+          instEffects(n).defs.some(d => same(d,logicLo) || same(d,logicHi))))) continue;
+      const origin = { ...h.origin, nodeId: 0 };
+      const testHi: LirInst = { kind:"alu", op:"|", dst:logicHi, left:logicHi, right:logicHi, evalOrder:"ltr", origin };
+      const clearHi: LirInst = { kind:"alu", op:"-", dst:logicHi, left:logicHi, right:logicHi, evalOrder:"ltr", origin };
+      saturationSignTests.add(testHi);
+      saturationReloadRegs.set(plo,"ax");
+      saturationReloadRegs.set(phi,"dx");
+      const prefix = head.insts.slice(0,start - (removeCapture ? 1 : 0));
+      const newCall = { ...call, stage: "before-push" as const, args:[first,{...logicLo,signed:call.args[1].signed},call.args[2],call.args[3]] };
+      saturationCalls.set(newCall,{entry:headId,before:prefix.length});
+      blocks.set(headId,{...head,insts:[...prefix,...head.insts.slice(start),plo,phi,testHi],
+        term:{...h,op:"<",left:logicHi,trueTarget:joinId,falseTarget:signId}});
+      blocks.set(signId,{...sign,term:{...s,op:">",left:logicHi,trueTarget:clampId,falseTarget:lowId,reuseWideFlags:true}});
+      blocks.set(lowId,{...low,term:{...l,left:logicLo,falseTarget:joinId}});
+      blocks.set(clampId,{...clamp,insts:[clearHi,clo]});
+      blocks.delete(passId);
+      blockOrder.splice(bi+4,1);
+      blocks.set(joinId,{...join,insts:[saveLo,saveHi,newCall,...join.insts.slice(cast ? 4 : 3)]});
+    }
+  }
   addrTakenByFunc.set(result, addrTaken);
-  if (preservesLegacyBodyEncoding(hir)) legacyBodyLirs.add(result);
+  // A sequence of private word pops immediately followed by a call that
+  // consumes those words in exactly the same order is a no-op stack round
+  // trip. Keep the words on the outgoing stack instead. The typed ABI
+  // remains intact, so the MIR verifier checks every argument slot and
+  // caller/callee cleanup as usual. No argument evaluation or addressable
+  // local may intervene between the pops and the call.
+  if (!preservesLegacyLirEncoding(result)) {
+    const all = [...blocks.values()].flatMap(b => b.insts);
+    const usesOf = (v: LirVal) => all.reduce((n, i) =>
+      n + instEffects(i).uses.filter(u => sameValue(u, v)).length, 0) +
+      [...blocks.values()].reduce((n, b) => n + termUses(b.term).filter(u => sameValue(u, v)).length, 0);
+    const predecessors = new Map<BlockId, Set<BlockId>>();
+    for (const [id, block] of blocks) for (const target of successors(block.term)) {
+      const incoming = predecessors.get(target) ?? new Set<BlockId>();
+      incoming.add(id);
+      predecessors.set(target, incoming);
+    }
+    for (const [id, block] of blocks) {
+      const code = [...block.insts];
+      for (let i = 0; i < code.length; i++) {
+        const call = code[i];
+        if (call.kind !== "call" || call.indirect || call.stage !== "after-push" ||
+            hints.listForNode(call.origin.nodeId).some(h => h.key !== "stage" && h.key !== "order") ||
+            !call.stackArgBytes?.length || call.stackArgBytes.some(w => w !== 2 && w !== 1)) continue;
+        const first = call.callLayout.registers.length;
+        const count = call.args.length - first;
+        if (count !== call.stackArgBytes.length || i < count * 2) continue;
+        const start = i - count * 2;
+        const pops = code.slice(start, i);
+        if (!pops.every(unhinted)) continue;
+        // A shared call tail may receive its explicit argument snapshots
+        // from several predecessor blocks. Prove that every incoming path
+        // supplies the required words, without crossing another stack
+        // consumer or borrowing an unrelated saved frame. Unproven cycles
+        // and the entry edge are conservative failures.
+        const visiting = new Set<string>();
+        const memo = new Map<string, boolean>();
+        const stagedOnAllPaths = (blockId: BlockId, before: number, needed: number): boolean => {
+          const insts = blockId === id ? code : blocks.get(blockId)!.insts;
+          for (let j = before - 1; j >= 0; j--) {
+            const n = insts[j];
+            if (prePushedCalls.has(n)) return false;
+            if (n.kind !== "intrinsic") continue;
+            if (n.name === "dos_stack_pop16" || n.name === "dos_push_ds" || n.name === "dos_pop_ds") return false;
+            if (n.name === "dos_stack_push16" && --needed === 0) return true;
+          }
+          if (blockId === hir.entryBlock) return false;
+          const key = `${blockId}:${needed}`;
+          if (memo.has(key)) return memo.get(key)!;
+          if (visiting.has(key)) return false;
+          visiting.add(key);
+          const incoming = predecessors.get(blockId);
+          const valid = !!incoming?.size && [...incoming].every(pred =>
+            stagedOnAllPaths(pred, (pred === id ? code : blocks.get(pred)!.insts).length, needed));
+          visiting.delete(key);
+          memo.set(key, valid);
+          return valid;
+        };
+        if (!stagedOnAllPaths(id, start, count)) continue;
+        let valid = true;
+        for (let k = 0; k < count; k++) {
+          const pop = pops[k * 2], save = pops[k * 2 + 1], arg = call.args[first + k];
+          const v = arg.kind === "var" ? vars.find(v => v.id === arg.varId) : undefined;
+          if (pop.kind !== "intrinsic" || pop.name !== "dos_stack_pop16" || !pop.dst ||
+              pop.dst.kind !== "vreg" || usesOf(pop.dst) !== 1 ||
+              (save.kind !== "mov" && !(save.kind === "extend" && save.mode === "trunc" && arg.width === 1)) ||
+              !sameValue(save.src, pop.dst) || !sameValue(save.dst, arg) ||
+              !v || v.isParam || addrTaken.has(v.id) || hints.listForNode(v.declNodeId).length ||
+              usesOf(arg) !== 1 || all.filter(n => instEffects(n).defs.some(d => sameValue(d,arg))).length !== 1) {
+            valid = false; break;
+          }
+        }
+        if (!valid) continue;
+        const indices = new Set(Array.from({length:count}, (_,k) => first+k));
+        const staged = {...call, stage: "before-push" as const, args:call.args.map((a,k) => indices.has(k) ? imm(0, a) : a)};
+        prePushedCalls.set(staged, indices);
+        code.splice(start, count * 2 + 1, staged);
+        i = start;
+      }
+      blocks.set(id, {...block,insts:code});
+    }
+  }
   return result;
 }

@@ -20,6 +20,7 @@ export interface HintValueMap {
     | "si:cx" | "cx:si" | "di:cx" | "cx:di"
     | "si:bx" | "bx:si" | "di:bx" | "bx:di"
     | "dx:cx" | "cx:dx" | "bx:ax" | "ax:bx" | "cx:ax" | "ax:cx" | "si:ax" | "di:ax"
+    | "ax:si" | "ax:di" | "dx:si" | "dx:di" | "dx:bx"
     | "stack" | "stack:si" | "stack:di";
   seg: "reuse" | "reload" | "es" | "ds";
   form:
@@ -40,31 +41,42 @@ export interface HintValueMap {
     | "shl1"
     | "add-self"
     | "lea"
+    | "lea-imm16"
     | "moffs"
     | "imul"
     | "shift"
     | "shift-add"
+    | "cwd"
     | "neg"
     | "not-inc"
     | "far"
+    | "les"
     | "switch-head"
     | "cache-index"
     | "share-tail"
     | "shared-call"
+    | "shared-call-anchor"
+    | "shared-call-keep-sp"
+    | "shared-call-reset-sp"
     | "reset-sp"
     | "keep-sp"
     | "wide-copy"
+    | "wide-inc"
     | "rmw"
     | "no-cld"
+    | "unroll"
+    | "unroll-no-cld"
     | "reuse-zero"
-    | "div8";
+    | "div8"
+    | "byte-shift";
+  anchor: "first" | "here";
   flags: "reuse";
   stage: "before-push" | "after-push";
   loop: "top-test" | "bottom-test" | "guarded-bottom";
   polarity: "fallthrough-then" | "fallthrough-else";
   switch: "dense" | "chain" | "dec-chain";
   branch: "short" | "near";
-  order: "ltr" | "rtl";
+  order: "ltr" | "rtl" | "hi-first";
   pad: "nop" | "nop2" | "nop3";
   init: "uninit";
 }
@@ -112,6 +124,7 @@ export const HINT_SCHEMA: { readonly [K in HintKey]: HintSpec<K> } = Object.free
       "si:cx", "cx:si", "di:cx", "cx:di",
       "si:bx", "bx:si", "di:bx", "bx:di",
       "dx:cx", "cx:dx", "bx:ax", "ax:bx", "cx:ax", "ax:cx", "si:ax", "di:ax",
+      "ax:si", "ax:di", "dx:si", "dx:di", "dx:bx",
       "stack", "stack:si", "stack:di",
     ] as const),
   }),
@@ -143,25 +156,41 @@ export const HINT_SCHEMA: { readonly [K in HintKey]: HintSpec<K> } = Object.free
       "shl1",
       "add-self",
       "lea",
+      "lea-imm16",
       "moffs",
       "imul",
       "shift",
       "shift-add",
+      "cwd",
       "neg",
       "not-inc",
       "far",
+      "les",
       "switch-head",
       "cache-index",
       "share-tail",
       "shared-call",
+      "shared-call-anchor",
+      "shared-call-keep-sp",
+      "shared-call-reset-sp",
       "reset-sp",
       "keep-sp",
       "wide-copy",
+      "wide-inc",
       "rmw",
       "no-cld",
+      "unroll",
+      "unroll-no-cld",
       "reuse-zero",
       "div8",
+      "byte-shift",
     ] as const),
+  }),
+  anchor: Object.freeze({
+    key: "anchor",
+    owner: "select",
+    targets: Object.freeze(["expr", "stmt", "control"] as const),
+    values: Object.freeze(["first", "here"] as const),
   }),
   flags: Object.freeze({
     key: "flags",
@@ -202,13 +231,13 @@ export const HINT_SCHEMA: { readonly [K in HintKey]: HintSpec<K> } = Object.free
   order: Object.freeze({
     key: "order",
     owner: "lir",
-    targets: Object.freeze(["expr"] as const),
-    values: Object.freeze(["ltr", "rtl"] as const),
+    targets: Object.freeze(["expr", "decl", "stmt"] as const),
+    values: Object.freeze(["ltr", "rtl", "hi-first"] as const),
   }),
   pad: Object.freeze({
     key: "pad",
     owner: "select",
-    targets: Object.freeze(["stmt", "control", "function"] as const),
+    targets: Object.freeze(["stmt", "control", "function", "expr"] as const),
     values: Object.freeze(["nop", "nop2", "nop3"] as const),
   }),
   init: Object.freeze({
@@ -318,14 +347,15 @@ export class HintTable {
     }
     for (const h of hints) {
       const spec = HINT_SCHEMA[h.key];
-      if (!spec.targets.includes(targetKind)) {
+      const targets = h.key === "order" && h.value !== "hi-first" ? ["expr"] as const : spec.targets;
+      if (!(targets as readonly HintTargetKind[]).includes(targetKind)) {
         failV2({
           code: "HINT_MISATTACHED",
           pass: "hints",
           message: `hint '${h.key}=${h.value}' cannot attach to ${targetKind} node`,
           span: h.span,
           nodeId,
-          alternatives: spec.targets,
+          alternatives: targets,
         });
       }
       if (nodeMap.has(h.key)) {

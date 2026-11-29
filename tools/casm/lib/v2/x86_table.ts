@@ -68,10 +68,20 @@ export function validateTypedIntrinsic(inst: MirInst, prior?: MirInst): string |
     case "lodsb":
     case "stosb":
     case "stosw":
+    case "outsb":
+    case "insb":
       return inst.op === tag && inst.operands.length === 0 && inst.encoding === undefined ? undefined : bad;
+    case "rep-outsb":
+      return inst.op === "outsb" && inst.operands.length === 0 &&
+        inst.encoding?.rep === "rep" && Object.keys(inst.encoding).length === 1 ? undefined : bad;
     case "repne-scasb":
       return inst.op === "scasb" && inst.operands.length === 0 &&
         inst.encoding?.rep === "repne" && Object.keys(inst.encoding).length === 1 ? undefined : bad;
+    case "shr-round8":
+      return inst.op === "shr" && inst.operands.length === 2 && (d?.kind === "reg8" || d?.kind === "mem" && d.width === 1) &&
+        (s?.kind === "reg8" && s.reg === "cl" ||
+         s?.kind === "imm" && Number.isInteger(s.value) && s.value >= 1 && s.value <= 8) &&
+        inst.encoding === undefined ? undefined : bad;
     case "adc16": case "sbb16": case "rcl16": case "rcr16": {
       if (inst.op !== tag.slice(0,-2) || inst.operands.length !== 2 || !wordReg(d) || inst.encoding?.rep) return bad;
       const rotate = tag === "rcl16" || tag === "rcr16";
@@ -470,6 +480,11 @@ export function describeMirInst(inst: MirInst): MirInstEffects {
         } else {
           clobbersFlags = ["CF", "OF"];
         }
+      } else if (inst.typedIntrinsic === "shr-round8") {
+        // The typed intrinsic requires a count in 1..8. CF is exactly
+        // the last bit shifted out; OF is not generally defined.
+        writesFlags = ["CF"];
+        clobbersFlags = ["ZF", "SF", "OF"];
       } else if (s?.kind === "imm" && s.value === 1) {
         writesFlags = ALL_ARITH_FLAGS;
       } else {
@@ -681,6 +696,21 @@ export function describeMirInst(inst: MirInst): MirInstEffects {
       }
       readsFlags = ["DF"];
       memRead = true;
+      break;
+    }
+
+    case "insb":
+    case "insw": {
+      addLanes(reads, "di");
+      addLanes(reads, "dx");
+      addLanes(reads, "es");
+      addLanes(writes, "di");
+      if (inst.encoding?.rep) {
+        addLanes(reads, "cx");
+        addLanes(writes, "cx");
+      }
+      readsFlags = ["DF"];
+      memWrite = true;
       break;
     }
 

@@ -108,7 +108,7 @@ prettyHandlers.set("func", (children, ctx, indent, opts, recurse) => {
   const registerLocals = (childOpt(children, "reg-locals") ?? "").split(",").map(p => p.trim()).filter(Boolean);
   const rawRegisterLocals = (childOpt(children, "raw-reg-locals") ?? "").split(",").map(p => p.trim()).filter(Boolean);
   ctx.func = new FuncContext(name, params, locals,
-    isNumericLocals ? parseInt(localStr.trim(), 10) : 0, returnsVar, framed, savedRegs, ctx.funcRegisterArgs.get(name) ?? [], spillArgs, registerLocals, ctx.funcReturnTypes.get(name), ctx.funcCallLayouts.get(name), ctx.funcFarPointerReturns.get(name), rawRegisterLocals, ctx.funcStructPairReturns.get(name));
+    isNumericLocals ? parseInt(localStr.trim(), 10) : 0, returnsVar, framed, savedRegs, ctx.funcRegisterArgs.get(name) ?? [], spillArgs, registerLocals, ctx.funcReturnTypes.get(name), ctx.funcCallLayouts.get(name), ctx.funcFarPointerReturns.get(name), rawRegisterLocals, ctx.funcStructPairReturns.get(name), children.some(c => c.kind === "tag" && c.name === "c" && c.children.some(n => n.kind === "line" && n.fromCSurface)));
 
   // Collect notes and see-refs
   const notes: string[] = [];

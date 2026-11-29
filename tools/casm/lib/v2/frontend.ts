@@ -78,7 +78,7 @@ function lex(source: string, file: string): Token[] {
 }
 
 const types = new Set([
-  "void", "int8_t", "uint8_t", "int16_t", "uint16_t", "int", "short", "unsigned", "signed", "const",
+  "void", "int8_t", "uint8_t", "int16_t", "uint16_t", "intptr_t", "uintptr_t", "far_uintptr_t", "int", "short", "unsigned", "signed", "const",
   "long", "int32_t", "uint32_t", "int64_t", "uint64_t", "struct", "union", "enum", "float", "double", "char",
   "volatile", "_Bool", "bool",
 ]);
@@ -130,13 +130,15 @@ class Parser {
     return node;
   }
 
-  // These two call forms describe the actual ABI operation, not the
-  // surrounding discarded expression or return statement. Preserve all
+  // These call forms describe the actual call or intrinsic operation, not
+  // the surrounding discarded expression or return statement. Preserve all
   // other statement-level hints and apply ordinary duplicate checking.
   private callStatementHints(expr: AstExpr | undefined, hints: readonly ParsedHint[]): ParsedHint[] {
     if (expr?.kind !== "call") return [...hints];
     const callHints = hints.filter(h =>
-      (h.key === "form" && (h.value === "reset-sp" || h.value === "sub-zero" || h.value === "no-cld")) ||
+      (h.key === "form" && (h.value === "reset-sp" || h.value === "sub-zero" || h.value === "no-cld" || h.value === "unroll" || h.value === "unroll-no-cld" ||
+        h.value === "shared-call-keep-sp" || h.value === "shared-call-reset-sp" ||
+        (expr.callee === "dos_es_store16" && (h.value === "inc" || h.value === "dec")))) ||
       (h.key === "seg" && h.value === "reuse"));
     this.attach(expr, "expr", callHints);
     return hints.filter(h => !callHints.includes(h));
@@ -151,10 +153,10 @@ class Parser {
       case "void": type = VOID_TYPE; break;
       case "int8_t": type = INT8_TYPE; break;
       case "uint8_t": type = UINT8_TYPE; break;
-      case "int16_t": case "int": type = INT16_TYPE; break;
-      case "uint16_t": type = UINT16_TYPE; break;
+      case "int16_t": case "intptr_t": case "int": type = INT16_TYPE; break;
+      case "uint16_t": case "uintptr_t": type = UINT16_TYPE; break;
       case "int32_t": type = INT32_TYPE; break;
-      case "uint32_t": type = UINT32_TYPE; break;
+      case "uint32_t": case "far_uintptr_t": type = UINT32_TYPE; break;
       case "long": this.match("int"); type = INT32_TYPE; break;
       case "struct": type = makeStructType(this.name()); break;
       case "char": type = INT8_TYPE; break;

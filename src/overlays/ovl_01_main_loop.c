@@ -1,2564 +1,4631 @@
-/* VROOMM module 01 — main map turn loop, keyboard/mouse dispatch, unit orders,
- * tutorials, options dialogs, and cheat/debug menu commands (15,632 bytes).
- * Portable C89/C99 source; original byte-verified CASM disassembly remains in ovl_01.casm. */
+/* Standalone C99 source for overlay 01 (main map turn loop, keyboard/mouse
+ * dispatch, unit orders, tutorials, options dialogs, and debug commands).
+ * Original module payload: 15,632 bytes at file offset 0x20EE0.
+ * CASM directives retain the original 8086 encodings and link addresses.
+ * Register temporaries and shared branch tails are retained where required. */
 
-#include "portable_casm.h"
+#ifdef __CASM__
+#include "overlay_stubs.casm"
+#else
 #include "overlay_stubs.h"
+#endif
+#include "../defs/casm_idioms.h"
+#include "../defs/viceroy_enums.h"
+#include "../defs/viceroy_types.h"
 
-/* Module-local structures for DS tables (original DS offsets noted below). */
-struct Ovl01UnitTypeDesc {
-    uint16_t name_id;
-    uint8_t reserved_02[5];
-    uint8_t cargo_capacity;
-    uint8_t reserved_08[6];
+#ifndef __CASM__
+/* The flag-taking resident entry is also used by overlay 30. */
+extern void ovl30_atexit_push_or_dispatch(int16_t flag);
+#endif
+
+/* @casm-mem addr=0x3144 */
+extern uint8_t unit_x_by_offset[];
+
+/* @casm-mem addr=0x3145 */
+extern uint8_t unit_y_by_offset[];
+
+/* @casm-mem addr=0x97C0 */
+extern int16_t cargo_name_table[];
+
+/* @casm-stub addr=0x0070 seg=0x0000 cc=near-caller */
+extern void ovl01_show_unit_tutorial_near(void);
+
+/* Unit order values stored in Unit.order and dispatched by the turn loop. */
+enum Ovl01UnitOrder {
+  OVL01_ORDER_NONE = 0,
+  OVL01_ORDER_WAIT = 1,
+  OVL01_ORDER_TRADE_ROUTE = 2,
+  OVL01_ORDER_MOVE_TO = 3,
+  OVL01_ORDER_FORTIFY = 5,
+  OVL01_ORDER_BUILD_COLONY = 7,
+  OVL01_ORDER_CLEAR_FOREST = 8,
+  OVL01_ORDER_BUILD_ROAD = 9
 };
 
-struct Ovl01TerrainProps {
-    uint8_t reserved_00[3];
-    uint8_t has_yield;
-    uint8_t reserved_04[12];
-};
+/* DS string addresses used by the build-version display. */
+/* @casm-mem addr=0x080C */
+extern uint8_t build_version_text[];
+/* @casm-mem addr=0x0810 */
+extern uint8_t build_date_text[];
 
-struct Ovl01ProfessionName {
-    uint16_t name_id;
-    uint8_t reserved_02[6];
-};
+/* @casm-mem addr=0x00A4 */
+extern int16_t ovl01_audio_option_3;
 
-struct Ovl01DebugMarker {
-    int8_t x;
-    int8_t y;
-    int8_t color;
-    int8_t value;
-};
+/* @casm-mem addr=0x017C */
+extern int16_t ovl01_scroll_x_tile;
 
-struct Ovl01NativeTribeRecord {
-    uint8_t reserved_00;
-    uint8_t flags;
-    uint8_t reserved_02[76];
-};
+/* @casm-mem addr=0x017E */
+extern int16_t ovl01_scroll_y_tile;
 
-/* DS-resident globals and string literals (original DS offsets noted in comments). */
-extern int16_t ovl01_audio_option_3;                 /* DS:0x00A4 */
-extern int16_t ovl01_scroll_x_tile;                  /* DS:0x017C */
-extern int16_t ovl01_scroll_y_tile;                  /* DS:0x017E */
-extern uint8_t ovl01_tile_shift;                     /* DS:0x0184 */
-extern int16_t ovl01_zoom_level;                     /* DS:0x0184 */
-extern int16_t ovl01_scroll_page_step;               /* DS:0x0188 */
-extern int16_t ovl01_palette_cycling_disabled;       /* DS:0x0372 */
-extern uint8_t ovl01_build_version_text[];           /* DS:0x080C */
-extern uint8_t ovl01_build_date_text[];              /* DS:0x0810 */
-extern int16_t ovl01_quit_to_title_flag;             /* DS:0x0826 */
-extern int16_t ovl01_cursor_sprite_lo;               /* DS:0x083A */
-extern int16_t ovl01_cursor_sprite_hi;               /* DS:0x083C */
-extern uint32_t ovl01_unit_sprite_sheet;             /* DS:0x083E */
-extern int16_t ovl01_debug_option_mask;              /* DS:0x0894 */
-extern struct Ovl10Dialog *ovl01_menu_dialog;        /* DS:0x0896 */
-extern uint8_t *ovl01_debug_dialog_bytes;            /* DS:0x0896 */
-extern uint8_t ovl01_game_file[];                    /* DS:0x087C "GAME" */
-extern uint8_t ovl01_key_landho[];                   /* DS:0x08A2 "LANDHO" */
-extern uint8_t ovl01_key_landho_tip[];               /* DS:0x08A9 */
-extern uint8_t ovl01_key_tip_first_turn[];           /* DS:0x08B3 */
-extern uint8_t ovl01_key_tip_ship[];                 /* DS:0x08BD */
-extern uint8_t ovl01_key_tip_pioneer[];              /* DS:0x08C8 */
-extern uint8_t ovl01_key_tip_soldier[];              /* DS:0x08D3 */
-extern uint8_t ovl01_key_tip_colonist[];             /* DS:0x08DE */
-extern uint8_t ovl01_key_tip_site[];                 /* DS:0x08E9 */
-extern uint8_t ovl01_key_tip_native_skill[];         /* DS:0x08F3 */
-extern uint8_t ovl01_key_tip_road[];                 /* DS:0x08FD */
-extern uint8_t ovl01_key_tip_clear[];                /* DS:0x0907 */
-extern uint8_t ovl01_key_tip_convert[];              /* DS:0x0912 */
-extern uint8_t ovl01_debug_file_91d[];               /* DS:0x091D */
-extern uint8_t ovl01_debug_section_922[];            /* DS:0x0922 */
-extern uint8_t ovl01_key_overboard[];                /* DS:0x0928 "OVERBOARD" */
-extern uint8_t ovl01_key_fortify_war[];              /* DS:0x0932 */
-extern uint8_t ovl01_key_already_cleared[];          /* DS:0x093D */
-extern uint8_t ovl01_key_indianforest[];             /* DS:0x0944 "INDIANFOREST" */
-extern uint8_t ovl01_key_bought_forest[];            /* DS:0x0951 */
-extern uint8_t ovl01_key_already_road[];             /* DS:0x095D */
-extern uint8_t ovl01_key_indianroad[];               /* DS:0x0964 "INDIANROAD" */
-extern uint8_t ovl01_key_bought_road[];              /* DS:0x096F */
-extern uint8_t ovl01_key_europenotleave_97b[];       /* DS:0x097B */
-extern uint8_t ovl01_key_nocolonieseither[];         /* DS:0x098A "NOCOLONIESEITHER" */
-extern uint8_t ovl01_key_seacolony[];                /* DS:0x099B "SEACOLONY" */
-extern uint8_t ovl01_key_toonear[];                  /* DS:0x09A5 "TOONEAR" */
-extern uint8_t ovl01_key_toomountain[];              /* DS:0x09AD "TOOMOUNTAIN" */
-extern uint8_t ovl01_key_toonearbuild[];             /* DS:0x09B9 "TOONEARBUILD" */
-extern uint8_t ovl01_key_inland_warn[];              /* DS:0x09C6 */
-extern uint8_t ovl01_key_poor_site_warn[];           /* DS:0x09CD */
-extern uint8_t ovl01_key_no_wood_warn[];             /* DS:0x09D9 */
-extern uint8_t ovl01_key_toomanycolonies[];          /* DS:0x09E5 "TOOMANYCOLONIES" */
-extern uint8_t ovl01_key_ship_unloaded[];            /* DS:0x09F5 */
-extern uint8_t ovl01_key_suredisband_a01[];          /* DS:0x0A01 "SUREDISBAND" */
-extern uint8_t ovl01_key_suredisband_a0d[];          /* DS:0x0A0D "SUREDISBAND" */
-extern uint8_t ovl01_str_open_paren[];               /* DS:0x0A19 */
-extern uint8_t ovl01_str_close_paren[];              /* DS:0x0A1C */
-extern uint8_t ovl01_key_europenotleave_a1e[];       /* DS:0x0A1E */
-extern uint8_t ovl01_key_no_trade_routes[];          /* DS:0x0A2D */
-extern uint8_t ovl01_key_pick_route[];               /* DS:0x0A37 */
-extern uint8_t ovl01_debug_memory_file[];            /* DS:0x0A43 */
-extern uint8_t ovl01_debug_memory_section[];         /* DS:0x0A4A */
-extern uint8_t ovl01_city_search_text[];             /* DS:0x0A50 */
-extern uint8_t ovl01_city_search_key[];              /* DS:0x0A51 */
-extern uint8_t ovl01_key_nocity[];                   /* DS:0x0A5A */
-extern uint8_t ovl01_key_gameoptions[];              /* DS:0x0A61 "GAMEOPTIONS" */
-extern uint8_t ovl01_key_colonyoptions[];            /* DS:0x0A6D "COLONYOPTIONS" */
-extern uint8_t ovl01_key_soundoptions[];             /* DS:0x0A7B */
-extern uint8_t ovl01_key_pickmusic[];                /* DS:0x0A88 "PICKMUSIC" */
-extern uint8_t ovl01_key_music_group_a[];            /* DS:0x0A92 */
-extern uint8_t ovl01_key_music_group_b[];            /* DS:0x0AA3 */
-extern uint8_t ovl01_key_music_group_c[];            /* DS:0x0AB0 */
-extern uint8_t ovl01_debug_options_file[];           /* DS:0x0ABB */
-extern uint8_t ovl01_debug_options_section[];        /* DS:0x0AC3 */
-extern uint8_t ovl01_key_retire_confirm[];           /* DS:0x0AC9 */
-extern uint8_t ovl01_key_quit_confirm[];             /* DS:0x0AD0 */
-extern uint8_t ovl01_key_europe_war_block[];         /* DS:0x0AD4 */
-extern uint8_t ovl01_debug_europe_file[];            /* DS:0x0AE3 */
-extern uint8_t ovl01_debug_europe_section[];         /* DS:0x0AED */
-extern uint8_t ovl01_debug_report_file[];            /* DS:0x0AF3 */
-extern uint8_t ovl01_debug_report_section[];         /* DS:0x0AFD */
-extern uint8_t ovl01_debug_indep_file[];             /* DS:0x0B03 */
-extern uint8_t ovl01_debug_indep_section[];          /* DS:0x0B0A */
-extern uint8_t ovl01_debug_unit_war_file[];          /* DS:0x0B10 */
-extern uint8_t ovl01_debug_unit_war_section[];       /* DS:0x0B18 */
-extern uint8_t ovl01_debug_unit_file[];              /* DS:0x0B1E */
-extern uint8_t ovl01_debug_unit_section[];           /* DS:0x0B25 */
-extern uint8_t ovl01_debug_ship_file[];              /* DS:0x0B2B */
-extern uint8_t ovl01_debug_ship_section[];           /* DS:0x0B31 */
-extern uint8_t ovl01_debug_owner_file[];             /* DS:0x0B37 */
-extern uint8_t ovl01_debug_owner_section[];          /* DS:0x0B3F */
-extern uint8_t ovl01_debug_owner_war_file[];         /* DS:0x0B45 */
-extern uint8_t ovl01_debug_owner_war_section[];      /* DS:0x0B4E */
-extern uint8_t ovl01_debug_reveal_file[];            /* DS:0x0B54 */
-extern uint8_t ovl01_debug_reveal_section[];         /* DS:0x0B5C */
-extern uint8_t ovl01_debug_human_file[];             /* DS:0x0B62 */
-extern uint8_t ovl01_debug_human_section[];          /* DS:0x0B6B */
-extern uint8_t ovl01_debug_ai_only_file[];           /* DS:0x0B71 */
-extern uint8_t ovl01_debug_ai_only_section[];        /* DS:0x0B79 */
-extern uint8_t ovl01_debug_sound_file[];             /* DS:0x0B7F */
-extern uint8_t ovl01_debug_sound_section[];          /* DS:0x0B85 */
-extern uint8_t ovl01_key_dosyes[];                   /* DS:0x0B8B "DOSYES" */
-extern int16_t ovl01_cheat_key_stage;                /* DS:0x0B92 */
-extern uint8_t ovl01_drag_move_active;               /* DS:0x0B94 */
-extern int16_t ovl01_alt_tap_armed;                  /* DS:0x0B96 */
-extern int16_t ovl01_unit_flash_enabled;             /* DS:0x1EA2 */
-extern int16_t ovl01_dialog_tribe_context;           /* DS:0x1F5C */
-extern int16_t ovl01_status_message_index;           /* DS:0x1F5E */
-extern uint8_t *ovl01_dialog_theme_ptr;              /* DS:0x268A */
-extern int16_t ovl01_heap_mark_27b2;                 /* DS:0x27B2 */
-extern uint8_t ovl01_ctype_flags[];                  /* DS:0x27ED */
-extern uint32_t ovl01_mouse_press_tick;              /* DS:0x2D0A */
-extern uint16_t ovl01_str_id_free_colonist;          /* DS:0x2DC0 */
-extern uint16_t ovl01_str_id_specialist;             /* DS:0x2DC2 */
-extern uint16_t ovl01_str_id_cancel;                 /* DS:0x2DFA */
-extern struct Ovl01TerrainProps ovl01_terrain_props[]; /* DS:0x2F78 */
-extern struct Ovl01UnitTypeDesc ovl01_unit_type_descs[]; /* DS:0x5230 */
-extern uint8_t ovl01_tutorial_flags_0;               /* DS:0x5380 */
-extern uint8_t ovl01_tutorial_flags_1;               /* DS:0x5381 */
-extern uint8_t ovl01_options_lo;                     /* DS:0x5382 */
-extern uint8_t ovl01_options_hi;                     /* DS:0x5383 */
-extern uint8_t ovl01_colony_options_lo;              /* DS:0x5384 */
-extern uint16_t ovl01_colony_options_word;           /* DS:0x5384 */
-extern uint8_t ovl01_colony_options_hi;              /* DS:0x5385 */
-extern uint8_t ovl01_tutorial_flags_6;               /* DS:0x5386 */
-extern uint8_t ovl01_tutorial_flags_7;               /* DS:0x5387 */
-extern int16_t ovl01_unit_selection_mode;            /* DS:0x5390 */
-extern int16_t ovl01_active_nation_word;             /* DS:0x5394 */
-extern int16_t ovl01_view_nation_word;               /* DS:0x5396 */
-extern int16_t ovl01_debug_reveal_all;               /* DS:0x53A2 */
-extern int16_t ovl01_debug_reveal_nation;            /* DS:0x53A4 */
-extern int16_t ovl01_session_active;                 /* DS:0x53C2 */
-extern int16_t ovl01_end_of_turn_flag;               /* DS:0x53C6 */
-extern int16_t ovl01_rebel_percent_word;             /* DS:0x53D0 */
-extern struct Ovl01NativeTribeRecord ovl01_native_tribes[]; /* DS:0x5AD8 */
-extern int16_t ovl01_viewport_origin_x;              /* DS:0x832A */
-extern int16_t ovl01_viewport_origin_y;              /* DS:0x832C */
-extern uint16_t ovl01_nation_name_ids[];             /* DS:0x838C */
-extern int16_t ovl01_map_pixel_width;                /* DS:0x8550 */
-extern int16_t ovl01_map_pixel_height;               /* DS:0x8552 */
-extern int16_t ovl01_region_tile_counts[];           /* DS:0x85C8 */
-extern uint8_t ovl01_tribe_policy_bytes[];           /* DS:0x883C (stride 0x13C) */
-extern uint16_t ovl01_nation_adj_ids[];              /* DS:0x8D0A */
-extern int16_t ovl01_current_village_index;          /* DS:0x8D4C */
-extern uint8_t *ovl01_current_colony_row;            /* DS:0x8D4E */
-extern struct Ovl01ProfessionName ovl01_profession_names[]; /* DS:0x8EA2 */
-extern uint8_t ovl01_nation_colony_counts[];         /* DS:0x9298 */
-extern int16_t ovl01_cursor_visible;                 /* DS:0x929C */
-extern int16_t ovl01_key_handled;                    /* DS:0x930A */
-extern int16_t ovl01_mouse_press_region;             /* DS:0x9328 */
-extern int16_t ovl01_mouse_hover_region;             /* DS:0x933E */
-extern uint8_t ovl01_region_flags[];                 /* DS:0x95F2 */
-extern int16_t ovl01_had_active_unit_this_turn;      /* DS:0x97B0 */
-extern uint16_t ovl01_cargo_name_ids[];              /* DS:0x97C0 */
-extern uint32_t ovl01_current_tick;                  /* DS:0x97E8 */
-extern uint32_t ovl01_cursor_blink_deadline;         /* DS:0x97EC */
-extern int16_t ovl01_last_key;                       /* DS:0x981E */
-extern uint8_t ovl01_dialog_input_buf[];             /* DS:0x9820 */
-extern uint8_t ovl01_nation_region_table[];          /* DS:0x9870 */
-extern struct Ovl01DebugMarker ovl01_debug_markers[4][64]; /* DS:0x98B0 */
-extern int32_t ovl01_debug_memory_arena;             /* DS:0x9CB0 */
-extern int32_t ovl01_debug_memory_dialog;            /* DS:0x9CB4 */
-extern int32_t ovl01_debug_memory_heap;              /* DS:0x9CB8 */
-extern int32_t ovl01_debug_memory_stack;             /* DS:0x9CBC */
-extern int32_t ovl01_debug_memory_work;              /* DS:0x9CC0 */
-extern int16_t ovl01_debug_sound_id;                 /* DS:0x9CC8 */
-extern int16_t ovl01_minimap_origin_y;               /* DS:0x9CCA */
-extern int16_t ovl01_minimap_origin_x;               /* DS:0x9CCC */
-extern uint8_t ovl01_vga_saved_palette[768];         /* Original VRAM A000:FC00 */
-extern volatile uint8_t ovl01_bios_kbd_flags;        /* Original BDA 0040:0017 */
+/* @casm-mem addr=0x0188 */
+extern int16_t ovl01_scroll_page_step;
 
-/* Typed external helpers for resident / cross-overlay calls. */
-extern void ovl01_menu_set_item_hidden(struct Ovl10Dialog *dialog, uint16_t item_id, int16_t hidden);
-extern void ovl01_menu_set_item_disabled(struct Ovl10Dialog *dialog, uint16_t item_id, int16_t disabled);
-extern void ovl01_menu_show_all_items(struct Ovl10Dialog *dialog);
-extern void ovl01_menu_enable_all_items(struct Ovl10Dialog *dialog);
-extern void ovl01_calculate_viewport_geometry(void);
-extern void ovl01_open_colony(int16_t colony_index);
-extern int16_t ovl01_read_city_search(uint8_t *section, uint8_t *key, uint8_t *text, int16_t limit);
-extern uint16_t ovl01_screen_read_word(int16_t x, int16_t y);
-extern void ovl01_render_terrain_mode(int16_t nation);
-extern int16_t ovl01_read_event(void);
-extern int16_t ovl01_status_text_dialog(uint8_t *key, int16_t mode);
-extern uint8_t *ovl01_find_nth_string(uint16_t index);
-extern void ovl01_draw_colored_text(uint8_t *text, int16_t x, int16_t y, int16_t color);
-extern void ovl01_set_dialog_choice_flag_two(struct Ovl23Dialog *dialog, int16_t identifier, int16_t enabled);
-extern void ovl01_free_dialog(struct Ovl23Dialog *dialog);
-extern struct Ovl23Dialog *ovl01_create_dialog(uint16_t pool_size, uint8_t *theme_ptr);
-extern void ovl01_set_dialog_portrait_frame(struct Ovl23Dialog *dialog, uint32_t sprite_sheet, int16_t frame_id);
-extern int16_t ovl01_enter_colony_or_join(int16_t colony_index, int16_t unit_index);
-extern int16_t ovl01_get_colony_treasury(int16_t nation);
-extern int32_t ovl01_get_colony_treasury_i32(int16_t nation);
-extern void ovl01_deduct_colony_gold(int16_t nation, int32_t amount);
-extern void ovl01_upload_vga_palette(const uint8_t *palette);
-extern void ovl01_append_unit_type_format(uint8_t *buf, uint16_t format_id);
-extern void ovl01_select_europe_screen(int16_t nation, int16_t mode);
-extern void ovl01_draw_tile_label(int16_t tile_x, int16_t tile_y, int16_t value, int16_t color);
-extern void ovl01_set_music_driver(void);
-extern int16_t ovl01_create_unit(int16_t unit_type, int16_t nation, int16_t x, int16_t y);
+/* @casm-mem addr=0x0826 */
+extern int16_t ovl01_quit_to_title_flag;
 
-/* Forward declarations for intra-overlay calls. */
-void ovl01_publish_build_version(void);
-void ovl01_show_landfall_message(void);
-void ovl01_show_unit_tutorial(void);
-void ovl01_routine_0f48(void);
-void ovl01_routine_0fc0(void);
-void ovl01_report_debug_counts(void);
-void ovl01_configure_unit_menu_items(void);
-void ovl01_routine_10c0(int16_t unit_index, int16_t *can_found_colony, int16_t *is_pioneer);
-void ovl01_routine_10e4(void);
-int16_t ovl01_routine_0f9c(int16_t force_next);
-void ovl01_set_viewport_scroll_mode(int16_t mode);
-void ovl01_routine_1060(void);
-void ovl01_refresh_active_unit_budget(void);
-void ovl01_clear_active_unit_order(void);
-void ovl01_routine_10b4(void);
-void ovl01_mark_active_unit_waiting(void);
-void ovl01_routine_0f0c(void);
-void ovl01_routine_100c(void);
-void ovl01_routine_1114(void);
-void ovl01_routine_0fb4(void);
-void ovl01_routine_0fe4(void);
-void ovl01_routine_0f84(void);
-void ovl01_routine_103c(void);
-void ovl01_routine_10d8(void);
-int16_t ovl01_routine_0f90(int16_t tile_x, int16_t tile_y);
-void ovl01_routine_10fc(void);
-void ovl01_routine_0ef4(void);
-void ovl01_routine_0f60(void);
-void ovl01_routine_0fd8(void);
-void ovl01_routine_1000(void);
-void ovl01_routine_1090(void);
-void ovl01_routine_1108(void);
-void ovl01_routine_0f24(void);
-void ovl01_routine_0f54(void);
-void ovl01_routine_0f18(void);
-void ovl01_routine_0f78(int16_t command_id);
-int16_t ovl01_routine_0ff0(void);
-int16_t ovl01_routine_0f30(void);
-int16_t ovl01_routine_0fa8(void);
-int16_t ovl01_routine_1048(void);
-void ovl01_routine_1084(int16_t cursor_id);
-void ovl01_routine_10a8(void);
-int16_t ovl01_routine_10cc(void);
-void ovl01_routine_0fcc(void);
-int16_t ovl01_routine_1030(void);
-int16_t ovl01_routine_1078(void);
-void ovl01_routine_10f0(void);
-void ovl01_dispatch_active_unit_order(void);
-void ovl01_run_turn_selection(void);
+/* @casm-mem addr=0x083A */
+extern int16_t ovl01_cursor_sprite_lo;
 
+/* @casm-mem addr=0x083C */
+extern int16_t ovl01_cursor_sprite_hi;
+
+/* @casm-mem addr=0x083E */
+extern int16_t ovl01_unit_sprite_sheet_lo;
+
+/* @casm-mem addr=0x0840 */
+extern int16_t ovl01_unit_sprite_sheet_hi;
+
+/* @casm-mem addr=0x0896 */
+extern int16_t menu_dialog_offset;
+
+/* @casm-mem addr=0x0898 */
+extern int16_t menu_dialog_segment;
+
+/* @casm-mem addr=0x0B92 */
+extern int16_t ovl01_cheat_key_stage;
+
+/* @casm-mem addr=0x0B94 */
+extern uint8_t ovl01_drag_move_active;
+
+/* @casm-mem addr=0x0B96 */
+extern int16_t ovl01_alt_tap_armed;
+
+/* @casm-mem addr=0x1EA2 */
+extern int16_t ovl01_unit_flash_enabled;
+
+/* @casm-mem addr=0x1F5C */
+extern int16_t ovl01_dialog_tribe_context;
+
+/* @casm-mem addr=0x1F5E */
+extern int16_t status_message_index;
+
+/* @casm-mem addr=0x268A */
+extern int16_t ovl01_dialog_theme_ptr_lo;
+
+/* @casm-mem addr=0x268C */
+extern int16_t ovl01_dialog_theme_ptr_hi;
+
+/* @casm-mem addr=0x27B2 */
+extern int16_t ovl01_heap_mark_27b2;
+
+/* @casm-mem addr=0x2DC0 */
+extern int16_t ovl01_str_id_free_colonist;
+
+/* @casm-mem addr=0x2DC2 */
+extern int16_t ovl01_str_id_specialist;
+
+/* @casm-mem addr=0x2DFA */
+extern int16_t ovl01_str_id_cancel;
+
+/* @casm-mem addr=0x5380 */
+extern uint8_t ovl01_tutorial_flags_0;
+
+/* @casm-mem addr=0x5382 */
+extern uint8_t ovl01_options_lo;
+
+/* @casm-mem addr=0x5383 */
+extern uint8_t ovl01_options_hi;
+
+/* @casm-mem addr=0x5384 */
+extern uint8_t ovl01_colony_options_lo;
+
+/* @casm-mem addr=0x5384 */
+extern int16_t ovl01_colony_options_word;
+
+/* @casm-mem addr=0x5385 */
+extern uint8_t ovl01_colony_options_hi;
+
+/* @casm-mem addr=0x5386 */
+extern uint8_t ovl01_tutorial_flags_6;
+
+/* @casm-mem addr=0x5387 */
+extern uint8_t ovl01_tutorial_flags_7;
+
+/* @casm-mem addr=0x5390 */
+extern int16_t unit_selection_mode;
+
+/* @casm-mem addr=0x5394 */
+extern int16_t ovl01_active_nation_word;
+
+/* @casm-mem addr=0x5396 */
+extern int16_t ovl01_view_nation_word;
+
+/* @casm-mem addr=0x53A2 */
+extern int16_t ovl01_debug_reveal_all;
+
+/* @casm-mem addr=0x53C2 */
+extern int16_t session_active;
+
+/* @casm-mem addr=0x53C4 */
+extern int16_t turn_processing;
+
+/* @casm-mem addr=0x53C6 */
+extern int16_t ovl01_end_of_turn_flag;
+
+/* @casm-mem addr=0x8542 */
+extern int16_t selected_colony_offset;
+
+/* @casm-mem addr=0x8550 */
+extern int16_t ovl01_map_pixel_width;
+
+/* @casm-mem addr=0x8552 */
+extern int16_t ovl01_map_pixel_height;
+
+/* @casm-mem addr=0x8D4C */
+extern int16_t ovl01_current_village_index;
+
+/* @casm-mem addr=0x929C */
+extern int16_t ovl01_cursor_visible;
+
+/* @casm-mem addr=0x930A */
+extern int16_t ovl01_key_handled;
+
+/* @casm-mem addr=0x9328 */
+extern int16_t ovl01_mouse_press_region;
+
+/* @casm-mem addr=0x97B0 */
+extern int16_t ovl01_had_active_unit_this_turn;
+
+/* @casm-mem addr=0x97EA */
+extern int16_t ovl01_current_tick_hi;
+
+/* @casm-mem addr=0x981E */
+extern int16_t ovl01_last_key;
+
+/* @casm-mem addr=0x9CBA */
+extern int16_t ovl01_debug_memory_heap_hi;
+
+/* @casm-mem addr=0x9CC0 */
+extern int16_t ovl01_debug_memory_work_lo;
+
+/* @casm-mem addr=0x9CC2 */
+extern int16_t ovl01_debug_memory_work_hi;
+
+/* @casm-mem addr=0x97B */
+extern uint8_t dialog_key_europenotleave_97b[15];
+
+/* @casm-mem addr=0x9E5 */
+extern uint8_t dialog_key_toomanycolonies_9e5[16];
+
+/* @casm-mem addr=0xA01 */
+extern uint8_t dialog_key_suredisband_a01[12];
+
+/* @casm-mem addr=0xA0D */
+extern uint8_t dialog_key_suredisband_a0d[12];
+
+/* @casm-mem addr=0xA1E */
+extern uint8_t dialog_key_europenotleave_a1e[15];
+
+/* @casm-mem addr=0xA5A */
+extern uint8_t dialog_key_nocity_a5a[7];
+
+/* @casm-mem addr=0xA61 */
+extern uint8_t dialog_key_gameoptions_a61[12];
+
+/* @casm-mem addr=0xA6D */
+extern uint8_t dialog_key_colonyoptions_a6d[14];
+
+/* @casm-mem addr=0xA7B */
+extern uint8_t dialog_key_soundoptions_a7b[13];
+
+/* @casm-mem addr=0xB8B */
+extern uint8_t dialog_key_dosyes_b8b[7];
+
+/* @casm-stub addr=0x191F:0x013A cc=far-caller */
+extern void menu_set_item_hidden(uint16_t dialog_offset, uint16_t dialog_segment, uint16_t item_id, int16_t hidden);
+
+/* @casm-stub addr=0x191F:0x0146 cc=far-caller */
+extern void menu_set_item_disabled(uint16_t dialog_offset, uint16_t dialog_segment, uint16_t item_id, int16_t disabled);
+
+/* @casm-stub addr=0x191F:0x0152 cc=far-caller */
+extern void menu_show_all_items(uint16_t dialog_offset, uint16_t dialog_segment);
+
+/* @casm-stub addr=0x191F:0x015E cc=far-caller */
+extern void menu_enable_all_items(uint16_t dialog_offset, uint16_t dialog_segment);
+
+/* @casm-stub addr=0x191F:0x018E cc=far-caller */
+extern void ovl01_call_calculate_viewport_geometry_191f(void);
+
+/* @casm-stub addr=0x3C48 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f24_veneer(void);
+
+/* @casm-stub addr=0x3C57 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f54_veneer(void);
+
+/* @casm-stub addr=0x3C6B seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f90_veneer(int16_t tile_x, int16_t tile_y);
+
+/* @casm-stub addr=0x3C70 seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_0f9c_veneer(int16_t force_next);
+
+/* @casm-stub addr=0x3C75 seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_0fa8_veneer(void);
+
+/* @casm-stub addr=0x3C84 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0fcc_veneer(void);
+
+/* @casm-stub addr=0x3C93 seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_0ff0_veneer(void);
+
+/* @casm-stub addr=0x3CA2 seg=0x0000 cc=far-caller */
+extern void ovl01_dispatch_active_unit_order_veneer(void);
+
+/* @casm-stub addr=0x3CAC seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_1030_veneer(void);
+
+/* @casm-stub addr=0x3CB6 seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_1048_veneer(void);
+
+/* @casm-stub addr=0x3CC5 seg=0x0000 cc=far-caller */
+extern void ovl01_configure_unit_menu_items_veneer(void);
+
+/* @casm-stub addr=0x3CCF seg=0x0000 cc=far-caller */
+extern void ovl01_routine_1084_veneer(int16_t cursor_id);
+
+/* @casm-stub addr=0x3CD4 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_1090_veneer(void);
+
+/* @casm-stub addr=0x3CDE seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10a8_veneer(void);
+
+/* @casm-stub addr=0x3CED seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_10cc_veneer(void);
+
+/* @casm-stub addr=0x3CF7 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10e4_veneer(void);
+
+/* @casm-stub addr=0x3CFC seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10f0_veneer(void);
+
+/* @casm-stub addr=0x3D06 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_1108_veneer(void);
+
+/* @casm-mem addr=0x0184 */
+extern uint8_t ovl01_tile_shift;
+/* @casm-mem addr=0x0A19 */
+extern uint8_t ovl01_str_open_paren[];
+/* @casm-mem addr=0x0A1C */
+extern uint8_t ovl01_str_close_paren[];
+/* @casm-mem addr=0x0A37 */
+extern uint8_t ovl01_key_pick_route[];
+/* @casm-mem addr=0x9820 */
+extern uint8_t ovl01_dialog_input_buf[];
+/* @casm-mem addr=0x0894 */
+extern int16_t ovl01_debug_option_mask;
+/* @casm-mem addr=0x832A */
+extern int16_t ovl01_viewport_origin_x;
+/* @casm-mem addr=0x933E */
+extern int16_t ovl01_mouse_hover_region;
+/* @casm-mem addr=0x97EE */
+extern int16_t ds_word_97ee;
+/* @casm-mem addr=0x9CCA */
+extern int16_t ovl01_minimap_origin_y;
+/* @casm-mem addr=0x9CCC */
+extern int16_t ovl01_minimap_origin_x;
+
+/* @casm-mem addr=0x5381 */
+extern uint8_t ovl01_tutorial_flags_1;
+/* @casm-mem addr=0x0184 */
+extern int16_t ovl01_zoom_level;
+/* @casm-mem addr=0x53A4 */
+extern int16_t ovl01_debug_reveal_nation;
+/* @casm-mem addr=0x53D0 */
+extern int16_t ovl01_rebel_percent_word;
+/* @casm-mem addr=0x9CB8 */
+extern int16_t ovl01_debug_memory_heap_lo;
+/* @casm-mem addr=0x9CC8 */
+extern int16_t ovl01_debug_sound_id;
+
+/* @casm-mem addr=0x5D60 */
+extern uint8_t colony_nation_by_offset[];
+
+/* @casm-mem addr=0x08A2 */
+extern uint8_t ovl01_key_landho[];
+/* @casm-mem addr=0x087C */
+extern uint8_t city_search_section[];
+/* @casm-mem addr=0x0A51 */
+extern uint8_t city_search_key[];
+/* @casm-mem addr=0x0A50 */
+extern uint8_t city_search_text[];
+/* @casm-mem addr=0x8542 */
+extern uint8_t *ovl01_selected_colony;
+/* @casm-stub addr=0x191F:0x0120 cc=far-callee reg-args=bx,ax,dx */
+extern int16_t ovl01_read_city_search(uint8_t *section, uint8_t *key, uint8_t *text, int16_t extra);
+
+/* @casm-mem addr=0x3146 */
+extern uint8_t unit_type_by_offset[];
+/* @casm-mem addr=0x314C */
+extern uint8_t unit_order_by_offset[];
+/* @casm-mem addr=0x315A */
+extern uint8_t unit_cycle_by_offset[];
+/* @casm-mem addr=0x883C */
+extern uint8_t tribe_policy_bytes[];
+/* @casm-stub addr=0x181F:0x0652 cc=far-caller */
+extern int16_t ovl01_status_text_dialog(uint16_t text_offset, int16_t mode);
+
+/* @casm-func addr=0x0000 seg=0x0000 size=29 cc=far-caller no-prologue label=ovl_01_thunk_0F3C pad-after=1 */
 void ovl01_publish_build_version(void) {
-    ovl_23_thunk_0416(0, ovl01_build_version_text);
-    ovl_23_thunk_0416(1, ovl01_build_date_text);
+  ovl_23_thunk_0416(0, (uint8_t __far *)build_version_text);
+  ovl_23_thunk_0416(1, (uint8_t __far *)build_date_text);
+  return;
 }
 
+/* @casm-func addr=0x001E seg=0x0000 size=81 cc=far-caller no-prologue label=ovl_01_thunk_0F6C pad-after=1 */
 void ovl01_show_landfall_message(void) {
-    dispatch_flag_action(1);
-    ovl01_status_message_index = 0;
-    ovl01_read_city_search(
-        ovl01_game_file,
-        ovl01_key_landho,
-        Player[ovl01_active_nation_word].country,
-        23
-    );
-    crt_strcpy(Player[ovl01_active_nation_word].country, ovl01_dialog_input_buf);
-    if ((ovl01_options_lo & 0x80u) != 0) {
-        ovl01_status_text_dialog(ovl01_key_landho_tip, 0);
-    }
+  dispatch_flag_action(1);
+  status_message_index = 0;
+  {
+    /* @casm loc=dx form=imul */ int16_t country_offset = ovl01_active_nation_word * PLAYER_STRIDE;
+    country_offset += 0x5426;
+    /* @casm loc=bx form=lea */ uint8_t *section = city_search_section;
+    /* @casm loc=ax form=lea */ uint8_t *key = ovl01_key_landho;
+#ifdef __CASM__
+    (/* @casm order=rtl */ ovl_23_thunk_1120__far_191F_0120(key, (uint8_t *)country_offset, section, 23));
+#else
+    ovl_23_thunk_1120__far_191F_0120(key, (uint8_t *)(uintptr_t)(uint16_t)country_offset, section, 23);
+#endif
+  }
+  {
+    /* @casm loc=ax form=imul */ int16_t country_offset = ovl01_active_nation_word * PLAYER_STRIDE;
+    country_offset += 0x5426;
+#ifdef __CASM__
+    (/* @casm order=rtl */ crt_strcpy((uint8_t *)country_offset, ovl01_dialog_input_buf));
+#else
+    crt_strcpy((uint8_t *)(uintptr_t)(uint16_t)country_offset, ovl01_dialog_input_buf);
+#endif
+  }
+  if ((ovl01_options_lo & 0x80) != 0) {
+    ovl_23_thunk_0652(0x8a9, 0);
+  }
+  return;
 }
+/* @casm-struct size=14 base=0x5230 count=23 */
+struct Ovl01UnitTypeDesc {
+  /* @casm-field offset=0x00 size=2 type=uint16 */ uint16_t name_id;
+#ifndef __CASM__
+  uint8_t reserved_02[12];
+#endif
+};
+#ifndef __CASM__
+extern struct Ovl01UnitTypeDesc Ovl01UnitTypeDesc[23];
+#endif
+/* @casm-struct size=1 base=0x3144 count=28 note="Unit record fields addressed through a precomputed unit_index * UNIT_STRIDE byte offset." */
+struct Ovl01UnitRow {
+#ifndef __CASM__
+  uint8_t reserved_00[2];
+#endif
+  /* @casm-field offset=0x02 size=1 type=uint8 */ uint8_t type;
+#ifndef __CASM__
+  uint8_t reserved_03[9];
+#endif
+  /* @casm-field offset=0x0C size=1 type=uint8 */ uint8_t holds_occupied;
+#ifndef __CASM__
+  uint8_t reserved_0d[11];
+#endif
+  /* @casm-field offset=0x18 size=2 type=int16 */ int16_t next_unit_idx;
+  /* @casm-field offset=0x1A size=2 type=int16 */ int16_t prev_unit_idx;
+};
+#ifndef __CASM__
+extern uint8_t Ovl01UnitRow[];
+#endif
+/* @casm-struct size=8 base=0x8EA2 count=32 */
+struct Ovl01ProfessionName {
+  /* @casm-field offset=0x00 size=2 type=uint16 */ uint16_t name_id;
+#ifndef __CASM__
+  uint8_t reserved_02[6];
+#endif
+};
+#ifndef __CASM__
+extern struct Ovl01ProfessionName Ovl01ProfessionName[32];
+#endif
+/* @casm-mem addr=0x315B */
+extern uint8_t unit_profession_by_offset[];
+/* @casm-mem addr=0x2F7B */
+extern uint8_t terrain_has_yield_by_offset[];
+/* @casm-mem addr=0x838C */
+extern int16_t nation_name_ids[];
+/* @casm-mem addr=0x85C8 */
+extern int16_t ovl01_region_tile_counts[];
 
+/* Show one contextual tutorial hint for the current unit, if eligible. */
+/* @casm-func addr=0x0070 seg=0x0000 size=1714 cc=near-caller save-regs=si locals="int16_t nx, int16_t site_ok, int16_t pad_06, int16_t ny, int16_t forest_count, int16_t pad_0c, int16_t clear_ok, int16_t pad_10, int16_t i, int16_t pad_14, int16_t resource, int16_t good_tiles, int16_t ux, int16_t uy, int16_t profession, int16_t terrain, int16_t best_cargo, int16_t pad_24, int16_t unit_idx, int16_t pad_28, int16_t nation" label=show_unit_tutorial_entry */
 void ovl01_show_unit_tutorial(void) {
-    int16_t unit_idx;
-    int16_t nation;
-    int16_t ux;
-    int16_t uy;
-    int16_t site_ok;
-    int16_t best_cargo;
-    int16_t good_tiles;
-    int16_t i;
-    int16_t nx;
-    int16_t ny;
-    int16_t terrain;
-    int16_t resource;
-    int16_t region;
-    int16_t has_native_contact;
-    int16_t prof;
-    int16_t can_clear_tip;
-    int16_t forest_count;
-
-    unit_idx = active_unit;
-    if (Unit[unit_idx].order != 0) {
-        return;
+  int16_t nx;
+  int16_t site_ok;
+  int16_t pad_06;
+  int16_t ny;
+  int16_t forest_count;
+  int16_t pad_0c;
+  int16_t clear_ok;
+  int16_t pad_10;
+  int16_t i;
+  int16_t pad_14;
+  int16_t resource;
+  int16_t good_tiles;
+  int16_t ux;
+  int16_t uy;
+  int16_t profession;
+  int16_t terrain;
+  int16_t best_cargo;
+  int16_t pad_24;
+  int16_t unit_idx;
+  int16_t pad_28;
+  int16_t nation;
+  int16_t work;
+  work = active_unit;
+  unit_idx = work;
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    if (unit_order_by_offset[offset] == OVL01_ORDER_NONE) goto check_index;
+  }
+  /* @casm branch=near */ goto done;
+check_index:
+  if (/* @casm form=or */ work >= 0) goto check_count;
+  /* @casm branch=near */ goto done;
+check_count:
+  if (/* @casm form=dir-rm */ (int16_t)unit_count > work) goto check_owner;
+  /* @casm branch=near */ goto done;
+check_owner:
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    work = ((uint16_t)unit_field_1[offset] & NATION_INDEX_MASK);
+  }
+  nation = work;
+  if (work == display_lookup_primary_index) goto load_position;
+  /* @casm branch=near */ goto done;
+load_position:
+  {
+    int16_t offset = unit_idx * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t x = unit_x_by_offset[offset];
+    ux = x;
+    /* @casm loc=cx form=sub-zero */ uint16_t y = unit_y_by_offset[offset];
+    uy = y;
+    if (/* @casm form=or */ check_bounds_2d(x, y) != 0) goto first_turn_tip;
+  }
+  /* @casm branch=near */ goto done;
+first_turn_tip:
+  if (turn != 0) goto ship_tip;
+  if (difficulty != 0) goto ship_tip;
+  if ((ovl01_tutorial_flags_6 & 16) != 0) goto ship_tip;
+  {
+    int16_t record_offset = unit_idx * UNIT_STRIDE;
+    /* @casm loc=bl */ uint8_t unit_type = unit_type_by_offset[record_offset];
+    /* @casm loc=bx form=sub-zero */ uint16_t type_index = unit_type;
+    (/* @casm order=rtl */ draw_related_18628(0, /* @casm form=shift-add */ Ovl01UnitTypeDesc[type_index].name_id));
+  }
+  ovl_23_thunk_0652(0x8b3, 0);
+  ovl01_tutorial_flags_6 |= 16;
+  /* @casm pad=nop */ return;
+ship_tip:
+  if ((ovl01_tutorial_flags_7 & 64) != 0) goto pioneer_tip;
+  if ((int16_t)turn >= 20) goto pioneer_tip;
+  {
+    int16_t offset = unit_idx * UNIT_STRIDE;
+#ifdef __CASM__
+    if (Ovl01UnitRow[offset].type < 13) goto pioneer_tip;
+    if (Ovl01UnitRow[offset].type > 18) goto pioneer_tip;
+    if (Ovl01UnitRow[offset].holds_occupied != 0) goto pioneer_tip;
+    if (Ovl01UnitRow[offset].next_unit_idx >= 0) goto pioneer_tip;
+    if (Ovl01UnitRow[offset].prev_unit_idx >= 0) goto pioneer_tip;
+#else
+    /* CASM uses a byte stride for this view; the native struct has a record stride. */
+    if (((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->type < 13) goto pioneer_tip;
+    if (((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->type > 18) goto pioneer_tip;
+    if (((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->holds_occupied != 0) goto pioneer_tip;
+    if (((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->next_unit_idx >= 0) goto pioneer_tip;
+    if (((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->prev_unit_idx >= 0) goto pioneer_tip;
+#endif
+    {
+#ifdef __CASM__
+      /* @casm loc=bl */ uint8_t unit_type = Ovl01UnitRow[offset].type;
+#else
+      /* @casm loc=bl */ uint8_t unit_type = ((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->type;
+#endif
+      /* @casm loc=bx form=sub-zero */ uint16_t type_index = unit_type;
+      (/* @casm order=rtl */ draw_related_18628(0, /* @casm form=shift-add */ Ovl01UnitTypeDesc[type_index].name_id));
     }
-    if (unit_idx < 0 || unit_idx >= (int16_t)unit_count) {
-        return;
-    }
-    nation = (int16_t)(Unit[unit_idx].owner & 0x0Fu);
-    if (nation != display_lookup_primary_index) {
-        return;
-    }
-    ux = (int16_t)Unit[unit_idx].x;
-    uy = (int16_t)Unit[unit_idx].y;
-    if (check_bounds_2d(ux, uy) == 0) {
-        return;
-    }
-
-    if (turn == 0 && difficulty == 0 && (ovl01_tutorial_flags_6 & 0x10u) == 0) {
-        draw_related_18628(0, ovl01_unit_type_descs[Unit[unit_idx].type].name_id);
-        ovl01_status_text_dialog(ovl01_key_tip_first_turn, 0);
-        ovl01_tutorial_flags_6 |= 0x10u;
-        return;
-    }
-
-    if ((ovl01_tutorial_flags_7 & 0x40u) == 0 && (int16_t)turn < 20 &&
-        Unit[unit_idx].type >= 13 && Unit[unit_idx].type <= 18 &&
-        Unit[unit_idx].holds_occupied == 0 &&
-        Unit[unit_idx].next_unit_idx < 0 && Unit[unit_idx].prev_unit_idx < 0) {
-        draw_related_18628(0, ovl01_unit_type_descs[Unit[unit_idx].type].name_id);
-        draw_related_18628(1, ovl01_nation_name_ids[nation]);
-        ovl01_status_text_dialog(ovl01_key_tip_ship, 0);
-        ovl01_tutorial_flags_7 |= 0x40u;
-        return;
-    }
-
-    if ((ovl01_tutorial_flags_0 & 0x01u) == 0 && (int16_t)turn < 20 &&
-        Unit[unit_idx].type == 2 && wagon_train_limit_by_nation[nation] == 0 &&
-        check_tile_is_ocean(ux, uy) == 0) {
-        ovl01_status_text_dialog(ovl01_key_tip_pioneer, 3);
-        ovl01_tutorial_flags_0 |= 0x01u;
-        return;
-    }
-
-    if ((ovl01_tutorial_flags_0 & 0x02u) == 0 && (int16_t)turn < 20 &&
-        check_tile_is_ocean(ux, uy) == 0 && Unit[unit_idx].type == 1) {
-        ovl01_status_text_dialog(ovl01_key_tip_soldier, 1);
-        ovl01_tutorial_flags_0 |= 0x02u;
-        return;
-    }
-
-    if ((int16_t)turn < 40 && (ovl01_tutorial_flags_0 & 0x08u) == 0 &&
-        Unit[unit_idx].type == 0) {
-        int16_t col = find_colony_at_coords_validated(ux, uy);
-        if (col >= 0) {
-            ovl_23_thunk_0416(0, Colony[col].name);
-            ovl01_status_text_dialog(ovl01_key_tip_colonist, 5);
-            ovl01_tutorial_flags_0 |= 0x08u;
-            return;
-        }
-    }
-
-    if ((ovl01_tutorial_flags_6 & 0x40u) == 0 &&
-        wagon_train_limit_by_nation[nation] == 0 &&
-        Unit[unit_idx].type == 2) {
-        int16_t coastal;
-        site_ok = 1;
-        terrain = get_terrain_type_ex(ux, uy);
-        if (terrain == 25 || terrain == 26 || terrain == 27 || terrain == 28) {
-            site_ok = 0;
-        }
-        if (find_nearest_colony(Unit[unit_idx].x, Unit[unit_idx].y, -1, -1) >= 0 &&
-            nearest_colony_distance == 1) {
-            site_ok = 0;
-        }
-        coastal = find_best_adjacent_terrain(Unit[unit_idx].x, Unit[unit_idx].y);
-        if (coastal != 0) {
-            coastal = (screen_read_c_nibble(best_adjacent_x, best_adjacent_y) == 1) ? 1 : 0;
-        }
-        if (coastal == 0) {
-            site_ok = 0;
-        }
-        if (site_ok != 0) {
-            best_cargo = -1;
-            good_tiles = 0;
-            for (i = 0; i < 9; ++i) {
-                ny = (int16_t)y_offsets[i] + uy;
-                nx = (int16_t)x_offsets[i] + ux;
-                terrain = get_terrain_type_ex(nx, ny);
-                if (ovl01_terrain_props[terrain].has_yield != 0) {
-                    ++good_tiles;
-                }
-                resource = get_tile_resource_type(nx, ny);
-                if (resource != -1) {
-                    switch (resource) {
-                    case 2:
-                        if (best_cargo < 0) {
-                            best_cargo = 0;
-                        }
-                        break;
-                    case 3:
-                        best_cargo = 3;
-                        break;
-                    case 4:
-                        best_cargo = 2;
-                        break;
-                    case 5:
-                        best_cargo = 1;
-                        break;
-                    case 6:
-                    case 13:
-                        best_cargo = 6;
-                        break;
-                    case 8:
-                    case 9:
-                        best_cargo = 4;
-                        break;
-                    case 10:
-                        if (best_cargo < 0) {
-                            best_cargo = 5;
-                        }
-                        break;
-                    case 12:
-                        best_cargo = 7;
-                        break;
-                    default:
-                        break;
-                    }
-                }
-            }
-            region = find_colony_at_tile(ux, uy);
-            if (region > 0 && ovl01_region_tile_counts[region] < 7) {
-                ++good_tiles;
-            }
-            if (best_cargo >= 0 && good_tiles >= 5) {
-                draw_related_18628(0, ovl01_cargo_name_ids[best_cargo]);
-                ovl01_status_text_dialog(ovl01_key_tip_site, 3);
-                ovl01_tutorial_flags_6 |= 0x40u;
-                return;
-            }
-        }
-    }
-
-    if ((ovl01_tutorial_flags_7 & 0x08u) == 0 && Unit[unit_idx].type == 0 &&
-        (Unit[unit_idx].profession == 28 || Unit[unit_idx].profession == 25)) {
-        has_native_contact = 0;
-        for (i = 0; i < 8; ++i) {
-            if (((uint8_t)colony_flag_byte_get(nation, i + 4) & 0x20u) != 0) {
-                has_native_contact = 1;
-            }
-        }
-        if (has_native_contact != 0) {
-            prof = (int16_t)(int8_t)Unit[unit_idx].profession;
-            if (prof == 28) {
-                prof = 19;
-            }
-            draw_related_18628(0, ovl01_profession_names[prof].name_id);
-            ovl01_status_text_dialog(ovl01_key_tip_native_skill, 5);
-            ovl01_tutorial_flags_7 |= 0x08u;
-            return;
-        }
-    }
-
-    if ((ovl01_tutorial_flags_7 & 0x10u) == 0 && Unit[unit_idx].type == 2) {
-        if (find_nearest_colony(ux, uy, -1, -1) >= 0 &&
-            nearest_colony_distance == 1 &&
-            current_colony->nation == (uint8_t)nation &&
-            ((uint8_t)screen_read_b(ux, uy) & 0x0Au) == 0) {
-            terrain = get_terrain_type_ex(ux, uy);
-            if ((terrain >= 8 && terrain < 16) ||
-                (terrain >= 16 && terrain < 24) ||
-                terrain == 27 || terrain == 28) {
-                ovl01_status_text_dialog(ovl01_key_tip_road, 3);
-                ovl01_tutorial_flags_7 |= 0x10u;
-                return;
-            }
-        }
-    }
-
-    if ((ovl01_tutorial_flags_7 & 0x20u) == 0 && Unit[unit_idx].type == 2) {
-        if (find_nearest_colony(ux, uy, -1, -1) >= 0 &&
-            nearest_colony_distance == 1 &&
-            current_colony->nation == (uint8_t)nation &&
-            ((uint8_t)screen_read_b(ux, uy) & 0x40u) == 0) {
-            terrain = get_terrain_type_ex(ux, uy);
-            can_clear_tip = ((terrain >= 8 && terrain < 16) || (terrain >= 16 && terrain < 24)) ? 1 : 0;
-            forest_count = 0;
-            if ((terrain & 7) < 2 || (terrain & 7) > 5) {
-                can_clear_tip = 0;
-            }
-            if ((int16_t)turn < 16) {
-                can_clear_tip = 0;
-            }
-            for (i = 0; i < 8; ++i) {
-                int16_t adj_terrain;
-                ny = (int16_t)y_offsets[i] + (int16_t)current_colony->y;
-                nx = (int16_t)x_offsets[i] + (int16_t)current_colony->x;
-                adj_terrain = get_terrain_type_ex(nx, ny);
-                if (adj_terrain >= 2 && adj_terrain <= 5) {
-                    can_clear_tip = 0;
-                }
-                if ((adj_terrain >= 8 && adj_terrain < 16) ||
-                    (adj_terrain >= 16 && adj_terrain < 24)) {
-                    ++forest_count;
-                }
-            }
-            if (forest_count < 2) {
-                can_clear_tip = 0;
-            }
-            if (can_clear_tip != 0 || (terrain >= 2 && terrain <= 5)) {
-                ovl01_status_text_dialog(ovl01_key_tip_clear, 3);
-                ovl01_tutorial_flags_7 |= 0x20u;
-                return;
-            }
-        }
-    }
-
-    if ((ovl01_tutorial_flags_0 & 0x80u) == 0 &&
-        Unit[unit_idx].type == 0 &&
-        Unit[unit_idx].profession == 27) {
-        ovl01_status_text_dialog(ovl01_key_tip_convert, 4);
-        ovl01_tutorial_flags_0 |= 0x80u;
-    }
+  }
+  (/* @casm order=rtl */ draw_related_18628(1, nation_name_ids[nation]));
+  ovl_23_thunk_0652(0x8bd, 0);
+  ovl01_tutorial_flags_7 |= 64;
+  /* @casm pad=nop */ return;
+pioneer_tip:
+  if ((ovl01_tutorial_flags_0 & 1) != 0) goto soldier_tip;
+  if ((int16_t)turn >= 20) goto soldier_tip;
+  if (Unit[unit_idx].type != 2) goto soldier_tip;
+  {
+    /* @casm loc=bx */ int16_t nation_index = nation;
+    if (wagon_train_limit_by_nation[(uint16_t)nation_index] != 0) goto soldier_tip;
+  }
+  if (/* @casm form=or */ check_tile_is_ocean(ux, uy) != 0) goto soldier_tip;
+  ovl_23_thunk_0652(0x8c8, 3);
+  ovl01_tutorial_flags_0 |= 1;
+  return;
+soldier_tip:
+  if ((ovl01_tutorial_flags_0 & 2) != 0) goto colonist_tip;
+  if ((int16_t)turn >= 20) goto colonist_tip;
+  if (/* @casm form=or */ check_tile_is_ocean(ux, uy) != 0) goto colonist_tip;
+  if (Unit[unit_idx].type != 1) goto colonist_tip;
+  ovl_23_thunk_0652(0x8d3, 1);
+  ovl01_tutorial_flags_0 |= 2;
+  return;
+colonist_tip:
+  if ((int16_t)turn >= 40) goto site_tip;
+  if ((ovl01_tutorial_flags_0 & 8) != 0) goto site_tip;
+  if (Unit[unit_idx].type != 0) goto site_tip;
+  work = find_colony_at_coords_validated(ux, uy);
+  if (/* @casm form=or */ work < 0) goto site_tip;
+  ovl_23_thunk_0416(0, dos_make_far_ptr(dos_get_ds(), work * 202 + 0x5D48));
+  ovl_23_thunk_0652(0x8de, 5);
+  ovl01_tutorial_flags_0 |= 8;
+  /* @casm pad=nop */ return;
+site_tip:
+  if ((ovl01_tutorial_flags_6 & 64) == 0) goto site_wagon;
+  /* @casm branch=near */ goto expert_tip;
+site_wagon:
+  {
+    /* @casm loc=bx */ int16_t nation_index = nation;
+    if (wagon_train_limit_by_nation[(uint16_t)nation_index] == 0) goto site_unit;
+  }
+  /* @casm branch=near */ goto expert_tip;
+site_unit:
+  if (Unit[unit_idx].type == 2) goto site_terrain;
+  /* @casm branch=near */ goto expert_tip;
+site_terrain:
+  site_ok = 1;
+  work = get_terrain_type_ex(ux, uy);
+  terrain = work;
+  if (work == TERRAIN_OCEAN) goto site_bad_terrain;
+  if (work == TERRAIN_HIGH_SEAS) goto site_bad_terrain;
+  if (work == 27) goto site_bad_terrain;
+  if (work != 28) goto site_near_colony;
+site_bad_terrain:
+  site_ok = 0;
+site_near_colony:
+  if (/* @casm form=or */ (/* @casm order=rtl */ find_nearest_colony(
+      Unit[unit_idx].x,
+      (Unit[unit_idx]).y,
+      -1,
+      -1)) < 0) goto site_coast;
+  if (nearest_colony_distance != 1) goto site_coast;
+  site_ok = 0;
+site_coast:
+  work = (/* @casm order=rtl */ find_best_adjacent_terrain(
+      Unit[unit_idx].x,
+      (Unit[unit_idx]).y));
+  if (/* @casm form=or */ work == 0) goto site_coast_test;
+  {
+    uint8_t nibble = (uint8_t)screen_read_c_nibble(best_adjacent_x, best_adjacent_y);
+    /* @casm form=dec */ --nibble;
+    if (nibble != 0) goto site_not_coastal;
+  }
+  work = 1;
+  /* @casm branch=short pad=nop */ goto site_coast_test;
+site_not_coastal:
+  /* @casm form=sub-zero */ work = 0;
+site_coast_test:
+  if (/* @casm form=or */ work == 0) {
+    site_ok = work;
+  }
+  if (site_ok != 0) goto site_scan;
+  /* @casm branch=near */ goto expert_tip;
+site_scan:
+  best_cargo = -1;
+  /* @casm form=sub-zero */ work = 0;
+  good_tiles = work;
+  i = work;
+  /* @casm branch=short pad=nop */ goto site_test_tile;
+resource_2:
+  if (best_cargo >= 0) goto site_next_tile;
+  best_cargo = 0;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_3:
+  best_cargo = 3;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_4:
+  best_cargo = 2;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_5:
+  best_cargo = 1;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_8:
+  best_cargo = 4;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_10:
+  if (best_cargo >= 0) goto site_next_tile;
+  best_cargo = 5;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_12:
+  best_cargo = 7;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+resource_6:
+  best_cargo = 6;
+  /* @casm branch=short pad=nop */ goto site_next_tile;
+site_dispatch_resource:
+  /* Borland biases this dense table by two with DEC AX; DEC AX. */
+  /* @casm form=dec */ --work;
+  /* @casm switch=dense form=switch-head pad=nop */
+  switch (work) {
+    case 2 - 1: goto resource_2;
+    case 3 - 1: goto resource_3;
+    case 4 - 1: goto resource_4;
+    case 5 - 1: goto resource_5;
+    case 6 - 1: goto resource_6;
+    case 8 - 1: goto resource_8;
+    case 9 - 1: goto resource_8;
+    case 10 - 1: goto resource_10;
+    case 12 - 1: goto resource_12;
+    case 13 - 1: goto resource_6;
+    default: goto site_next_tile;
+  }
+site_next_tile:
+  /* @casm form=inc */ ++i;
+site_test_tile:
+  if (i >= 9) goto site_colony;
+  {
+    /* @casm loc=bx */ int16_t index = i;
+    work = (/* @casm order=rtl */ get_terrain_type_ex(nx = (int16_t)(int8_t)x_offsets[index] + ux, ny = (int16_t)(int8_t)y_offsets[index] + uy));
+  }
+  {
+    /* @casm loc=bx form=dir-r */ int16_t terrain_offset = work;
+    terrain = terrain_offset;
+    terrain_offset <<= 4;
+    if (terrain_has_yield_by_offset[terrain_offset] == 0) goto site_resource;
+  }
+  /* @casm form=inc */ ++good_tiles;
+site_resource:
+  work = get_tile_resource_type(nx, ny);
+  resource = work;
+  /* @casm form=inc */ ++work;
+  if (work == 0) goto site_next_tile;
+  work = resource;
+  /* @casm branch=short pad=nop */ goto site_dispatch_resource;
+site_colony:
+  work = find_colony_at_tile(ux, uy);
+  if (/* @casm form=or */ work <= 0) goto site_report;
+  if (ovl01_region_tile_counts[work] >= 7) goto site_report;
+  /* @casm form=inc */ ++good_tiles;
+site_report:
+  if (best_cargo < 0) goto expert_tip;
+  if (good_tiles < 5) goto expert_tip;
+  (/* @casm order=rtl */ draw_related_18628(0, cargo_name_table[best_cargo]));
+  ovl_23_thunk_0652(0x8e9, 3);
+  ovl01_tutorial_flags_6 |= 64;
+  /* @casm branch=near */ goto done;
+expert_tip:
+  if ((ovl01_tutorial_flags_7 & 8) == 0) goto expert_unit;
+  /* @casm branch=near */ goto road_tip;
+expert_unit:
+  {
+    int16_t offset = unit_idx * UNIT_STRIDE;
+    if (unit_type_by_offset[offset] == 0) goto expert_profession;
+    /* @casm branch=near */ goto road_tip;
+expert_profession:
+    if (unit_profession_by_offset[offset] == 28) goto expert_scan;
+    if (unit_profession_by_offset[offset] != 25) goto road_tip;
+  }
+expert_scan:
+  /* @casm form=sub-zero */ work = 0;
+  site_ok = work;
+  i = work;
+  goto expert_test;
+expert_check:
+  if (((uint8_t)colony_flag_byte_get(nation, i + 4) & 0x20) != 0) {
+    site_ok = 1;
+  }
+  /* @casm form=inc */ ++i;
+expert_test:
+  if (i < 8) goto expert_check;
+  if (site_ok == 0) goto road_tip;
+  {
+    int16_t offset = unit_idx * UNIT_STRIDE;
+    work = (int16_t)(int8_t)unit_profession_by_offset[offset];
+  }
+  profession = work;
+  if (work == 28) {
+    profession = 19;
+  }
+  (/* @casm order=rtl */ draw_related_18628(0, Ovl01ProfessionName[profession].name_id));
+  ovl_23_thunk_0652(0x8f3, 5);
+  ovl01_tutorial_flags_7 |= 8;
+  /* @casm branch=near pad=nop */ goto done;
+road_tip:
+  if ((ovl01_tutorial_flags_7 & 16) == 0) goto road_unit;
+  /* @casm branch=near */ goto clear_tip;
+road_unit:
+  if (Unit[unit_idx].type == 2) goto road_colony;
+  /* @casm branch=near */ goto clear_tip;
+road_colony:
+  if (/* @casm form=or */ find_nearest_colony(ux, uy, -1, -1) < 0) goto clear_tip;
+  if (nearest_colony_distance != 1) goto clear_tip;
+  {
+    uint8_t owner = (uint8_t)nation;
+    /* @casm loc=bx */ uint8_t *colony = ovl01_selected_colony;
+    if (/* @casm form=dir-rm */ colony[26] != owner) goto clear_tip;
+  }
+  if (((uint8_t)screen_read_b(ux, uy) & 0x0a) != 0) goto clear_tip;
+  work = get_terrain_type_ex(ux, uy);
+  terrain = work;
+  if (work < 8) goto road_terrain_2;
+  if (work < 16) goto road_report;
+road_terrain_2:
+  if (work < 16) goto road_terrain_3;
+  if (work < 24) goto road_report;
+road_terrain_3:
+  if (work == 27) goto road_report;
+  if (work != 28) goto clear_tip;
+road_report:
+  ovl_23_thunk_0652(0x8fd, 3);
+  ovl01_tutorial_flags_7 |= 16;
+  /* @casm branch=near pad=nop3 */ goto done;
+clear_tip:
+  if ((ovl01_tutorial_flags_7 & 32) == 0) goto clear_unit;
+  /* @casm branch=near */ goto final_tip;
+clear_unit:
+  if (Unit[unit_idx].type == 2) goto clear_colony;
+  /* @casm branch=near */ goto final_tip;
+clear_colony:
+  if (/* @casm form=or */ find_nearest_colony(ux, uy, -1, -1) >= 0) goto clear_distance;
+  /* @casm branch=near */ goto final_tip;
+clear_distance:
+  if (nearest_colony_distance == 1) goto clear_owner;
+  /* @casm branch=near */ goto final_tip;
+clear_owner:
+  {
+    uint8_t owner = (uint8_t)nation;
+    /* @casm loc=bx */ uint8_t *colony = ovl01_selected_colony;
+    if (/* @casm form=dir-rm */ colony[26] == owner) goto clear_screen;
+  }
+  /* @casm branch=near */ goto final_tip;
+clear_screen:
+  if (((uint8_t)screen_read_b(ux, uy) & 0x40) == 0) goto clear_terrain;
+  /* @casm branch=near */ goto final_tip;
+clear_terrain:
+  work = get_terrain_type_ex(ux, uy);
+  terrain = work;
+  if (work < 8) goto clear_terrain_2;
+  if (work < 16) goto clear_forest;
+clear_terrain_2:
+  if (work < 16) goto clear_not_forest;
+  if (work >= 24) goto clear_not_forest;
+clear_forest:
+  clear_ok = 1;
+  /* @casm branch=short pad=nop */ goto clear_ring;
+clear_not_forest:
+  clear_ok = 0;
+clear_ring:
+  forest_count = 0;
+  work = ((uint16_t)(uint8_t)terrain & 7);
+  if (work < 2) goto clear_bad_kind;
+  if (work <= 5) goto clear_turn;
+clear_bad_kind:
+  clear_ok = 0;
+clear_turn:
+  if ((int16_t)turn < 16) {
+    clear_ok = 0;
+  }
+  i = 0;
+clear_scan_tile:
+  {
+    /* @casm loc=bx */ int16_t index = i;
+    /* @casm loc=si init=uninit */ uint8_t *colony;
+    /* @casm loc=cx init=uninit */ uint16_t coord;
+    /* @casm loc=cl init=uninit */ uint8_t coord_lane;
+    work = (int16_t)(int8_t)y_offsets[index];
+    colony = ovl01_selected_colony;
+    coord = colony[1];
+    work += coord;
+    work = (/* @casm order=rtl */ get_terrain_type_ex(
+        nx = (int16_t)(int8_t)x_offsets[index] + (/* @casm form=reuse-zero */ (coord = (coord_lane = colony[0]))),
+        ny = work));
+  }
+  if (work < 2) goto clear_tile_forest;
+  if (work > 5) goto clear_tile_forest;
+  clear_ok = 0;
+clear_tile_forest:
+  if (work < 8) goto clear_tile_forest_2;
+  if (work < 16) goto clear_count_forest;
+clear_tile_forest_2:
+  if (work < 16) goto clear_next_tile;
+  if (work >= 24) goto clear_next_tile;
+clear_count_forest:
+  /* @casm form=inc */ ++forest_count;
+clear_next_tile:
+  /* @casm form=inc */ ++i;
+  if (i < 8) goto clear_scan_tile;
+  if (forest_count < 2) {
+    clear_ok = 0;
+  }
+  if (clear_ok != 0) goto clear_report;
+  if (terrain < 2) goto final_tip;
+  if (terrain > 5) goto final_tip;
+clear_report:
+  ovl_23_thunk_0652(0x907, 3);
+  ovl01_tutorial_flags_7 |= 32;
+  goto done;
+final_tip:
+  if ((ovl01_tutorial_flags_0 & 0x80) != 0) goto done;
+  {
+    int16_t offset = unit_idx * UNIT_STRIDE;
+    if (unit_type_by_offset[offset] != 0) goto done;
+    if (unit_profession_by_offset[offset] != 27) goto done;
+  }
+  ovl_23_thunk_0652(0x912, 4);
+  ovl01_tutorial_flags_0 |= 0x80;
+done:
+  return;
 }
+/* The original caller masks the complete AX result of screen_read_d. */
+/* @casm-stub addr=0x181F:0x074A cc=far-caller */
+extern uint16_t ovl01_screen_read_word(int16_t x, int16_t y);
 
+/* @casm-func addr=0x0722 seg=0x0000 size=92 cc=far-caller locals="int16_t tile_x, int16_t tile_y" label=ovl_01_thunk_0F48 */
 void ovl01_routine_0f48(void) {
-    int16_t tile_x;
-    int16_t tile_y;
-
-    for (tile_x = viewport_left; tile_x <= viewport_right; ++tile_x) {
-        for (tile_y = viewport_top; tile_y <= viewport_bottom; ++tile_y) {
-            ovl01_draw_tile_label(tile_x, tile_y, (int16_t)(ovl01_screen_read_word(tile_x, tile_y) & 15u), 15);
-        }
-    }
-    wait_for_input_event();
-    ovl_21_thunk_0E1C(1);
+  int16_t tile_x;
+  int16_t tile_y;
+  int16_t coordinate;
+  coordinate = viewport_left;
+  tile_x = coordinate;
+  goto next_column;
+next_row:
+  /* @casm form=inc */ ++tile_y;
+test_row:
+  coordinate = tile_y;
+  if (viewport_bottom < coordinate) goto advance_column;
+  (/* @casm order=rtl */ ovl_30_thunk_112C__far_191F_012C(tile_x, tile_y, (ovl01_screen_read_word(tile_x, coordinate) & 15), 15));
+  goto next_row;
+advance_column:
+  /* @casm form=inc */ ++tile_x;
+next_column:
+  coordinate = tile_x;
+  if (viewport_right < coordinate) goto done;
+  coordinate = viewport_top;
+  tile_y = coordinate;
+  goto test_row;
+done:
+  wait_for_input_event();
+  (/* @casm form=reset-sp */ ovl_21_thunk_0E1C(1));
+  return;
 }
-
+/* @casm-mem addr=0x98B0 */
+extern int8_t ovl01_debug_marker_x[];
+/* @casm-mem addr=0x98B1 */
+extern int8_t ovl01_debug_marker_y[];
+/* @casm-mem addr=0x98B2 */
+extern int8_t ovl01_debug_marker_color[];
+/* @casm-mem addr=0x98B3 */
+extern int8_t ovl01_debug_marker_value[];
+/* @casm-mem addr=0x9870 */
+extern uint8_t ovl01_nation_region_table[];
+/* @casm-mem addr=0x95F2 */
+extern uint8_t ovl01_region_flags[];
+/* @casm-stub addr=0x181F:0x013C cc=far-caller */
+extern int16_t ovl01_draw_colored_text_far(uint8_t __far *text, int16_t x, int16_t y, uint16_t color);
+/* @casm-stub addr=0x181F:0x00E2 cc=far-callee reg-args=ax,dx,bx */
+extern void ovl01_restore_clip(int16_t x, int16_t y, int16_t left, int16_t height, int16_t width, int16_t top);
+/* @casm-func addr=0x077E seg=0x0000 size=333 cc=far-caller save-regs=si locals="uint8_t text[80], int16_t index, int16_t nation" label=ovl_01_thunk_0FC0 pad-after=1 */
 void ovl01_routine_0fc0(void) {
-    uint8_t buf[80];
-    int16_t nation = ovl01_view_nation_word;
-    int16_t idx;
-
-    for (idx = 0; idx < 64; ++idx) {
-        struct Ovl01DebugMarker *m = &ovl01_debug_markers[nation][idx];
-        if ((uint8_t)m->color != 0xFFu) {
-            ovl01_draw_tile_label((int16_t)m->x, (int16_t)m->y, (int16_t)m->value, (int16_t)m->color + 1);
-        }
+  uint8_t text[80];
+  int16_t index;
+  int16_t nation;
+  nation = ovl01_view_nation_word;
+  index = 0;
+next_marker:
+  {
+    /* Debug markers: [4][64] records of {x, y, color, value}. */
+    /* @casm loc=bx */ int16_t record = nation;
+    record <<= 6;
+    record += index;
+    record <<= 2;
+    if (ovl01_debug_marker_color[record] == -1) goto skip_marker;
+    (/* @casm order=rtl */ ovl_30_thunk_112C__far_191F_012C(ovl01_debug_marker_x[record], ovl01_debug_marker_y[record], ovl01_debug_marker_value[record], /* @casm form=inc */ (ovl01_debug_marker_color[record] + 1)));
+  }
+skip_marker:
+  /* @casm form=inc */ ++index;
+  if (index < 64) goto next_marker;
+  wait_for_input_event();
+  ovl_21_thunk_0E1C(1);
+  index = 1;
+next_region:
+  text[0] = 0;
+  (/* @casm order=rtl */ append_int_to_buf((uint8_t __far *)text, index));
+  ovl_dispatch_58(text);
+  ovl_dispatch_5E(text);
+  (/* @casm order=rtl */ append_int_to_buf((uint8_t __far *)text, ovl01_region_tile_counts[index]));
+  ovl_dispatch_60(text);
+  ovl_dispatch_50(text);
+  {
+    /* @casm loc=si */ int16_t row = nation;
+    row <<= 4;
+    {
+      /* @casm loc=bx */ int16_t col = index;
+      (/* @casm order=rtl */ append_int_to_buf((uint8_t __far *)text, ovl01_nation_region_table[row + col]));
     }
-    wait_for_input_event();
-    ovl_21_thunk_0E1C(1);
-
-    for (idx = 1; idx < 15; ++idx) {
-        buf[0] = 0;
-        append_int_to_buf(buf, idx);
-        ovl_dispatch_58(buf);
-        ovl_dispatch_5E(buf);
-        append_int_to_buf(buf, ovl01_region_tile_counts[idx]);
-        ovl_dispatch_60(buf);
-        ovl_dispatch_50(buf);
-        append_int_to_buf(buf, (int16_t)ovl01_nation_region_table[(nation << 4) + idx]);
-        ovl_dispatch_50(buf);
-        append_padded_int_to_buf(buf, (int16_t)ovl01_region_flags[idx]);
-        ovl01_draw_colored_text(buf, 5, (int16_t)(idx * 6 + 10), 15);
-    }
-
-    load_and_draw_image(0, 0, 0, 200, 320, 0);
-    wait_for_input_event();
-    ovl_21_thunk_0E1C(1);
+  }
+  ovl_dispatch_50(text);
+  (/* @casm order=rtl */ append_padded_int_to_buf((uint8_t __far *)text, ovl01_region_flags[index]));
+  {
+#ifdef __CASM__
+    int16_t y;
+    /* @casm loc=cx */ int16_t index_copy;
+#endif
+    /* y = index * 7 + 10 in Borland's mov cx,ax shift-add sequence; the no-op
+      cast keeps the CX copy reading AX instead of reloading index. */
+#ifdef __CASM__
+    (/* @casm order=rtl */ ovl01_draw_colored_text_far((uint8_t __far *)text, 5,
+        (((((index_copy = (y = (int16_t)(uint16_t)index)) << 1) + index_copy) << 1) + index_copy) + 10, 15));
+#else
+    ovl01_draw_colored_text_far((uint8_t *)text, 5, index * 7 + 10, 15);
+#endif
+  }
+  /* @casm form=inc */ ++index;
+  if (index >= 15) goto done;
+  /* @casm branch=near */ goto next_region;
+done:
+  ovl01_restore_clip(0, 0, 0, 200, 320, 0);
+  wait_for_input_event();
+  ovl_21_thunk_0E1C(1);
+  return;
 }
+/* @casm-mem addr=0x0922 */
+extern uint8_t debug_section_922[];
+/* @casm-mem addr=0x091D */
+extern uint8_t debug_file_91d[];
+/* Same dialog entry as ovl_23_thunk_0998, with operands in setup order. */
+/* @casm-stub addr=0x181F:0x0998 cc=far-caller reg-args=bx,ax,dx */
+extern int16_t ovl01_debug_dialog(uint8_t *section, uint8_t *file, uint16_t variant);
 
+/* @casm-func addr=0x08CC seg=0x0000 size=53 cc=far-caller no-prologue label=ovl_01_thunk_1024 pad-after=1 */
 void ovl01_report_debug_counts(void) {
-    ovl01_options_lo &= 0xF4u;
-    advance_turn_inner_18B9E(0, (uint32_t)(int32_t)(int16_t)unit_count);
-    advance_turn_inner_18B9E(1, (uint32_t)(int32_t)(int16_t)colony_count);
-    ovl_23_thunk_0998(ovl01_debug_file_91d, 0, ovl01_debug_section_922);
+  ovl01_options_lo &= 0xf4;
+  {
+    int16_t count = unit_count;
+    advance_turn_inner_18B9E(0, (int32_t)count);
+  }
+  {
+    int16_t count = colony_count;
+    advance_turn_inner_18B9E(1, (int32_t)count);
+  }
+  {
+    /* @casm loc=bx form=lea */ uint8_t *section = debug_section_922;
+    /* @casm loc=ax form=lea */ uint8_t *file = debug_file_91d;
+    /* @casm loc=dx form=sub-zero */ uint16_t variant = 0;
+    ovl01_debug_dialog(section, file, variant);
+  }
+  return;
 }
 
+/* @casm-func addr=0x0902 seg=0x0000 size=518 cc=far-caller no-prologue label=ovl_01_thunk_106C */
 void ovl01_configure_unit_menu_items(void) {
-    ovl01_unit_selection_mode = 1;
-    if (active_unit >= 0) {
-        ovl_21_thunk_09BA(Unit[active_unit].x, Unit[active_unit].y, 1, 1, 1);
-    }
-    ovl01_menu_enable_all_items(ovl01_menu_dialog);
-    ovl01_menu_show_all_items(ovl01_menu_dialog);
-    ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x301, 1);
-    ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x330, 1);
-    ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x302, 1);
-    ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x304, 1);
-    ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x310, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x331, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x303, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x310, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x311, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x312, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x313, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x314, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x315, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x316, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x317, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x323, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x320, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x321, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x322, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x0FF, 1);
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x100, 1);
+  unit_selection_mode = 1;
+  if ((int16_t)active_unit >= 0) {
+    (/* @casm order=rtl */ ovl_21_thunk_09BA(
+        unit_x_by_offset[(active_unit * UNIT_STRIDE)],
+        unit_y_by_offset[(active_unit * UNIT_STRIDE)],
+        1,
+        1,
+        1));
+  }
+  menu_enable_all_items(menu_dialog_offset, menu_dialog_segment);
+  menu_show_all_items(menu_dialog_offset, menu_dialog_segment);
+  menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x301, 1);
+  menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x330, 1);
+  menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x302, 1);
+  menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x304, 1);
+  menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x310, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x331, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x303, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x310, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x311, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x312, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x313, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x314, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x315, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x316, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x317, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x323, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x320, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x321, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x322, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0xff, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x100, 1);
+  return;
 }
 
-void ovl01_routine_10c0(int16_t unit_index, int16_t *can_found_colony, int16_t *is_pioneer) {
-    if (get_colony_owner_status(unit_index) >= 0) {
-        *can_found_colony = 1;
-    }
-    if (Unit[unit_index].type == 2) {
-        *is_pioneer = 1;
-    }
+/* @casm-func addr=0x0B08 seg=0x0000 size=44 cc=far-caller label=ovl_01_thunk_10C0 */
+void ovl01_routine_10c0(int16_t unit_index, int16_t owner_flag_address, int16_t type_flag_address) {
+  /* @casm frame=bp-r ret=leave */
+  if (/* @casm form=or */ (/* @casm form=reset-sp */ get_colony_owner_status(unit_index)) < 0) goto test_type;
+  {
+#ifdef __CASM__
+    /* @casm loc=bx */ int16_t *output = (int16_t *)owner_flag_address;
+#else
+    int16_t *output = (int16_t *)(uintptr_t)(uint16_t)owner_flag_address;
+#endif
+    *output = 1;
+  }
+test_type:
+  if (Unit[unit_index].type != 2) goto done;
+  {
+#ifdef __CASM__
+    /* @casm loc=bx */ int16_t *output = (int16_t *)type_flag_address;
+#else
+    int16_t *output = (int16_t *)(uintptr_t)(uint16_t)type_flag_address;
+#endif
+    *output = 1;
+  }
+done:
+  return;
 }
+/* @casm-stub addr=0x3CE8 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10c0_veneer(int16_t unit_index, int16_t *owner_flag, int16_t *type_flag);
 
+/* Update menu availability for the selected unit and tile. */
+/* @casm-func addr=0x0B34 seg=0x0000 size=797 cc=far-caller locals="int16_t type_flag, uint8_t terrain, int16_t ux, int16_t uy, int16_t owner_flag, int16_t unit_idx" label=ovl_01_thunk_10E4 pad-after=1 */
 void ovl01_routine_10e4(void) {
-    int16_t unit_idx = active_unit;
-    int16_t ux;
-    int16_t uy;
-    uint8_t terrain;
-    int16_t can_found = 0;
-    int16_t is_pioneer = 0;
-
-    if (ovl01_unit_selection_mode != 0) {
-        return;
-    }
-
-    ovl01_menu_enable_all_items(ovl01_menu_dialog);
-    ovl01_menu_show_all_items(ovl01_menu_dialog);
-
-    ux = (int16_t)Unit[unit_idx].x;
-    uy = (int16_t)Unit[unit_idx].y;
-    terrain = (uint8_t)get_terrain_type_ex(ux, uy);
-
-    if (get_colony_owner_status(unit_idx) >= 0) {
-        ovl01_routine_10c0(unit_idx, &can_found, &is_pioneer);
-    }
-
-    ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x317, 1);
-
-    if (can_found == 0) {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x310, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x311, 1);
-    } else if (find_colony_at_coords_validated(ux, uy) >= 0) {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x310, 1);
-    } else {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x311, 1);
-        if (Unit[unit_idx].profession == 27) {
-            ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x310, 1);
-        }
-    }
-
-    if (is_pioneer == 0) {
-        ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x312, 1);
-        ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x313, 1);
-        ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x314, 1);
-    }
-
-    if ((terrain >= 8 && terrain < 16) || (terrain >= 16 && terrain < 24)) {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x313, 1);
-    } else {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x312, 1);
-    }
-
-    if (terrain == 27 || terrain == 28) {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x313, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x312, 1);
-    }
-
-    if (Unit[active_unit].type >= 13 && Unit[active_unit].type <= 18) {
-        if (terrain != 26) {
-            ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x323, 1);
-        }
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x321, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x302, 1);
-    } else {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x323, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x320, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x303, 1);
-    }
-
-    if (ovl01_unit_type_descs[Unit[active_unit].type].cargo_capacity != 0) {
-        if (get_indian_nation_at_tile(ux, uy) < 0) {
-            ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x315, 1);
-            ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x316, 1);
-        }
-        if (Unit[active_unit].holds_occupied == 0) {
-            ovl01_menu_set_item_disabled(ovl01_menu_dialog, 0x331, 1);
-        }
-    } else {
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x315, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x316, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x322, 1);
-        ovl01_menu_set_item_hidden(ovl01_menu_dialog, 0x331, 1);
-    }
+  int16_t type_flag;
+  uint8_t terrain;
+  int16_t ux;
+  int16_t uy;
+  int16_t owner_flag;
+  int16_t unit_idx;
+  unit_idx = active_unit;
+  /* @casm branch=near */ if (unit_selection_mode != 0) goto done;
+  menu_enable_all_items(menu_dialog_offset, menu_dialog_segment);
+  menu_show_all_items(menu_dialog_offset, menu_dialog_segment);
+  {
+    int16_t record_offset = unit_idx * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t x = unit_x_by_offset[record_offset];
+    /* @casm loc=cx */ uint16_t y;
+    ux = x;
+    /* @casm form=sub-zero */ y = unit_y_by_offset[record_offset];
+    uy = y;
+    terrain = get_terrain_type_ex(x, y);
+  }
+  {
+    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    owner_flag = zero;
+    type_flag = zero;
+  }
+  if (/* @casm form=or */ get_colony_owner_status(unit_idx) >= 0)
+    (/* @casm form=far order=rtl */ ovl01_routine_10c0_veneer(unit_idx, &owner_flag, &type_flag));
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x317, 1);
+  if (owner_flag == 0) {
+    menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x310, 1);
+    (/* @casm form=shared-call order=rtl */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x311, 1));
+    /* @casm pad=nop */ goto check_type;
+  }
+  if (/* @casm form=or */ find_colony_at_coords_validated(ux, uy) >= 0) {
+    (/* @casm form=shared-call order=rtl */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x310, 1));
+    goto check_type;
+  }
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x311, 1);
+  if (Unit[unit_idx].profession != 27) goto check_type;
+  (/* @casm form=shared-call order=rtl */ menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x310, 1));
+check_type:
+  if (type_flag == 0) {
+    menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x312, 1);
+    menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x313, 1);
+    menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x314, 1);
+  }
+  if ((terrain >= 8 && terrain < 16) || (terrain >= 16 && terrain < 24)) {
+    (/* @casm form=shared-call order=rtl */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x313, 1));
+    /* @casm pad=nop */ goto check_coast;
+  }
+  (/* @casm form=shared-call order=rtl */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x312, 1));
+check_coast:
+  if (terrain == 27 || terrain == 28) {
+    menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x313, 1);
+    menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x312, 1);
+  }
+  {
+    int16_t record_offset = active_unit * UNIT_STRIDE;
+    if (unit_type_by_offset[record_offset] < UNIT_TYPE_SHIP_MIN) goto land_unit;
+    if (unit_type_by_offset[record_offset] > UNIT_TYPE_SHIP_MAX) goto land_unit;
+  }
+  if (terrain != 26)
+    menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x323, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x321, 1);
+  (/* @casm form=shared-call order=rtl */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x302, 1));
+  /* @casm pad=nop */ goto check_village;
+land_unit:
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x323, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x320, 1);
+  (/* @casm form=shared-call order=rtl */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x303, 1));
+check_village:
+  {
+    int16_t record_offset = active_unit * UNIT_STRIDE;
+    /* @casm loc=bl */ uint8_t unit_type = unit_type_by_offset[record_offset];
+    /* @casm loc=bx form=sub-zero */ uint16_t type_offset = unit_type;
+    /* @casm form=shift-add */ type_offset *= 14;
+    if (pop_score_table[type_offset] == 0) goto hide_all;
+  }
+  if (/* @casm form=or */ get_indian_nation_at_tile(ux, uy) < 0) {
+    menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x315, 1);
+    menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x316, 1);
+  }
+  if (Unit[active_unit].holds_occupied != 0) goto done;
+  (/* @casm form=keep-sp */ menu_set_item_disabled(menu_dialog_offset, menu_dialog_segment, 0x331, 1));
+  return;
+hide_all:
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x315, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x316, 1);
+  menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x322, 1);
+  (/* @casm form=reset-sp */ menu_set_item_hidden(menu_dialog_offset, menu_dialog_segment, 0x331, 1));
+done:
+  return;
 }
 
+/* Advance to the next unit, executing any pending automatic order. */
+/* @casm-func addr=0x0E52 seg=0x0000 size=320 cc=far-caller locals="int16_t order_done, int16_t recenter_view" label=ovl_01_thunk_0F9C */
 int16_t ovl01_routine_0f9c(int16_t force_next) {
-    int16_t auto_order = 0;
-    int16_t should_scroll = ((uint16_t)ovl01_unit_selection_mode >= 1u) ? 1 : 0;
-
-    if (active_unit >= 0) {
-        ovl01_unit_flash_enabled = 0;
-        calc_unit_explore_and_reveal(active_unit);
-        ovl_21_thunk_09BA(Unit[active_unit].x, Unit[active_unit].y, 1, 1, 1);
-        ovl01_unit_flash_enabled = 1;
+  int16_t order_done;
+  int16_t recenter_view;
+  order_done = 0;
+  {
+    /* recenter_view = (unit_selection_mode != 0), via Borland's borrow mask. */
+    int16_t selecting = -(int16_t)(/* @casm form=imm8 */ (uint16_t)unit_selection_mode < 1);
+    /* @casm form=inc */ ++selecting;
+    recenter_view = selecting;
+  }
+  if ((int16_t)active_unit >= 0) {
+    ovl01_unit_flash_enabled = 0;
+    calc_unit_explore_and_reveal(active_unit);
+    (/* @casm order=rtl */ ovl_21_thunk_09BA(
+        unit_x_by_offset[(active_unit * UNIT_STRIDE)],
+        unit_y_by_offset[(active_unit * UNIT_STRIDE)],
+        1,
+        1,
+        1));
+    ovl01_unit_flash_enabled = 1;
+  }
+  {
+    int16_t unit = active_unit;
+    if (/* @casm form=or */ check_unit_is_attackable() == 0) goto advance_unit;
+  }
+  if (force_next == 0) goto update_view;
+advance_unit:
+  recall_unit_to_tile(find_next_visible_unit(active_unit));
+  {
+    int16_t order = Unit[active_unit].order;
+    /* @casm switch=dec-chain form=switch-head */ switch (order) {
+      case 5: case 6: case 8: case 9: goto order_finished;
     }
-
-    if (check_unit_is_attackable() == 0 || force_next != 0) {
-        int16_t order;
-        recall_unit_to_tile(find_next_visible_unit(active_unit));
-        order = (int16_t)Unit[active_unit].order;
-        if (order == 5 || order == 6 || order == 8 || order == 9) {
-            should_scroll = 0;
-            auto_order = 1;
-        } else {
-            should_scroll = 1;
-        }
-    }
-
-    if (active_unit >= 0) {
-        ovl01_unit_selection_mode = 0;
-        ovl01_end_of_turn_flag = 0;
-        if (auto_order == 0 && check_bounds_2d(Unit[active_unit].x, Unit[active_unit].y) != 0) {
-            set_viewport_target(Unit[active_unit].x, Unit[active_unit].y);
-            if (should_scroll != 0) {
-                check_viewport_scroll(viewport_target_x, viewport_target_y, viewport_target_x, viewport_target_y, 0);
-            }
-        }
-        ovl01_routine_10e4();
-    } else {
-        ovl01_end_of_turn_flag = 1;
-        ovl01_configure_unit_menu_items();
-        if (ovl01_had_active_unit_this_turn != 0 && (ovl01_options_hi & 0x08u) == 0) {
-            turn_processing = 0;
-        }
-    }
-
-    if (active_unit >= 0 && (ovl01_options_lo & 0x80u) != 0) {
-        ovl01_show_unit_tutorial();
-    }
-    return auto_order;
+  }
+  recenter_view = 1;
+  goto update_view;
+order_finished:
+  recenter_view = 0;
+  order_done = 1;
+update_view:
+  if ((int16_t)active_unit < 0) goto no_active_unit;
+  {
+    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    unit_selection_mode = zero;
+    ovl01_end_of_turn_flag = zero;
+    if (order_done != zero) goto refresh_menu;
+  }
+  if (/* @casm form=or */ (/* @casm order=rtl */ check_bounds_2d(
+      unit_x_by_offset[(active_unit * UNIT_STRIDE)],
+      unit_y_by_offset[(active_unit * UNIT_STRIDE)])) == 0) goto refresh_menu;
+  (/* @casm order=rtl */ set_viewport_target(
+      unit_x_by_offset[(active_unit * UNIT_STRIDE)],
+      unit_y_by_offset[(active_unit * UNIT_STRIDE)]));
+  if (recenter_view == 0) goto refresh_menu;
+  check_viewport_scroll(viewport_target_x, viewport_target_y, viewport_target_x, viewport_target_y, 0);
+refresh_menu:
+  ovl01_routine_10e4_veneer();
+  goto tutorial;
+no_active_unit:
+  ovl01_end_of_turn_flag = 1;
+  ovl01_configure_unit_menu_items_veneer();
+  if (ovl01_had_active_unit_this_turn == 0) goto tutorial;
+  if ((ovl01_options_hi & 8) != 0) goto tutorial;
+  turn_processing = 0;
+tutorial:
+  if ((int16_t)active_unit < 0) goto done;
+  if ((ovl01_options_lo & 0x80) == 0) goto done;
+  ovl01_show_unit_tutorial_near();
+done:
+  return order_done;
 }
 
-void ovl01_set_viewport_scroll_mode(int16_t mode) {
-    if (mode < 0) {
-        mode = 0;
-    }
-    if (mode > 3) {
-        mode = 3;
-    }
-    ovl01_zoom_level = mode;
-    ovl01_calculate_viewport_geometry();
-    if (check_viewport_scroll(viewport_target_x, viewport_target_y, viewport_target_x, viewport_target_y, 0) == 0) {
-        ovl_21_thunk_0E1C(1);
-    }
+/* @casm-func addr=0x0F92 seg=0x0000 size=72 cc=far-caller label=ovl_01_thunk_1054 */
+void ovl01_set_viewport_scroll_mode(int16_t requested_mode) {
+  /* @casm frame=bp-r ret=leave */
+  int16_t mode = requested_mode;
+  if (/* @casm form=or */ mode < 0) {
+    mode -= mode;
+  }
+  requested_mode = mode;
+  if (mode > 3) {
+    mode = 3;
+  }
+  requested_mode = mode;
+  ovl01_zoom_level = mode;
+  ovl01_call_calculate_viewport_geometry_191f();
+  if (/* @casm form=or */ (/* @casm form=reset-sp */ check_viewport_scroll(viewport_target_x, viewport_target_y, viewport_target_x, viewport_target_y, 0)) == 0) {
+    /* @casm form=reset-sp */ ovl_21_thunk_0E1C(1);
+  }
+  return;
 }
 
+/* @casm-func addr=0x0FDA seg=0x0000 size=10 cc=far-caller no-prologue label=ovl_01_thunk_1060 */
 void ovl01_routine_1060(void) {
-    ovl01_routine_0f9c(1);
+  ovl01_routine_0f9c_veneer(1);
+  return;
 }
 
+/* @casm-func addr=0x0FE4 seg=0x0000 size=13 cc=far-caller no-prologue label=ovl_01_thunk_109C */
 void ovl01_refresh_active_unit_budget(void) {
-    update_unit_field_02(active_unit);
+  update_unit_field_02(active_unit);
+  return;
 }
-
+/* @casm-pad bytes=1 byte=0x90 */
+/* @casm-func addr=0x0FF2 seg=0x0000 size=11 cc=far-caller no-prologue */
 void ovl01_clear_active_unit_order(void) {
-    Unit[active_unit].order = 0;
+  Unit[active_unit].order = OVL01_ORDER_NONE;
+  return;
 }
+/* @casm-pad bytes=1 byte=0x90 */
+/* @casm-mem addr=0x0928 */
+extern uint8_t overboard_key[];
+/* @casm-stub addr=0x191F:0x0182 cc=far-caller reg-args=bx,dx,ax */
+extern uint32_t ovl01_load_dialog_1182(uint8_t *section, uint16_t variant, uint8_t *key);
+/* @casm-stub addr=0x191F:0x0176 cc=far-caller */
+extern uint32_t ovl01_append_choice_1176(uint32_t dialog, uint8_t far *text, int16_t identifier);
+/* @casm-stub addr=0x191F:0x016A cc=far-callee */
+extern int16_t ovl01_run_dialog_116A(uint32_t dialog);
+/* @casm-stub addr=0x181F:0x016E cc=far-caller */
+extern void ovl01_append_unit_fmt(uint8_t *buf, int16_t fmt_id);
+/* @casm-stub addr=0x181F:0x0AEC cc=far-callee */
+extern void ovl01_sorted_list_reindex(int16_t unit_idx, int16_t choice);
 
+/* @casm-stub addr=0x0C0C:0x0006 cc=far-caller */
+extern int32_t get_timer_count_32(void);
+/* @casm-func addr=0x0FFE seg=0x0000 size=264 cc=far-caller locals="uint8_t buf[80], uint32_t dialog, int16_t qty, int16_t choice, int16_t idx, int16_t cargo, int16_t unit_idx" label=ovl_01_thunk_10B4 */
 void ovl01_routine_10b4(void) {
-    uint8_t buf[80];
-    int16_t unit_idx = active_unit;
-    struct Ovl23Dialog *dialog;
-    int16_t hold_idx;
-    int16_t cargo_type;
-    int16_t cargo_amount;
-    int16_t choice;
-
-    if (Unit[unit_idx].holds_occupied == 0) {
-        ovl01_status_message_index = -1;
-        return;
+  uint8_t buf[80];
+  /* @casm wide=stack */ uint32_t dialog;
+  int16_t qty;
+  int16_t choice;
+  int16_t idx;
+  int16_t cargo;
+  int16_t unit_idx;
+  {
+    int16_t u = active_unit;
+    unit_idx = u;
+    if (Unit[u].holds_occupied == 0) {
+      /* @casm branch=near */ goto done;
     }
-
-    ovl01_status_message_index = 0;
-    dialog = ovl_23_thunk_1182__far_191F_0182(ovl01_key_overboard, 0, ovl01_game_file);
-    if (dialog == 0) {
-        ovl01_status_message_index = -1;
-        return;
+  }
+  {
+    /* @casm loc=dx form=sub-zero */ uint16_t zero = 0;
+    status_message_index = zero;
+    /* @casm wide=dx:ax */ uint32_t dlg = /* @casm order=rtl */ ovl01_load_dialog_1182(
+      /* @casm form=lea */ city_search_section,
+      zero,
+      /* @casm form=lea */ overboard_key);
+    dialog = dlg;
+    if (/* @casm form=or */ dlg == 0) {
+      /* @casm branch=near */ goto done;
     }
-
-    ovl_23_thunk_1176__far_191F_0176(dialog, ovl01_find_nth_string(ovl01_str_id_cancel), 99);
-
-    for (hold_idx = 0; hold_idx < (int16_t)Unit[unit_idx].holds_occupied; ++hold_idx) {
-        cargo_type = get_sorted_pos(unit_idx, hold_idx);
-        buf[0] = 0;
-        cargo_amount = get_nibble(unit_idx, hold_idx);
-        append_int_to_buf(buf, cargo_amount);
-        ovl_dispatch_50(buf);
-        ovl01_append_unit_type_format(buf, ovl01_cargo_name_ids[cargo_type]);
-        ovl_23_thunk_1176__far_191F_0176(dialog, buf, (int16_t)(hold_idx + 1));
-    }
-
-    choice = ovl_23_thunk_116A__far_191F_016A(dialog);
-    if (choice > 0 && choice != 99) {
-        sorted_list_reindex(unit_idx, choice - 1);
-    }
-
-    ovl01_status_message_index = -1;
+  }
+  (/* @casm order=rtl */ ovl01_append_choice_1176(dialog, find_nth_string_in_buf(ovl01_str_id_cancel), 99));
+  idx = 0;
+  goto check_loop;
+loop:
+  cargo = get_sorted_pos(unit_idx, idx);
+  buf[0] = 0;
+  {
+    int16_t q = get_nibble(unit_idx, idx);
+    qty = q;
+#ifndef __CASM__
+    (void)qty;
+#endif
+    (/* @casm order=rtl */ append_int_to_buf((uint8_t far *)buf, q));
+  }
+  ovl_dispatch_50(buf);
+  (/* @casm order=rtl */ ovl01_append_unit_fmt(buf, cargo_name_table[cargo]));
+  (/* @casm order=rtl */ ovl01_append_choice_1176(dialog, (uint8_t far *)buf, /* @casm form=inc */ idx + 1));
+  /* @casm form=inc */ ++idx;
+check_loop:
+  {
+    int16_t holds = Unit[unit_idx].holds_occupied;
+    if (holds > idx) goto loop;
+  }
+  {
+    int16_t picked = ovl01_run_dialog_116A(dialog);
+    choice = picked;
+    if (/* @casm form=or */ picked <= 0) goto done;
+    if (picked == 99) goto done;
+  }
+  /* @casm form=dec */ --choice;
+  ovl01_sorted_list_reindex(unit_idx, choice);
+done:
+  status_message_index = -1;
+  return;
 }
 
+/* @casm-func addr=0x1106 seg=0x0000 size=11 cc=far-caller no-prologue label=ovl_01_thunk_0F00 pad-after=1 */
 void ovl01_mark_active_unit_waiting(void) {
-    Unit[active_unit].order = 1;
+  Unit[active_unit].order = OVL01_ORDER_WAIT;
+  return;
 }
 
+/* Fortify the active unit, confirming if nearby native land makes this an act of war. */
+/* @casm-func addr=0x1112 seg=0x0000 size=299 cc=far-caller locals="int16_t nx, int16_t ny, int16_t dir, int16_t reserved_08, int16_t ux, int16_t warning_tribe, int16_t uy, int16_t nearby_tribe, int16_t unit_idx, int16_t owner_nation" save-regs=si label=ovl_01_thunk_0F0C pad-after=1 */
 void ovl01_routine_0f0c(void) {
-    int16_t unit_idx = active_unit;
-    int16_t nation = (int16_t)(Unit[unit_idx].owner & 0x0Fu);
-    int16_t ux = (int16_t)Unit[unit_idx].x;
-    int16_t uy = (int16_t)Unit[unit_idx].y;
-    int16_t warning_tribe = -1;
-    int16_t dir;
-
-    if (Unit[unit_idx].type < 13 || Unit[unit_idx].type > 18) {
-        for (dir = 0; dir < 8; ++dir) {
-            int16_t nx = (int16_t)x_offsets[dir] + ux;
-            int16_t ny = (int16_t)y_offsets[dir] + uy;
-            int16_t tribe;
-            if (check_bounds_2d(nx, ny) == 0) {
-                continue;
-            }
-            if (check_tile_is_ocean(nx, ny) != 0) {
-                continue;
-            }
-            tribe = get_indian_nation_at_tile(nx, ny);
-            if (tribe < 0 || tribe == nation) {
-                continue;
-            }
-            if (((uint8_t)colony_flag_byte_get(nation, tribe) & 0x40u) != 0) {
-                warning_tribe = tribe;
-                break;
-            }
-        }
-
-        if (warning_tribe >= 0) {
-            ovl_23_thunk_0438(0, get_type_value_a_cached(warning_tribe));
-            if (ovl01_status_text_dialog(ovl01_key_fortify_war, 1) != 2) {
-                return;
-            }
-            ovl01_tribe_policy_bytes[warning_tribe * 316 + nation] |= 2u;
-            colony_flag_and_clear(nation, warning_tribe, 64);
-        }
-    }
-
-    decode_sound_flags(88);
-    Unit[unit_idx].order = 5;
-    Unit[unit_idx].aux_16 = 0;
-    update_unit_field_02(unit_idx);
+  int16_t nx;
+  int16_t ny;
+  int16_t dir;
+  int16_t reserved_08;
+  int16_t ux;
+  int16_t warning_tribe;
+  int16_t uy;
+  int16_t nearby_tribe;
+  int16_t unit_idx;
+  int16_t owner_nation;
+  int16_t tribe;
+  {
+    int16_t unit = active_unit;
+    unit_idx = unit;
+    int16_t offset = unit * UNIT_STRIDE;
+    uint16_t nation = ((uint16_t)unit_field_1[offset] & NATION_INDEX_MASK);
+    owner_nation = nation;
+    /* @casm loc=ax form=sub-zero */ uint16_t coord = unit_x_by_offset[offset];
+    ux = coord;
+    coord = unit_y_by_offset[offset];
+    uy = coord;
+    int16_t missing = -1;
+    nearby_tribe = missing;
+    warning_tribe = missing;
+    if (unit_type_by_offset[offset] < UNIT_TYPE_SHIP_MIN) goto search_neighbors;
+    if (unit_type_by_offset[offset] > UNIT_TYPE_SHIP_MAX) goto search_neighbors;
+    /* @casm branch=near */ goto finish_order;
+  }
+search_neighbors:
+  dir = 0;
+  /* @casm branch=short pad=nop */ goto test_neighbor;
+check_tribe:
+  if (((uint8_t)colony_flag_byte_get(owner_nation, tribe) & 64) != 0) goto use_tribe;
+advance_neighbor:
+  /* @casm form=inc */ ++dir;
+test_neighbor:
+  if ((int16_t)dir >= 8) goto end_search;
+  {
+    /* @casm loc=bx */ int16_t index = dir;
+    if (/* @casm form=or */ (/* @casm order=rtl */ check_bounds_2d(nx = (int16_t)(int8_t)x_offsets[index] + ux, ny = (int16_t)(int8_t)y_offsets[index] + uy)) == 0) goto advance_neighbor;
+  }
+  if (/* @casm form=or */ check_tile_is_ocean(nx, ny) != 0) goto advance_neighbor;
+  tribe = get_indian_nation_at_tile(nx, ny);
+  nearby_tribe = tribe;
+  if (/* @casm form=or */ tribe < 0) goto advance_neighbor;
+  if (tribe != owner_nation) goto check_tribe;
+  goto advance_neighbor;
+use_tribe:
+  {
+    int16_t found = nearby_tribe;
+    warning_tribe = found;
+  }
+end_search:
+  if ((int16_t)warning_tribe < 0) goto finish_order;
+  (/* @casm order=rtl */ ovl_23_thunk_0438(0, get_type_value_a_cached(warning_tribe)));
+  if (ovl01_status_text_dialog(0x932, 1) != 2) goto done;
+  {
+    /* @casm loc=si form=imul */ int16_t offset = warning_tribe * 316;
+    /* @casm loc=bx */ int16_t nation = owner_nation;
+    tribe_policy_bytes[offset + nation] |= 2;
+    colony_flag_and_clear(nation, warning_tribe, 64);
+  }
+finish_order:
+  decode_sound_flags(88);
+  {
+    int16_t offset = unit_idx * UNIT_STRIDE;
+    unit_order_by_offset[offset] = OVL01_ORDER_FORTIFY;
+    unit_cycle_by_offset[offset] = 0;
+  }
+  update_unit_field_02(unit_idx);
+done:
+  return;
 }
+/* @casm-mem addr=0x0944 */
+extern uint8_t indianforest_key[];
+/* @casm-mem addr=0x0951 */
+extern uint8_t indianforest_msg_951[];
+/* @casm-mem addr=0x0964 */
+extern uint8_t indianroad_key[];
+/* @casm-mem addr=0x096F */
+extern uint8_t indianroad_msg_96f[];
+/* @casm-mem addr=0x2D0A */
+extern int32_t ovl01_mouse_press_tick;
+/* @casm-mem addr=0x314D */
+extern uint8_t unit_target_x_by_offset[];
+/* @casm-mem addr=0x314E */
+extern uint8_t unit_target_y_by_offset[];
+/* @casm-mem addr=0x832C */
+extern int16_t ovl01_viewport_origin_y;
+/* @casm-mem addr=0x832E */
+extern int16_t ds_832e_word;
+/* @casm-mem addr=0x853E */
+extern int16_t ds_853e_word;
+/* @casm-mem addr=0x8540 */
+extern int16_t ds_8540_word;
+/* @casm-mem addr=0x8D4E */
+extern uint8_t *current_colony_row_ptr_u8;
+/* @casm-stub addr=0x191F:0x0182 cc=far-caller reg-args=bx,ax,dx */
+extern uint32_t ovl01_load_dialog_1182_bx_ax_dx(uint8_t *section, uint8_t *key, uint16_t variant);
+/* @casm-stub addr=0x181F:0x0A92 cc=far-caller */
+extern int32_t get_colony_treasury_32(int16_t nation);
+/* @casm-stub addr=0x191F:0x01B6 cc=far-caller */
+extern void ovl01_disable_dialog_choice_11B6(uint16_t dlg_lo, uint16_t dlg_hi, int16_t choice_id, int16_t disabled);
+/* @casm-stub addr=0x191F:0x016A cc=far-callee */
+extern int16_t ovl01_run_dialog_116A_w(uint16_t dlg_lo, uint16_t dlg_hi);
+/* @casm-stub addr=0x191F:0x01A8 cc=far-callee */
+extern void ovl01_free_dialog_11A8(uint16_t dlg_lo, uint16_t dlg_hi);
+/* @casm-stub addr=0x181F:0x0AF6 cc=far-caller */
+extern void colony_field_set_negated_32(int16_t nation, int32_t amount);
 
+/* Clear forest; offer to purchase a native land claim when applicable. */
+/* @casm-func addr=0x123E seg=0x0000 size=533 cc=far-caller locals="int16_t choice, uint16_t dialog_hi, uint16_t dialog_lo, int16_t col, int16_t cost, int16_t dist, int16_t ux, int16_t uy, int16_t terrain, int16_t pad14, int16_t unit_idx" label=ovl_01_thunk_100C pad-after=1 */
 void ovl01_routine_100c(void) {
-    int16_t unit_idx = active_unit;
-    int16_t ux = (int16_t)Unit[unit_idx].x;
-    int16_t uy = (int16_t)Unit[unit_idx].y;
-    int16_t region = find_colony_at_tile(ux, uy);
-    int16_t terrain = get_terrain_type_ex(ux, uy);
-    int16_t price;
-    struct Ovl23Dialog *dialog;
-    int16_t choice;
-
-    if (((uint8_t)screen_read_b(ux, uy) & 0x40u) != 0) {
-        ovl01_status_text_dialog(ovl01_key_already_cleared, 3);
-        return;
-    }
-
-    if (get_indian_nation_at_tile(ux, uy) < 0 &&
-        ovl_11_thunk_0D84(ux, uy, -1, region) >= 0 &&
-        colony_ship_type_get(current_colony_id) >= nearest_colony_distance &&
-        ((uint8_t)colony_flag_byte_get(current_colony_id_plus4, ovl01_active_nation_word) & 0x40u) != 0 &&
-        ((uint8_t)screen_read_b(ux, uy) & 0x10u) == 0 &&
-        ((terrain >= 8 && terrain < 16) || (terrain >= 16 && terrain < 24))) {
-        draw_related_18628(0, get_type_value_b_cached(current_colony_id_plus4));
-        price = ovl_11_thunk_0D78(ovl01_current_village_index, ovl01_active_nation_word, ux, uy);
-        if (price > 0) {
-            ovl_23_thunk_09AE(1, (int32_t)price);
-            dialog = ovl_23_thunk_1182__far_191F_0182(ovl01_key_indianforest, 0, ovl01_game_file);
-            if (dialog == 0) {
-                return;
-            }
-            if (ovl01_get_colony_treasury_i32(ovl01_active_nation_word) < (int32_t)price) {
-                ovl01_set_dialog_choice_flag_two(dialog, 2, 1);
-            }
-            ovl01_dialog_tribe_context = (int16_t)current_colony_id;
-            choice = ovl_23_thunk_116A__far_191F_016A(dialog);
-            ovl01_free_dialog(dialog);
-            if (choice == 1) {
-                Unit[unit_idx].order = 0;
-                update_unit_field_02(unit_idx);
-                return;
-            }
-            if (choice == 2) {
-                set_map_layer_bit(ux, uy, 16, 1);
-                ++ovl01_current_colony_row[5];
-                ovl01_deduct_colony_gold(ovl01_active_nation_word, (int32_t)price);
-                ovl_23_thunk_119C__far_191F_019C(ovl01_key_bought_forest, (int16_t)current_colony_id);
-            }
-        }
-    }
-
-    Unit[unit_idx].order = 8;
-    ovl_08_thunk_11C2__far_191F_01C2(unit_idx);
+  int16_t choice;
+  uint16_t dialog_hi;
+  uint16_t dialog_lo;
+  int16_t col;
+  int16_t cost;
+  int16_t dist;
+  int16_t ux;
+  int16_t uy;
+  int16_t terrain;
+  int16_t pad14;
+  int16_t unit_idx;
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t z = 0;
+    dialog_hi = z;
+    dialog_lo = z;
+  }
+  {
+    int16_t u = active_unit;
+    unit_idx = u;
+    int16_t uoff = u * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t x = unit_x_by_offset[uoff];
+    ux = x;
+    /* @casm loc=cx form=sub-zero */ uint16_t y = unit_y_by_offset[uoff];
+    uy = y;
+    col = find_colony_at_tile(x, y);
+  }
+  terrain = get_terrain_type_ex(ux, uy);
+  if (((uint8_t)screen_read_b(ux, uy) & 0x40) != 0) {
+    (/* @casm form=keep-sp */ ovl_23_thunk_0652(0x93d, 3));
+    return;
+  }
+  if (/* @casm form=or */ get_indian_nation_at_tile(ux, uy) < 0) goto check_land_claim;
+  /* @casm branch=near */ goto start_clearing;
+check_land_claim:
+  if (/* @casm form=or */ ovl_11_thunk_0D84(ux, uy, -1, col) >= 0) goto check_claim_distance;
+  /* @casm branch=near */ goto start_clearing;
+check_claim_distance:
+  dist = colony_ship_type_get(current_colony_id);
+  {
+    int16_t nd = nearest_colony_distance;
+    if (dist >= nd) goto check_claim_flag;
+    /* @casm branch=near */ goto start_clearing;
+  }
+check_claim_flag:
+  if (((uint8_t)colony_flag_byte_get(current_colony_id_plus4, ovl01_active_nation_word) & 0x40) != 0) goto check_land_owned;
+  /* @casm branch=near */ goto start_clearing;
+check_land_owned:
+  if (((uint8_t)screen_read_b(ux, uy) & 0x10) == 0) goto check_forest_terrain;
+  /* @casm branch=near */ goto start_clearing;
+check_forest_terrain:
+  if (terrain < 8) goto check_upper_terrain;
+  if (terrain < 16) goto price_claim;
+check_upper_terrain:
+  if (terrain >= 16) goto check_terrain_limit;
+  /* @casm branch=near */ goto start_clearing;
+check_terrain_limit:
+  if (terrain < 24) goto price_claim;
+  /* @casm branch=near */ goto start_clearing;
+price_claim:
+  (/* @casm order=rtl */ draw_related_18628(0, get_type_value_b_cached(current_colony_id_plus4)));
+  {
+    int16_t amt = ovl_11_thunk_0D78(ovl01_current_village_index, ovl01_active_nation_word, ux, uy);
+    cost = amt;
+    if (/* @casm form=or */ amt > 0) goto report_price;
+    /* @casm branch=near */ goto start_clearing;
+report_price:
+    report_tile_coordinate(1, (int32_t)amt);
+  }
+  {
+    /* @casm wide=dx:ax */ uint32_t dlg = /* @casm form=sub-zero */ ovl01_load_dialog_1182_bx_ax_dx(
+      /* @casm form=lea */ city_search_section,
+      /* @casm form=lea */ indianforest_key,
+      0);
+    dialog_lo = (uint16_t)dlg;
+    dialog_hi = (uint16_t)(dlg >> 16);
+    if (/* @casm form=or */ dlg != 0) goto check_treasury;
+    /* @casm branch=near */ goto done;
+  }
+check_treasury:
+  {
+    /* @casm wide=dx:ax */ int32_t treas = get_colony_treasury_32(ovl01_active_nation_word);
+    /* @casm loc=cx */ uint16_t treas_lo = (uint16_t)treas;
+    int16_t c16 = cost;
+    /* @casm wide=bx:cx */ int32_t treas_bc = casm_make32((uint16_t)(treas >> 16), treas_lo);
+    /* @casm wide=dx:ax */ int32_t cost32 = (int32_t)c16;
+    if (treas_bc >= cost32) goto run_purchase_dialog;
+  }
+  ovl01_disable_dialog_choice_11B6(dialog_lo, dialog_hi, 2, 1);
+run_purchase_dialog:
+  {
+    int16_t cid = current_colony_id;
+    ovl01_dialog_tribe_context = cid;
+  }
+  choice = ovl01_run_dialog_116A_w(dialog_lo, dialog_hi);
+  ovl01_free_dialog_11A8(dialog_lo, dialog_hi);
+  if (choice == 1) {
+    Unit[unit_idx].order = OVL01_ORDER_NONE;
+    (/* @casm form=reset-sp */ update_unit_field_02(unit_idx));
+    /* @casm pad=nop */ return;
+  }
+  if (choice != 2) goto start_clearing;
+  set_map_layer_bit(ux, uy, 16, 1);
+  /* @casm form=inc */ ++current_colony_row_ptr_u8[5];
+  (/* @casm order=rtl */ colony_field_set_negated_32(ovl01_active_nation_word, (int32_t)cost));
+  ovl_23_thunk_119C__far_191F_019C(indianforest_msg_951, current_colony_id);
+start_clearing:
+  Unit[unit_idx].order = OVL01_ORDER_CLEAR_FOREST;
+  (/* @casm form=reset-sp */ ovl_08_thunk_11C2__far_191F_01C2(unit_idx));
+done:
+  return;
 }
 
+/* Build a road, with the same native land purchase checks. */
+/* @casm-func addr=0x1454 seg=0x0000 size=489 cc=far-caller locals="int16_t choice, uint16_t dialog_hi, uint16_t dialog_lo, int16_t col, int16_t cost, int16_t dist, int16_t ux, int16_t uy, int16_t trade_val, int16_t unit_idx" label=ovl_01_thunk_1114 pad-after=1 */
 void ovl01_routine_1114(void) {
-    int16_t unit_idx = active_unit;
-    int16_t ux = (int16_t)Unit[unit_idx].x;
-    int16_t uy = (int16_t)Unit[unit_idx].y;
-    int16_t region = find_colony_at_tile(ux, uy);
-    int16_t village;
-    int16_t price;
-    struct Ovl23Dialog *dialog;
-    int16_t choice;
-
-    if (((uint8_t)screen_read_b(ux, uy) & 0x0Au) != 0) {
-        ovl01_status_text_dialog(ovl01_key_already_road, 3);
-        return;
-    }
-
-    if (get_indian_nation_at_tile(ux, uy) < 0) {
-        village = ovl_11_thunk_0D84(ux, uy, -1, region);
-        if (village >= 0 &&
-            colony_ship_type_get(current_colony_id) >= nearest_colony_distance &&
-            ((uint8_t)colony_flag_byte_get(current_colony_id_plus4, ovl01_active_nation_word) & 0x40u) != 0 &&
-            ((uint8_t)screen_read_b(ux, uy) & 0x10u) == 0) {
-            draw_related_18628(0, get_type_value_b_cached(current_colony_id_plus4));
-            price = ovl_11_thunk_0D78(village, ovl01_active_nation_word, ux, uy);
-            if (price > 0) {
-                ovl_23_thunk_09AE(1, (int32_t)price);
-                dialog = ovl_23_thunk_1182__far_191F_0182(ovl01_key_indianroad, 0, ovl01_game_file);
-                if (dialog == 0) {
-                    return;
-                }
-                if (ovl01_get_colony_treasury_i32(ovl01_active_nation_word) < (int32_t)price) {
-                    ovl01_set_dialog_choice_flag_two(dialog, 2, 1);
-                }
-                ovl01_dialog_tribe_context = (int16_t)current_colony_id;
-                choice = ovl_23_thunk_116A__far_191F_016A(dialog);
-                ovl01_free_dialog(dialog);
-                if (choice == 1) {
-                    Unit[unit_idx].order = 0;
-                    update_unit_field_02(unit_idx);
-                    return;
-                }
-                if (choice == 2) {
-                    ++ovl01_current_colony_row[5];
-                    ovl01_deduct_colony_gold(ovl01_active_nation_word, (int32_t)price);
-                    set_map_layer_bit(ux, uy, 16, 1);
-                    ovl_23_thunk_119C__far_191F_019C(ovl01_key_bought_road, (int16_t)current_colony_id);
-                }
-            }
-        }
-    }
-
-    Unit[unit_idx].order = 9;
-    ovl_08_thunk_1216__far_191F_0216(unit_idx);
+  int16_t choice;
+  uint16_t dialog_hi;
+  uint16_t dialog_lo;
+  int16_t col;
+  int16_t cost;
+  int16_t dist;
+  int16_t ux;
+  int16_t uy;
+  int16_t trade_val;
+  int16_t unit_idx;
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t z = 0;
+    dialog_hi = z;
+    dialog_lo = z;
+  }
+  {
+    int16_t u = active_unit;
+    unit_idx = u;
+    int16_t uoff = u * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t x = unit_x_by_offset[uoff];
+    ux = x;
+    /* @casm loc=cx form=sub-zero */ uint16_t y = unit_y_by_offset[uoff];
+    uy = y;
+    col = find_colony_at_tile(x, y);
+  }
+  if (((uint8_t)screen_read_b(ux, uy) & 0x0a) != 0) {
+    (/* @casm form=keep-sp */ ovl_23_thunk_0652(0x95d, 3));
+    /* @casm pad=nop */ return;
+  }
+  if (/* @casm form=or */ get_indian_nation_at_tile(ux, uy) < 0) goto check_land_claim;
+  /* @casm branch=near */ goto start_road;
+check_land_claim:
+  {
+    int16_t tv = ovl_11_thunk_0D84(ux, uy, -1, col);
+    trade_val = tv;
+    if (/* @casm form=or */ tv >= 0) goto check_claim_distance;
+    /* @casm branch=near */ goto start_road;
+  }
+check_claim_distance:
+  dist = colony_ship_type_get(current_colony_id);
+  {
+    int16_t nd = nearest_colony_distance;
+    if (dist >= nd) goto check_claim_flag;
+    /* @casm branch=near */ goto start_road;
+  }
+check_claim_flag:
+  if (((uint8_t)colony_flag_byte_get(current_colony_id_plus4, ovl01_active_nation_word) & 0x40) != 0) goto check_land_owned;
+  /* @casm branch=near */ goto start_road;
+check_land_owned:
+  if (((uint8_t)screen_read_b(ux, uy) & 0x10) == 0) goto price_claim;
+  /* @casm branch=near */ goto start_road;
+price_claim:
+  (/* @casm order=rtl */ draw_related_18628(0, get_type_value_b_cached(current_colony_id_plus4)));
+  {
+    int16_t amt = ovl_11_thunk_0D78(trade_val, ovl01_active_nation_word, ux, uy);
+    cost = amt;
+    if (/* @casm form=or */ amt > 0) goto report_price;
+    /* @casm branch=near */ goto start_road;
+report_price:
+    report_tile_coordinate(1, (int32_t)amt);
+  }
+  {
+    /* @casm wide=dx:ax */ uint32_t dlg = /* @casm form=sub-zero */ ovl01_load_dialog_1182_bx_ax_dx(
+      /* @casm form=lea */ city_search_section,
+      /* @casm form=lea */ indianroad_key,
+      0);
+    dialog_lo = (uint16_t)dlg;
+    dialog_hi = (uint16_t)(dlg >> 16);
+    if (/* @casm form=or */ dlg != 0) goto check_treasury;
+    /* @casm branch=near */ goto done;
+  }
+check_treasury:
+  {
+    /* @casm wide=dx:ax */ int32_t treas = get_colony_treasury_32(ovl01_active_nation_word);
+    /* @casm loc=cx */ uint16_t treas_lo = (uint16_t)treas;
+    int16_t c16 = cost;
+    /* @casm wide=bx:cx */ int32_t treas_bc = casm_make32((uint16_t)(treas >> 16), treas_lo);
+    /* @casm wide=dx:ax */ int32_t cost32 = (int32_t)c16;
+    if (treas_bc >= cost32) goto run_purchase_dialog;
+  }
+  ovl01_disable_dialog_choice_11B6(dialog_lo, dialog_hi, 2, 1);
+run_purchase_dialog:
+  {
+    int16_t cid = current_colony_id;
+    ovl01_dialog_tribe_context = cid;
+  }
+  choice = ovl01_run_dialog_116A_w(dialog_lo, dialog_hi);
+  ovl01_free_dialog_11A8(dialog_lo, dialog_hi);
+  if (choice == 1) {
+    Unit[unit_idx].order = OVL01_ORDER_NONE;
+    (/* @casm form=reset-sp */ update_unit_field_02(unit_idx));
+    /* @casm pad=nop */ return;
+  }
+  if (choice != 2) goto start_road;
+  /* @casm form=inc */ ++current_colony_row_ptr_u8[5];
+  (/* @casm order=rtl */ colony_field_set_negated_32(ovl01_active_nation_word, (int32_t)cost));
+  set_map_layer_bit(ux, uy, 16, 1);
+  ovl_23_thunk_119C__far_191F_019C(indianroad_msg_96f, current_colony_id);
+start_road:
+  Unit[unit_idx].order = OVL01_ORDER_BUILD_ROAD;
+  (/* @casm form=reset-sp */ ovl_08_thunk_1216__far_191F_0216(unit_idx));
+done:
+  return;
 }
 
+/* @casm-func addr=0x163E seg=0x0000 size=36 cc=far-caller no-prologue label=ovl_01_thunk_0FB4 */
 void ovl01_routine_0fb4(void) {
-    if ((ovl01_options_lo & 0x01u) != 0) {
-        turn_overlay_dialog(ovl01_key_europenotleave_97b);
-        return;
-    }
-    ovl_08_thunk_1208__far_191F_0208();
-    show_unit_info_a(active_unit);
+  if ((ovl01_options_lo & 1) != 0) {
+    (/* @casm form=lea */ turn_overlay_dialog(dialog_key_europenotleave_97b));
+    /* @casm pad=nop */ return;
+  }
+  ovl_08_thunk_1208__far_191F_0208();
+  show_unit_info_a(active_unit);
+  return;
 }
+/* @casm-stub addr=0x191F:0x01EC cc=far-caller */
+extern int16_t ovl01_try_join_colony_11EC(int16_t colony, int16_t unit_index);
 
+/* Validate the site and begin founding a colony. */
+/* @casm-func addr=0x1662 seg=0x0000 size=678 cc=far-caller save-regs=si locals="int16_t pad_02, int16_t pad_04, int16_t good_tiles, int16_t i, int16_t builder, int16_t pad_0c, int16_t special_terrain, int16_t nx, int16_t ny, int16_t terrain, int16_t colony, int16_t unit_idx" label=ovl_01_thunk_0FE4 */
 void ovl01_routine_0fe4(void) {
-    int16_t unit_idx = active_unit;
-    int16_t colony_idx = find_colony_at_coords_validated(Unit[unit_idx].x, Unit[unit_idx].y);
-    int16_t orig_unit = unit_idx;
-    int16_t nation;
-    int16_t site_score;
-    int16_t has_forest;
-    int16_t i;
-    int16_t coastal;
-
-    if ((ovl01_options_lo & 0x01u) != 0) {
-        ovl01_status_text_dialog(ovl01_key_nocolonieseither, 1);
-        return;
+  int16_t pad_02;
+  int16_t pad_04;
+  int16_t good_tiles;
+  int16_t i;
+  int16_t builder;
+  int16_t pad_0c;
+  int16_t special_terrain;
+  int16_t nx;
+  int16_t ny;
+  int16_t terrain;
+  int16_t colony;
+  int16_t unit_idx;
+  int16_t work;
+  {
+    int16_t unit = active_unit;
+    unit_idx = unit;
+    {
+      int16_t offset = unit * UNIT_STRIDE;
+      /* @casm loc=ax form=sub-zero */ uint16_t uy = unit_y_by_offset[offset];
+      colony = (/* @casm order=rtl */ find_colony_at_coords_validated(unit_x_by_offset[offset], uy));
     }
-
-    nation = (int16_t)(Unit[orig_unit].owner & 0x0Fu);
-    if (((int16_t)colony_count >= 48 || ovl01_nation_colony_counts[nation] >= 38) && colony_idx < 0) {
-        turn_overlay_dialog(ovl01_key_toomanycolonies);
-        return;
-    }
-
-    if (colony_idx >= 0) {
-        if (Colony[colony_idx].nation == active_nation) {
-            if (ovl01_enter_colony_or_join(colony_idx, orig_unit) == 0) {
-                ovl_21_thunk_0E1C(1);
-            }
-        }
-        return;
-    }
-
-    if (check_tile_is_ocean(Unit[orig_unit].x, Unit[orig_unit].y) != 0) {
-        ovl01_status_text_dialog(ovl01_key_seacolony, 0);
-        return;
-    }
-
-    if (find_nearest_colony(Unit[unit_idx].x, Unit[unit_idx].y, -1, -1) >= 0 &&
-        nearest_colony_distance == 1) {
-        ovl_23_thunk_0416(0, current_colony->name);
-        ovl01_status_text_dialog(ovl01_key_toonear, 5);
-        return;
-    }
-
-    if (get_terrain_type_ex(Unit[unit_idx].x, Unit[unit_idx].y) == 27) {
-        ovl01_status_text_dialog(ovl01_key_toomountain, 3);
-        return;
-    }
-
-    site_score = 0;
-    has_forest = 0;
-    for (i = 0; i < 9; ++i) {
-        int16_t nx = (int16_t)Unit[unit_idx].x + (int16_t)x_offsets[i];
-        int16_t ny = (int16_t)Unit[unit_idx].y + (int16_t)y_offsets[i];
-        int16_t scan = find_unit_at_tile(nx, ny);
-        int16_t t;
-        while (scan >= 0) {
-            if (Unit[scan].order == 7) {
-                ovl01_status_text_dialog(ovl01_key_toonearbuild, 3);
-                return;
-            }
-            scan = get_unit_prev_idx(scan);
-        }
-        unit_idx = active_unit;
-        t = get_terrain_type_ex(nx, ny);
-        if (t != 25 && t != 26 && t != 1 && t != 24 && get_european_at_tile(nx, ny) < 0) {
-            ++site_score;
-        }
-        if (get_tile_resource_type(nx, ny) != -1) {
-            ++site_score;
-        }
-        if ((t >= 8 && t < 16) || (t >= 16 && t < 24)) {
-            has_forest = 1;
-        }
-    }
-
-    coastal = find_best_adjacent_terrain(Unit[unit_idx].x, Unit[unit_idx].y);
-    if (coastal != 0) {
-        coastal = (screen_read_c_nibble(best_adjacent_x, best_adjacent_y) == 1) ? 1 : 0;
-    }
-    if (coastal == 0 && ovl01_status_text_dialog(ovl01_key_inland_warn, 3) != 2) {
-        return;
-    }
-
-    if (difficulty < 2) {
-        if (site_score < 4 && ovl01_status_text_dialog(ovl01_key_poor_site_warn, 3) != 2) {
-            return;
-        }
-        if (has_forest == 0 && ovl01_status_text_dialog(ovl01_key_no_wood_warn, 3) != 2) {
-            return;
-        }
-    }
-
-    Unit[unit_idx].order = 7;
-    ovl_08_thunk_11FA__far_191F_01FA(unit_idx);
+  }
+  work = unit_idx;
+  builder = work;
+  if ((ovl01_options_lo & 1) == 0) goto check_count;
+  (/* @casm form=shared-call order=rtl */ ovl_23_thunk_0652(0x98a, 1));
+reject:
+  return;
+check_count:
+  if ((int16_t)colony_count >= 48) goto at_limit;
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    /* @casm loc=bl */ uint8_t owner_byte = unit_field_1[offset];
+    /* @casm loc=bx */ uint16_t nation = ((uint16_t)owner_byte & 15);
+    if (wagon_train_limit_by_nation[nation] < 38) goto have_room;
+  }
+at_limit:
+  if (colony >= 0) goto have_room;
+  /* @casm branch=near */ goto too_many;
+have_room:
+  if (colony < 0) goto new_site;
+  /* @casm branch=near */ goto join_colony;
+new_site:
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t uy = unit_y_by_offset[offset];
+    if (/* @casm form=or */ (/* @casm order=rtl */ check_tile_is_ocean(unit_x_by_offset[offset], uy)) == 0) goto not_ocean;
+  }
+  (/* @casm form=shared-call order=rtl */ ovl_23_thunk_0652(0x99b, 0));
+  goto reject;
+not_ocean:
+  if (/* @casm form=or */ (/* @casm order=rtl */ find_nearest_colony(
+      Unit[unit_idx].x,
+      (Unit[unit_idx]).y,
+      -1,
+      -1)) < 0) goto check_mountain;
+  if (nearest_colony_distance != 1) goto check_mountain;
+  {
+    int16_t name_offset = selected_colony_offset;
+    /* @casm form=inc */ ++name_offset;
+    /* @casm form=inc */ ++name_offset;
+    ovl_23_thunk_0416(0, dos_make_far_ptr(dos_get_ds(), name_offset));
+  }
+  (/* @casm form=shared-call order=rtl */ ovl_23_thunk_0652(0x9a5, 5));
+  goto reject;
+check_mountain:
+  if ((/* @casm order=rtl */ get_terrain_type_ex(
+      Unit[unit_idx].x,
+      (Unit[unit_idx]).y)) != 27) goto scan;
+  (/* @casm form=shared-call order=rtl */ ovl_23_thunk_0652(0x9ad, 3));
+  /* @casm pad=nop */ goto reject;
+scan:
+  /* @casm form=sub-zero */ work = 0;
+  good_tiles = work;
+  special_terrain = work;
+  i = work;
+  /* @casm branch=near */ goto test_tile;
+  /* unit_idx doubles as the cursor over units stacked on each neighbor tile. */
+check_unit:
+  if (Unit[unit_idx].order != OVL01_ORDER_BUILD_COLONY) goto next_unit;
+  (/* @casm form=shared-call order=rtl */ ovl_23_thunk_0652(0x9b9, 3));
+  /* @casm pad=nop */ goto reject;
+next_unit:
+  work = get_unit_prev_idx(unit_idx);
+store_unit:
+  unit_idx = work;
+  if (/* @casm form=or */ work >= 0) goto check_unit;
+  work = active_unit;
+  unit_idx = work;
+  work = get_terrain_type_ex(nx, ny);
+  terrain = work;
+  if (work == TERRAIN_OCEAN) goto tile_resource;
+  if (work == TERRAIN_HIGH_SEAS) goto tile_resource;
+  /* @casm form=dec */ --work;
+  if (work == 0) goto tile_resource;
+  if (terrain == 24) goto tile_resource;
+  if (/* @casm form=or */ get_european_at_tile(nx, ny) >= 0) goto tile_resource;
+  /* @casm form=inc */ ++good_tiles;
+tile_resource:
+  work = get_tile_resource_type(nx, ny);
+  /* @casm form=inc */ ++work;
+  if (work != 0) {
+    /* @casm form=inc */ ++good_tiles;
+  }
+  if (terrain < 8) goto tile_class_2;
+  if (terrain < 16) goto set_special;
+tile_class_2:
+  if (terrain < 16) goto next_tile;
+  if (terrain >= 24) goto next_tile;
+set_special:
+  special_terrain = 1;
+next_tile:
+  /* @casm form=inc */ ++i;
+test_tile:
+  if (i >= 9) goto scan_done;
+  {
+    /* @casm loc=bx */ int16_t index = i;
+    int16_t delta = (int16_t)(int8_t)x_offsets[index];
+    /* @casm loc=si form=imul */ int16_t offset = unit_idx * UNIT_STRIDE;
+    /* @casm loc=cx form=sub-zero */ uint16_t tx = unit_x_by_offset[offset];
+    /* @casm loc=dx init=uninit */ uint16_t ty;
+    tx += delta;
+    nx = tx;
+    delta = (int16_t)(int8_t)y_offsets[index];
+    /* @casm form=sub-zero */ ty = unit_y_by_offset[offset];
+    ty += delta;
+    ny = ty;
+    work = find_unit_at_tile(tx, ty);
+  }
+  /* @casm branch=near pad=nop */ goto store_unit;
+scan_done:
+  work = (/* @casm order=rtl */ find_best_adjacent_terrain(
+      Unit[unit_idx].x,
+      (Unit[unit_idx]).y));
+  if (/* @casm form=or */ work == 0) goto coast_test;
+  {
+    uint8_t nibble = (uint8_t)screen_read_c_nibble(best_adjacent_x, best_adjacent_y);
+    /* @casm form=dec */ --nibble;
+    if (nibble != 0) goto not_coastal;
+  }
+  work = 1;
+  /* @casm branch=short pad=nop */ goto coast_test;
+not_coastal:
+  /* @casm form=sub-zero */ work = 0;
+coast_test:
+  if (/* @casm form=or */ work != 0) goto check_difficulty;
+  if (ovl01_status_text_dialog(0x9c6, 3) == 2) goto check_difficulty;
+  /* @casm branch=near */ goto done;
+check_difficulty:
+  if ((uint8_t)difficulty >= 2) goto confirm;
+  if (good_tiles >= 4) goto check_special;
+  if (ovl01_status_text_dialog(0x9cd, 3) != 2) goto done;
+check_special:
+  if (special_terrain != 0) goto confirm;
+  if (ovl01_status_text_dialog(0x9d9, 3) != 2) goto done;
+confirm:
+  Unit[unit_idx].order = OVL01_ORDER_BUILD_COLONY;
+  (/* @casm form=shared-call order=rtl */ ovl_08_thunk_11FA__far_191F_01FA(unit_idx));
+finish:
+  /* @casm pad=nop */ return;
+join_colony:
+  {
+    uint8_t nation = active_nation;
+    int16_t offset = colony * 202;
+    if (/* @casm form=dir-rm */ colony_nation_by_offset[offset] != nation) goto done;
+  }
+  if (/* @casm form=or */ ovl01_try_join_colony_11EC(colony, builder) != 0) goto done;
+  (/* @casm form=shared-call order=rtl */ ovl_21_thunk_0E1C(1));
+  /* @casm pad=nop */ goto finish;
+too_many:
+  (/* @casm form=lea */ turn_overlay_dialog(dialog_key_toomanycolonies_9e5));
+done:
+  return;
 }
 
+/* @casm-func addr=0x1908 seg=0x0000 size=73 cc=far-caller locals="uint16_t reserved_before[31], int16_t unit_index, uint16_t reserved_after[2]" label=ovl_01_thunk_0F84 pad-after=1 */
 void ovl01_routine_0f84(void) {
-    int16_t unit_idx = active_unit;
-    int16_t colony = find_colony_at_coords_validated(Unit[unit_idx].x, Unit[unit_idx].y);
+  /* Preserve the unused words in the original BP frame. */
+  uint16_t reserved_before[31];
+  int16_t unit_index;
+  uint16_t reserved_after[2];
 
-    if (colony < 0) {
-        return;
-    }
+  int16_t unit = active_unit;
+  unit_index = unit;
+  {
+    int16_t offset = unit * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t x = unit_x_by_offset[offset];
+    /* @casm loc=cx form=sub-zero */ uint16_t y = unit_y_by_offset[offset];
+    int16_t colony = find_colony_at_coords_validated(x, y);
+    if (/* @casm form=or */ colony < 0) goto done;
     select_colony(colony);
-    if (ovl_08_thunk_11DE__far_191F_01DE(unit_idx) == 0) {
-        turn_overlay_init_display(1, 0);
-    }
+  }
+  {
+    int16_t result = ovl_08_thunk_11DE__far_191F_01DE(unit_index);
+    if (/* @casm form=or */ result != 0) goto done;
+    (/* @casm form=reset-sp */ turn_overlay_init_display(1, result));
+  }
+done:
+  return;
 }
 
+/* @casm-func addr=0x1952 seg=0x0000 size=75 cc=far-caller locals="uint16_t reserved_before[18], int16_t unit_index, uint16_t reserved_after[1]" label=ovl_01_thunk_103C pad-after=1 */
 void ovl01_routine_103c(void) {
-    int16_t unit_idx = active_unit;
-    int16_t colony = find_colony_at_coords_validated(Unit[unit_idx].x, Unit[unit_idx].y);
+  /* Preserve the unused words in the original BP frame. */
+  uint16_t reserved_before[18];
+  int16_t unit_index;
+  uint16_t reserved_after[1];
 
-    if (colony < 0) {
-        return;
-    }
+  int16_t unit = active_unit;
+  unit_index = unit;
+  {
+    int16_t offset = unit * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t x = unit_x_by_offset[offset];
+    /* @casm loc=cx form=sub-zero */ uint16_t y = unit_y_by_offset[offset];
+    int16_t colony = find_colony_at_coords_validated(x, y);
+    if (/* @casm form=or */ colony < 0) goto done;
     select_colony(colony);
-    if (ovl_08_thunk_11D0__far_191F_01D0(unit_idx, 0) == 0) {
-        turn_overlay_init_display(1, 0);
-    }
+  }
+  {
+    int16_t result = ovl_08_thunk_11D0__far_191F_01D0(unit_index, 0);
+    if (/* @casm form=or */ result != 0) goto done;
+    (/* @casm form=reset-sp */ turn_overlay_init_display(1, result));
+  }
+done:
+  return;
 }
 
+/* @casm-func addr=0x199E seg=0x0000 size=444 cc=far-caller locals="int16_t target_index, int16_t unit, int16_t visitor" label=ovl_01_thunk_10D8 */
 void ovl01_routine_10d8(void) {
-    int16_t tile_owner = (int16_t)(int8_t)read_visitor_nibble_hi(viewport_target_x, viewport_target_y);
-    int16_t unit_idx;
-
-    if ((ovl01_options_hi & 0x20u) == 0 && tile_owner != ovl01_view_nation_word) {
-        return;
-    }
-
-    unit_idx = find_unit_at_tile(viewport_target_x, viewport_target_y);
-    if (ovl01_unit_selection_mode == 0) {
-        unit_idx = active_unit;
-    }
-
-    if (unit_idx >= 0) {
-        if (Unit[unit_idx].type >= 13 && Unit[unit_idx].type <= 18) {
-            int16_t stack_count;
-            disband_excess_sea_units(unit_idx);
-            stack_count = get_unit_type_capability(unit_idx, 2);
-            move_and_continue_unit(unit_idx, viewport_target_x, viewport_target_y);
-            if (stack_count > 1) {
-                ovl01_status_text_dialog(ovl01_key_ship_unloaded, 0);
-                return;
-            }
-        }
-        draw_related_18628(0, ovl01_unit_type_descs[Unit[unit_idx].type].name_id);
-        if (turn_overlay_dialog(ovl01_key_suredisband_a01) != 1) {
-            return;
-        }
-        remove_unit(unit_idx);
-        ovl_21_thunk_0E1C(1);
-        if (unit_idx <= active_unit) {
-            if (unit_idx < active_unit) {
-                --active_unit;
-            }
-            if ((int16_t)unit_count <= active_unit) {
-                recall_unit_to_tile(0);
-            }
-            if ((int16_t)unit_count < 1) {
-                ovl01_configure_unit_menu_items();
-                return;
-            }
-            if (ovl01_unit_selection_mode == 0) {
-                update_viewport_position(Unit[active_unit].x, Unit[active_unit].y, 1);
-            }
-        }
-        return;
-    }
-
-    if ((ovl01_options_hi & 0x20u) != 0) {
-        int16_t col = find_colony_at_coords_validated(viewport_target_x, viewport_target_y);
-        if (col >= 0) {
-            ovl_23_thunk_0416(0, Colony[col].name);
-            if (turn_overlay_dialog(ovl01_key_suredisband_a0d) == 1) {
-                ovl_03_thunk_1254__far_191F_0254(col);
-                ovl_21_thunk_0E1C(1);
-            }
-            return;
-        }
-        {
-            int16_t village = ovl_11_thunk_09F0(viewport_target_x, viewport_target_y);
-            if (village >= 0) {
-                ovl_12_thunk_1248__far_191F_0248(village);
-                ovl_21_thunk_0E1C(1);
-            }
-        }
-    }
+  int16_t target_index;
+  int16_t unit;
+  int16_t visitor;
+  int16_t work;
+  visitor = read_visitor_nibble_hi(viewport_target_x, viewport_target_y);
+  if ((ovl01_options_hi & 32) != 0) goto disband_unit;
+  work = ovl01_view_nation_word;
+  if (/* @casm form=dir-rm */ visitor == work) goto disband_unit;
+  /* @casm branch=near */ goto done;
+disband_unit:
+  work = find_unit_at_tile(viewport_target_x, viewport_target_y);
+  unit = work;
+  if (unit_selection_mode == 0) {
+    work = active_unit;
+    unit = work;
+  }
+  if (/* @casm form=or */ work >= 0) goto unit_found;
+  /* @casm branch=near */ goto disband_colony;
+unit_found:
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    if (unit_type_by_offset[offset] < UNIT_TYPE_SHIP_MIN) goto confirm_disband;
+    if (unit_type_by_offset[offset] > UNIT_TYPE_SHIP_MAX) goto confirm_disband;
+  }
+  disband_excess_sea_units(work);
+  target_index = get_unit_type_capability(unit, 2);
+  move_and_continue_unit(unit, viewport_target_x, viewport_target_y);
+  if (target_index <= 1) goto confirm_disband;
+  (/* @casm form=keep-sp */ ovl_23_thunk_0652(0x9f5, 0));
+  /* @casm pad=nop */ return;
+confirm_disband:
+  {
+    int16_t offset = unit * UNIT_STRIDE;
+    /* @casm loc=bl */ uint8_t unit_type = unit_type_by_offset[offset];
+    /* @casm loc=bx form=sub-zero */ uint16_t type_index = unit_type;
+    (/* @casm order=rtl */ draw_related_18628(0, /* @casm form=shift-add */ Ovl01UnitTypeDesc[type_index].name_id));
+  }
+  work = (/* @casm form=lea */ turn_overlay_dialog(dialog_key_suredisband_a01));
+  /* @casm form=dec */ --work;
+  if (work == 0) goto remove_target_unit;
+  /* @casm branch=near */ goto done;
+remove_target_unit:
+  remove_unit(unit);
+  ovl_21_thunk_0E1C(1);
+  work = active_unit;
+  if (/* @casm form=dir-rm */ unit <= work) goto adjust_active;
+  /* @casm branch=near */ goto done;
+adjust_active:
+  /* @casm flags=reuse */ if (unit < work) {
+    /* @casm form=dec */ --active_unit;
+  }
+  work = active_unit;
+  if (/* @casm form=dir-rm */ (int16_t)unit_count <= work) {
+    recall_unit_to_tile(0);
+  }
+  if ((int16_t)unit_count < 1) {
+    ovl01_configure_unit_menu_items_veneer();
+    /* @casm pad=nop */ return;
+  }
+  if (unit_selection_mode == 0) goto recenter_view;
+  /* @casm branch=near */ goto done;
+recenter_view:
+  (/* @casm order=rtl form=keep-sp */ update_viewport_position(
+      unit_x_by_offset[(active_unit * UNIT_STRIDE)],
+      unit_y_by_offset[(active_unit * UNIT_STRIDE)],
+      1));
+  /* @casm pad=nop */ return;
+disband_colony:
+  if ((ovl01_options_hi & 32) == 0) goto done;
+  work = find_colony_at_coords_validated(viewport_target_x, viewport_target_y);
+  target_index = work;
+  if (/* @casm form=or */ work < 0) goto disband_village;
+  ovl_23_thunk_0416(0, dos_make_far_ptr(dos_get_ds(), work * 202 + 0x5D48));
+  work = (/* @casm form=lea */ turn_overlay_dialog(dialog_key_suredisband_a0d));
+  /* @casm form=dec */ --work;
+  if (work != 0) goto done;
+  ovl_03_thunk_1254__far_191F_0254(target_index);
+  (/* @casm form=keep-sp */ ovl_21_thunk_0E1C(1));
+  return;
+disband_village:
+  work = ovl_11_thunk_09F0(viewport_target_x, viewport_target_y);
+  if (/* @casm form=or */ work < 0) goto done;
+  ovl_12_thunk_1248__far_191F_0248(work);
+  (/* @casm form=reset-sp */ ovl_21_thunk_0E1C(1));
+done:
+  return;
 }
+/* @casm-struct size=76 note="Ovl23 list dialog fields initialised by the stack-selection popup." */
+struct Ovl01ListDialog {
+#ifndef __CASM__
+  uint8_t reserved_00[10];
+#endif
+  /* @casm-field offset=0x0A size=2 type=uint16 */ uint16_t flags;
+#ifndef __CASM__
+  uint8_t reserved_0c[58];
+#endif
+  /* @casm-field offset=0x46 size=2 type=uint16 */ uint16_t selected;
+#ifndef __CASM__
+  uint8_t reserved_48[2];
+#endif
+  /* @casm-field offset=0x4A size=2 type=uint16 */ uint16_t mode;
+};
+/* @casm-mem addr=0x8D0A */
+extern int16_t nation_adjective_ids[];
+/* @casm-stub addr=0x191F:0x023C cc=far-caller */
+extern struct Ovl01ListDialog far *ovl01_create_list_dialog(uint16_t pool_bytes, uint16_t font_offset, uint16_t font_segment);
+/* @casm-stub addr=0x191F:0x0230 cc=far-caller */
+extern void ovl01_list_dialog_add(struct Ovl01ListDialog far *dialog, uint16_t font_offset, uint16_t font_segment, int16_t unit_index, uint8_t far *label, int16_t item_number);
+/* @casm-stub addr=0x191F:0x0224 cc=far-caller */
+extern void ovl01_list_dialog_finish(struct Ovl01ListDialog far *dialog, uint16_t font_offset, uint16_t font_segment, int16_t style);
+/* @casm-stub addr=0x191F:0x016A cc=far-callee */
+extern int16_t ovl01_list_dialog_run(struct Ovl01ListDialog far *dialog);
+/* @casm-stub addr=0x191F:0x01A8 cc=far-callee */
+extern void ovl01_list_dialog_free(struct Ovl01ListDialog far *dialog);
 
+/* Offer a selection dialog for units on the requested map tile. */
+/* @casm-func addr=0x1B5A seg=0x0000 size=673 cc=far-caller save-regs=si locals="uint8_t label[80], int16_t listed, int16_t name_id, int16_t top_unit, int16_t result, struct Ovl01ListDialog far *dialog, int16_t choice, int16_t unit, int16_t item_number, int16_t pad_64" label=ovl_01_thunk_0F90 pad-after=1 */
 int16_t ovl01_routine_0f90(int16_t tile_x, int16_t tile_y) {
-    uint8_t buf[80];
-    int16_t status = 1;
-    int16_t count = 0;
-    struct Ovl23Dialog *dialog = 0;
-    int16_t head_unit;
-    int16_t chosen_unit;
-
-    head_unit = find_unit_at_tile(tile_x, tile_y);
-    if (head_unit < 0) {
-        return status;
+  uint8_t label[80];
+  int16_t listed;
+  int16_t name_id;
+  int16_t top_unit;
+  int16_t result;
+  struct Ovl01ListDialog far *dialog;
+  int16_t choice;
+  int16_t unit;
+  int16_t item_number;
+  int16_t pad_64;
+  int16_t work;
+  /* @casm loc=si */ int16_t unit_offset;
+  result = 1;
+  listed = 0;
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t zero = 0;
+#ifdef __CASM__
+    (/* @casm order=rtl */ dialog = (struct Ovl01ListDialog far *)casm_make32(zero, zero));
+#else
+    dialog = NULL;
+#endif
+  }
+  work = find_unit_at_tile(tile_x, tile_y);
+  top_unit = work;
+  if (/* @casm form=or */ work >= 0) goto check_owner;
+  /* @casm branch=near */ goto release;
+check_owner:
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    uint8_t owner = unit_field_1[offset];
+    owner &= 15;
+    if (owner == (uint8_t)ovl01_active_nation_word) goto select_stack;
+  }
+  /* @casm branch=near */ goto release;
+select_stack:
+  promote_unit_in_stack(top_unit, 0);
+  work = find_unit_list_tail(top_unit);
+  top_unit = work;
+  {
+    int16_t offset = work * UNIT_STRIDE;
+#ifdef __CASM__
+    if (Ovl01UnitRow[offset].prev_unit_idx >= 0) goto build_list;
+#else
+    if (((struct Ovl01UnitRow *)(Ovl01UnitRow + offset))->prev_unit_idx >= 0) goto build_list;
+#endif
+    unit_offset = offset;
+  }
+  if (/* @casm form=or */ check_unit_can_be_damaged() != 0) goto activate_single;
+  if (unit_order_by_offset[unit_offset] == OVL01_ORDER_NONE) goto build_list;
+activate_single:
+  {
+    int16_t offset = top_unit * UNIT_STRIDE;
+    unit_order_by_offset[offset] = OVL01_ORDER_NONE;
+  }
+  work = top_unit;
+  unit = work;
+  /* @casm branch=near */ goto activate_unit;
+build_list:
+  {
+    /* @casm wide=dx:ax */ struct Ovl01ListDialog far *created = ovl01_create_list_dialog(0x800, ovl01_dialog_theme_ptr_lo, ovl01_dialog_theme_ptr_hi);
+    dialog = created;
+    if (/* @casm form=or */ created != 0) goto init_dialog;
+  }
+  /* @casm branch=near */ goto release;
+init_dialog:
+  /* @casm seg=es */ dialog->selected = 0;
+  work = 2;
+  /* @casm seg=reuse */ dialog->mode = work;
+  work |= 0x80;
+  dialog->flags |= work;
+  work = top_unit;
+  unit = work;
+  item_number = 1;
+add_unit:
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    work = offset;
+    {
+      /* @casm loc=bl */ uint8_t owner = unit_field_1[offset];
+      /* @casm loc=bx */ uint16_t nation_word = owner & 15;
+      nation_word <<= 1;
+      unit_offset = work;
+      (/* @casm order=rtl */ crt_far_strcpy((uint8_t far *)label, (/* @casm stage=after-push */ find_nth_string_in_buf(*(int16_t *)((uint8_t *)nation_adjective_ids + nation_word)))));
     }
-    if ((Unit[head_unit].owner & 0x0Fu) != (uint8_t)ovl01_active_nation_word) {
-        return status;
-    }
-
-    promote_unit_in_stack(head_unit, 0);
-    head_unit = find_unit_list_tail(head_unit);
-
-    if (Unit[head_unit].prev_unit_idx < 0 &&
-        (check_unit_can_be_damaged() != 0 || Unit[head_unit].order != 0)) {
-        Unit[head_unit].order = 0;
-        chosen_unit = head_unit;
-    } else {
-        int16_t item_id = 1;
-        int16_t cur = head_unit;
-        int16_t pick;
-
-        dialog = ovl01_create_dialog(0x800, ovl01_dialog_theme_ptr);
-        if (dialog == 0) {
-            return status;
-        }
-        dialog->text_spacing = 0;
-        dialog->choice_offset = 2;
-        dialog->flags |= 0x82u;
-
-        while (cur >= 0 && count < 10) {
-            int16_t owner = (int16_t)(Unit[cur].owner & 0x0Fu);
-            int16_t owner_status;
-            crt_far_strcpy(buf, ovl01_find_nth_string(ovl01_nation_adj_ids[owner]));
-            ovl_dispatch_50(buf);
-            crt_far_strcat(buf, ovl01_find_nth_string(ovl01_unit_type_descs[Unit[cur].type].name_id));
-            owner_status = get_colony_owner_status(cur);
-            if (owner_status >= 0) {
-                uint16_t prof_str_id;
-                crt_strcat(buf, ovl01_str_open_paren);
-                if (Unit[cur].profession == (uint8_t)owner_status) {
-                    prof_str_id = ovl01_str_id_specialist;
-                } else if (Unit[cur].profession == 28) {
-                    prof_str_id = ovl01_str_id_free_colonist;
-                } else {
-                    prof_str_id = ovl01_profession_names[(int8_t)Unit[cur].profession].name_id;
-                }
-                crt_far_strcat(buf, ovl01_find_nth_string(prof_str_id));
-                crt_strcat(buf, ovl01_str_close_paren);
-            }
-            ovl_23_thunk_1230__far_191F_0230(dialog, ovl01_unit_sprite_sheet, (uint16_t)cur, buf, (uint16_t)item_id);
-            ++item_id;
-            cur = get_unit_prev_idx(cur);
-            ++count;
-        }
-
-        ovl01_set_dialog_portrait_frame(dialog, ovl01_unit_sprite_sheet, 19);
-        pick = ovl_23_thunk_116A__far_191F_016A(dialog);
-        if (pick < 1) {
-            ovl01_free_dialog(dialog);
-            return status;
-        }
-
-        chosen_unit = head_unit;
-        while (pick > 1) {
-            chosen_unit = get_unit_prev_idx(chosen_unit);
-            --pick;
-        }
-    }
-
-    if (active_unit >= 0) {
-        ovl01_unit_flash_enabled = 0;
-        ovl_21_thunk_09BA(Unit[active_unit].x, Unit[active_unit].y, 1, 1, 1);
-        ovl01_unit_flash_enabled = 1;
-    }
-
-    recall_unit_to_tile(chosen_unit);
-    if (active_unit >= 0) {
-        Unit[active_unit].order = 0;
-    }
-    ovl01_routine_0f9c(0);
-    status = 0;
-
-    if (dialog != 0) {
-        ovl01_free_dialog(dialog);
-    }
-    return status;
+  }
+  ovl_dispatch_50(label);
+  {
+    /* @casm loc=bl */ uint8_t unit_type = unit_type_by_offset[unit_offset];
+    /* @casm loc=bx form=sub-zero */ uint16_t type_index = unit_type;
+    (/* @casm order=rtl */ crt_far_strcat((uint8_t far *)label, find_nth_string_in_buf(/* @casm form=shift-add */ Ovl01UnitTypeDesc[type_index].name_id)));
+  }
+  if (/* @casm form=or */ get_colony_owner_status(unit) < 0) goto add_item;
+  crt_strcat(label, ovl01_str_open_paren);
+  {
+    uint8_t status = (uint8_t)get_colony_owner_status(unit);
+    if (/* @casm form=dir-rm */ unit_profession_by_offset[unit_offset] == status) goto name_specialist;
+  }
+  if (unit_profession_by_offset[unit_offset] != 28) goto name_profession;
+  work = ovl01_str_id_free_colonist;
+  goto append_name;
+name_profession:
+  {
+    int16_t offset = unit * UNIT_STRIDE;
+    work = (int16_t)(int8_t)unit_profession_by_offset[offset];
+  }
+  work = Ovl01ProfessionName[work].name_id;
+  goto append_name;
+name_specialist:
+  work = ovl01_str_id_specialist;
+append_name:
+  name_id = work;
+#ifndef __CASM__
+  (void)name_id;
+#endif
+  (/* @casm order=rtl */ crt_far_strcat((uint8_t far *)label, find_nth_string_in_buf(work)));
+  crt_strcat(label, ovl01_str_close_paren);
+add_item:
+  (/* @casm order=rtl */ ovl01_list_dialog_add(dialog, ovl01_unit_sprite_sheet_lo, ovl01_unit_sprite_sheet_hi, unit, (uint8_t far *)label, item_number++));
+  work = get_unit_prev_idx(unit);
+  unit = work;
+  /* @casm form=inc */ ++listed;
+  if (/* @casm form=or */ work < 0) goto run_list;
+  if (listed >= 10) goto run_list;
+  /* @casm branch=near */ goto add_unit;
+run_list:
+  ovl01_list_dialog_finish(dialog, ovl01_unit_sprite_sheet_lo, ovl01_unit_sprite_sheet_hi, 19);
+  work = ovl01_list_dialog_run(dialog);
+  choice = work;
+  if (work < 1) goto release;
+  work = top_unit;
+  unit = work;
+  /* @casm branch=short pad=nop */ goto test_choice;
+next_choice:
+  work = get_unit_prev_idx(unit);
+  unit = work;
+  /* @casm form=dec */ --choice;
+test_choice:
+  if (choice > 1) goto next_choice;
+activate_unit:
+  if ((int16_t)active_unit >= 0) {
+    ovl01_unit_flash_enabled = 0;
+    (/* @casm order=rtl */ ovl_21_thunk_09BA(
+        unit_x_by_offset[(active_unit * UNIT_STRIDE)],
+        unit_y_by_offset[(active_unit * UNIT_STRIDE)],
+        1,
+        1,
+        1));
+    ovl01_unit_flash_enabled = 1;
+  }
+  recall_unit_to_tile(unit);
+  if ((int16_t)active_unit >= 0) {
+    unit_order_by_offset[(active_unit * UNIT_STRIDE)] = OVL01_ORDER_NONE;
+  }
+  ovl01_routine_0f9c_veneer(0);
+  result = 0;
+release:
+  if (/* @casm order=rtl */ dialog != 0) {
+    ovl01_list_dialog_free(dialog);
+  }
+  return result;
 }
 
+/* @casm-func addr=0x1DFC seg=0x0000 size=106 cc=far-caller save-regs=si locals="int16_t reserved_frame_word, int16_t unit_index" label=ovl_01_thunk_10FC */
 void ovl01_routine_10fc(void) {
-    int16_t unit_idx = active_unit;
-    int16_t colony = ovl_18_thunk_12F8__far_191F_02F8((uint8_t)unit_idx, (uint8_t)-1, 1, 0);
-
-    if (colony == 999) {
-        if ((ovl01_options_lo & 0x01u) != 0) {
-            turn_overlay_dialog(ovl01_key_europenotleave_a1e);
-            return;
-        }
-        ovl_08_thunk_12EA__far_191F_02EA(unit_idx);
-        return;
+  int16_t reserved_frame_word;
+  int16_t unit_index;
+  int16_t selected_unit;
+  int16_t colony;
+  colony = (/* @casm order=rtl */ ovl_18_thunk_12F8__far_191F_02F8((unit_index = (selected_unit = active_unit)), -1, 1, 0));
+  if (colony != 999) goto check_result;
+  if ((ovl01_options_lo & 1) != 0) {
+    (/* @casm form=lea */ turn_overlay_dialog(dialog_key_europenotleave_a1e));
+    return;
+  }
+  ovl_08_thunk_12EA__far_191F_02EA(unit_index);
+  return;
+check_result:
+  if (/* @casm form=or */ colony < 0) goto done;
+  select_colony(colony);
+  {
+    int16_t offset = unit_index * UNIT_STRIDE;
+    unit_order_by_offset[offset] = OVL01_ORDER_MOVE_TO;
+    {
+#ifdef __CASM__
+      /* @casm loc=si */ uint8_t *position = (uint8_t *)selected_colony_offset;
+#else
+      uint8_t *position = (uint8_t *)(uintptr_t)(uint16_t)selected_colony_offset;
+#endif
+      uint8_t coordinate;
+      coordinate = position[0];
+      unit_target_x_by_offset[offset] = coordinate;
+      coordinate = position[1];
+      unit_target_y_by_offset[offset] = coordinate;
     }
-    if (colony < 0) {
-        return;
-    }
-    select_colony(colony);
-    Unit[unit_idx].order = 3;
-    Unit[unit_idx].goto_x = current_colony->x;
-    Unit[unit_idx].goto_y = current_colony->y;
+  }
+done:
+  return;
 }
 
+/* Assign the active unit to a trade route. */
+/* @casm-func addr=0x1E66 seg=0x0000 size=208 cc=far-caller locals="int16_t route_stop, int16_t route_index, int16_t unit_index, int16_t route_class" label=ovl_01_thunk_0EF4 */
 void ovl01_routine_0ef4(void) {
-    int16_t unit_idx;
-    int16_t route_class;
-    int16_t route_index;
-    int16_t route_stop;
-    int16_t stop;
-
-    if (trade_route_count == 0) {
-        ovl01_status_text_dialog(ovl01_key_no_trade_routes, 0);
-        return;
+  int16_t route_stop;
+  int16_t route_index;
+  int16_t unit_index;
+  int16_t route_class;
+  if (trade_route_count == 0) {
+    (/* @casm form=reset-sp */ ovl_23_thunk_0652(0xa2d, 0));
+    /* @casm pad=nop */ return;
+  }
+  {
+    int16_t unit = active_unit;
+    unit_index = unit;
+    {
+      int16_t offset = unit * UNIT_STRIDE;
+      if (unit_type_by_offset[offset] < UNIT_TYPE_SHIP_MIN) goto land;
+      if (unit_type_by_offset[offset] > UNIT_TYPE_SHIP_MAX) goto land;
     }
-
-    unit_idx = active_unit;
-    if (Unit[unit_idx].type >= 13 && Unit[unit_idx].type <= 18) {
-        route_class = 2;
-    } else {
-        route_class = 1;
-    }
-
-    route_index = ovl_18_thunk_12DC__far_191F_02DC((uint8_t)route_class, (uint8_t)get_unit_field15_lo(unit_idx), ovl01_key_pick_route);
-    if (route_index < 0) {
-        return;
-    }
-
-    if (get_unit_field15_lo(unit_idx) != route_index) {
-        set_unit_field15_lo(unit_idx, route_index);
-        set_unit_field15_hi(unit_idx, 0);
-    }
-
-    route_stop = get_unit_field15_hi(unit_idx);
-    ovl_18_thunk_12CE__far_191F_02CE((uint8_t)route_index);
-    stop = ovl_18_thunk_12C0__far_191F_02C0((uint8_t)route_stop);
-    if (stop < 0) {
-        return;
-    }
-
-    set_unit_field15_hi(unit_idx, stop);
-    Unit[unit_idx].order = 2;
-    ovl_08_thunk_12B2__far_191F_02B2(unit_idx, 1);
+  }
+  route_class = 2;
+  goto select_route;
+land:
+  route_class = 1;
+select_route:
+  {
+    int16_t route = (/* @casm order=rtl */ ovl_18_thunk_12DC__far_191F_02DC(route_class, get_unit_field15_lo(unit_index), ovl01_key_pick_route));
+    route_index = route;
+    if (/* @casm form=or */ route < 0) goto done;
+  }
+  if (get_unit_field15_lo(unit_index) != route_index) {
+    set_unit_field15_lo(unit_index, route_index);
+    set_unit_field15_hi(unit_index, 0);
+  }
+  route_stop = get_unit_field15_hi(unit_index);
+  ovl_18_thunk_12CE__far_191F_02CE(route_index);
+  {
+    int16_t stop = ovl_18_thunk_12C0__far_191F_02C0(route_stop);
+    if (/* @casm form=or */ stop < 0) goto done;
+    set_unit_field15_hi(unit_index, stop);
+  }
+  Unit[unit_index].order = OVL01_ORDER_TRADE_ROUTE;
+  (/* @casm form=reset-sp */ ovl_08_thunk_12B2__far_191F_02B2(unit_index, 1));
+done:
+  return;
 }
+/* @casm-stub addr=0x191F:0x02A4 cc=far-caller reg-args=ax */
+extern void ovl01_render_terrain_mode(int16_t nation);
+/* @casm-mem addr=0x27ED */
+extern uint8_t ovl01_ctype_flags[];
 
+/* @casm-func addr=0x1F36 seg=0x0000 size=155 cc=far-caller locals="int16_t display_mode, int16_t key_code, int16_t reserved_frame_word" label=ovl_01_thunk_0F60 pad-after=1 */
 void ovl01_routine_0f60(void) {
-    int16_t display_mode;
-    int16_t key_code;
-    int16_t nation;
-
-    for (display_mode = 0; display_mode <= 3; ++display_mode) {
-        terrain_display_mode = display_mode;
-        nation = (ovl01_debug_reveal_all != 0) ? -1 : ovl01_view_nation_word;
-        ovl01_render_terrain_mode(nation);
-        ovl_21_thunk_1296__far_191F_0296();
-        ovl_21_thunk_1288__far_191F_0288();
+  int16_t display_mode;
+  int16_t key_code;
+  int16_t reserved_frame_word;
+  int16_t nation;
+  display_mode = 0;
+  /* @casm branch=short pad=nop */ goto next_mode;
+own_nation:
+  nation = ovl01_view_nation_word;
+render:
+  ovl01_render_terrain_mode(nation);
+  ovl_21_thunk_1296__far_191F_0296();
+  ovl_21_thunk_1288__far_191F_0288();
+  /* @casm form=inc */ ++display_mode;
+next_mode:
+  if (display_mode > 3) goto read_event;
+  {
+    int16_t mode = display_mode;
+    terrain_display_mode = mode;
+  }
+  if (ovl01_debug_reveal_all == 0) goto own_nation;
+  nation = -1;
+  /* @casm branch=short pad=nop */ goto render;
+read_event:
+  terrain_display_mode = 0;
+  {
+    int16_t event = wait_for_input_event();
+    /* @casm loc=bx form=dir-r */ int16_t key = event;
+    key_code = key;
+    if ((ovl01_ctype_flags[key] & 2) == 0) goto test_key;
+    {
+      /* @casm loc=ax form=lea */ int16_t scan = key + (-32);
+      key_code = scan;
     }
-
-    terrain_display_mode = 0;
-    key_code = ovl01_read_event();
-    if ((ovl01_ctype_flags[key_code] & 2u) != 0) {
-        key_code -= 32;
-    }
-
-    if (key_code == 72) {
-        for (display_mode = 2; display_mode >= 0; --display_mode) {
-            terrain_display_mode = display_mode;
-            nation = (ovl01_debug_reveal_all != 0) ? -1 : ovl01_view_nation_word;
-            ovl01_render_terrain_mode(nation);
-            ovl_21_thunk_1296__far_191F_0296();
-            ovl_21_thunk_1288__far_191F_0288();
-        }
-    }
-
-    ovl_21_thunk_0E1C(1);
+  }
+test_key:
+  if (key_code != 72) goto done;
+  display_mode = 2;
+  goto previous_mode;
+own_nation_reverse:
+  nation = ovl01_view_nation_word;
+render_reverse:
+  ovl01_render_terrain_mode(nation);
+  ovl_21_thunk_1296__far_191F_0296();
+  ovl_21_thunk_1288__far_191F_0288();
+  /* @casm form=dec */ --display_mode;
+previous_mode:
+  if (display_mode < 0) goto done;
+  {
+    int16_t mode = display_mode;
+    terrain_display_mode = mode;
+  }
+  if (ovl01_debug_reveal_all == 0) goto own_nation_reverse;
+  nation = -1;
+  /* @casm branch=short pad=nop */ goto render_reverse;
+done:
+  (/* @casm form=reset-sp */ ovl_21_thunk_0E1C(1));
+  return;
 }
+/* @casm-mem addr=0x9CB0 */
+extern int32_t debug_memory_arena;
+/* @casm-mem addr=0x0896 */
+extern uint8_t __far *debug_dialog_ptr;
+/* @casm-mem addr=0x9CB4 */
+extern int32_t debug_memory_dialog;
+/* @casm-mem addr=0x9CBC */
+extern int32_t debug_memory_stack;
+/* @casm-mem addr=0x0A4A */
+extern uint8_t debug_memory_section[];
+/* @casm-mem addr=0x0A43 */
+extern uint8_t debug_memory_file[];
 
+/* @casm-func addr=0x1FD2 seg=0x0000 size=86 cc=far-caller no-prologue label=ovl_01_thunk_0FD8 */
 void ovl01_routine_0fd8(void) {
-    ovl01_debug_memory_arena = ovl_31_thunk_127A__far_191F_027A();
-    ovl01_debug_memory_dialog = *(int32_t *)(ovl01_debug_dialog_bytes + 0x4A);
-    ovl01_debug_memory_heap = (int32_t)(uint16_t)crt_sbrk_helper();
-    ovl01_debug_memory_stack = (int32_t)(int16_t)stack_measure_usage();
-    ovl01_debug_memory_work = (int32_t)(uint16_t)ovl01_heap_mark_27b2;
-    ovl_23_thunk_0998(ovl01_debug_memory_file, 0, ovl01_debug_memory_section);
+  debug_memory_arena = ovl_31_thunk_127A__far_191F_027A();
+  debug_memory_dialog = *(int32_t __far *)(debug_dialog_ptr + 0x4a);
+  {
+    int16_t heap = crt_sbrk_helper();
+    ovl01_debug_memory_heap_lo = heap;
+    ovl01_debug_memory_heap_hi = 0;
+  }
+  debug_memory_stack = (int32_t)(int16_t)stack_measure_usage();
+  {
+    int16_t work = ovl01_heap_mark_27b2;
+    ovl01_debug_memory_work_lo = work;
+    ovl01_debug_memory_work_hi = 0;
+  }
+  {
+    /* @casm loc=bx form=lea */ uint8_t *section = debug_memory_section;
+    /* @casm loc=ax form=lea */ uint8_t *file = debug_memory_file;
+    /* @casm loc=dx form=sub-zero */ uint16_t variant = 0;
+    ovl01_debug_dialog(section, file, variant);
+  }
+  return;
 }
 
+/* Find a visible colony by name and center the viewport on it. */
+/* @casm-func addr=0x2028 seg=0x0000 size=205 cc=far-caller locals="int16_t colony_idx, int16_t matching_colony" label=ovl_01_thunk_1000 pad-after=1 */
 void ovl01_routine_1000(void) {
-    int16_t found_idx = -1;
-    int16_t idx;
-
-    if (ovl01_read_city_search(ovl01_game_file, ovl01_city_search_key, ovl01_city_search_text, 23) != 0) {
-        return;
+  int16_t colony_idx;
+  int16_t matching_colony;
+  matching_colony = -1;
+  {
+    int16_t found = /* @casm stage=after-push */ ovl01_read_city_search(/* @casm form=lea */ city_search_section, /* @casm form=lea */ city_search_key, /* @casm form=lea */ city_search_text, 23);
+    /* @casm branch=near */ if (/* @casm form=or */ found != 0) goto done;
+    colony_idx = found;
+  }
+  goto test_search;
+next_colony:
+  {
+    int16_t count = colony_count;
+    if (colony_idx >= count) goto found_colony;
+  }
+  select_colony(colony_idx);
+  {
+    uint8_t *name = ovl01_selected_colony;
+    /* @casm form=inc */ ++name;
+    /* @casm form=inc */ ++name;
+    if (/* @casm form=or */ crt_stricmp(ovl01_dialog_input_buf, name) != 0) goto advance_colony;
+  }
+  if ((int16_t)ovl01_view_nation_word >= 4) goto accept_colony;
+  {
+    /* @casm loc=bx */ uint8_t *colony = ovl01_selected_colony;
+    /* @casm loc=ax form=sub-zero */ uint16_t terrain = (uint8_t)(/* @casm order=rtl */ ovl01_screen_read_word((uint16_t)colony[0], (uint16_t)colony[1]));
+    /* @casm loc=cl */ uint8_t nation = view_nation;
+    uint16_t mask = 16;
+    mask <<= nation;
+    if ((mask & terrain) != 0) goto accept_colony;
+  }
+  if (ovl01_debug_reveal_all == 0) goto advance_colony;
+accept_colony:
+  {
+    int16_t index = colony_idx;
+    matching_colony = index;
+  }
+advance_colony:
+  /* @casm form=inc */ ++colony_idx;
+test_search:
+  if ((int16_t)matching_colony < 0) goto next_colony;
+found_colony:
+  if ((int16_t)matching_colony >= 0) {
+    ovl01_configure_unit_menu_items_veneer();
+    {
+      (/* @casm stage=after-push order=rtl form=keep-sp */ update_viewport_position((uint16_t)ovl01_selected_colony[0], (uint16_t)ovl01_selected_colony[1], 0));
     }
-
-    for (idx = 0; found_idx < 0 && idx < (int16_t)colony_count; ++idx) {
-        select_colony(idx);
-        if (crt_stricmp(ovl01_dialog_input_buf, current_colony->name) != 0) {
-            continue;
-        }
-        if (ovl01_view_nation_word < 4) {
-            uint16_t seen = (uint8_t)ovl01_screen_read_word(current_colony->x, current_colony->y);
-            uint16_t mask = (uint16_t)(16u << view_nation);
-            if ((seen & mask) == 0 && ovl01_debug_reveal_all == 0) {
-                continue;
-            }
-        }
-        found_idx = idx;
-    }
-
-    if (found_idx >= 0) {
-        ovl01_configure_unit_menu_items();
-        update_viewport_position(current_colony->x, current_colony->y, 0);
-        return;
-    }
-
-    draw_display_viewport_inner_18606(0, ovl01_dialog_input_buf);
-    turn_overlay_dialog(ovl01_key_nocity);
+    return;
+  }
+  draw_display_viewport_inner_18606(0, (uint8_t __far *)ovl01_dialog_input_buf);
+  (/* @casm form=lea */ turn_overlay_dialog(dialog_key_nocity_a5a));
+done:
+  return;
 }
+/* @casm-mem addr=0x0372 */
+extern uint16_t ovl01_palette_cycling_disabled;
+/* @casm-stub addr=0x191F:0x0262 cc=far-caller reg-args=ax,dx */
+extern void ovl01_set_option_bit(uint16_t index, uint16_t enabled);
+/* @casm-stub addr=0x181F:0x03F4 cc=far-callee */
+extern void ovl01_upload_vga_palette_callee(uint16_t lo, uint16_t hi);
 
+/* Present and apply the game options dialog. */
+/* @casm-func addr=0x20F6 seg=0x0000 size=323 cc=far-caller no-prologue label=ovl_01_thunk_1090 pad-after=1 */
 void ovl01_routine_1090(void) {
-    ovl_23_thunk_126E__far_191F_026E();
-    ovl_23_thunk_1262__far_191F_0262(1, (ovl01_options_hi & 0x80u) != 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(2, (ovl01_options_hi & 0x40u) != 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(3, (ovl01_options_hi & 0x10u) != 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(4, (ovl01_options_hi & 0x08u) != 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(5, (ovl01_options_hi & 0x04u) != 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(6, (ovl01_options_hi & 0x02u) != 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(7, (ovl01_options_hi & 0x01u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(8, (ovl01_options_lo & 0x80u) != 0 ? 1 : 0);
-
-    turn_overlay_dialog(ovl01_key_gameoptions);
-    game_options &= 0x207Fu;
-
-    if (ovl_23_thunk_1306__far_191F_0306(1) != 0) ovl01_options_hi |= 0x80u;
-    if (ovl_23_thunk_1306__far_191F_0306(2) != 0) ovl01_options_hi |= 0x40u;
-    if (ovl_23_thunk_1306__far_191F_0306(3) != 0) ovl01_options_hi |= 0x10u;
-    if (ovl_23_thunk_1306__far_191F_0306(4) != 0) ovl01_options_hi |= 0x08u;
-    if (ovl_23_thunk_1306__far_191F_0306(5) != 0) ovl01_options_hi |= 0x04u;
-    if (ovl_23_thunk_1306__far_191F_0306(6) != 0) ovl01_options_hi |= 0x02u;
-    if (ovl_23_thunk_1306__far_191F_0306(7) == 0) ovl01_options_hi |= 0x01u;
-    if (ovl_23_thunk_1306__far_191F_0306(8) != 0) ovl01_options_lo |= 0x80u;
-
-    ovl01_palette_cycling_disabled = ((ovl01_options_hi & 0x01u) == 0) ? 1 : 0;
-    if (ovl01_palette_cycling_disabled == 0) {
-        ovl01_upload_vga_palette(ovl01_vga_saved_palette);
-    }
+  ovl_23_thunk_126E__far_191F_026E();
+  {
+    uint16_t v = ((uint16_t)ovl01_options_hi << 8) & 0x8000;
+    ovl01_set_option_bit(1, v);
+  }
+  {
+    uint16_t v = ((uint16_t)ovl01_options_hi << 8) & 0x4000;
+    ovl01_set_option_bit(2, v);
+  }
+  {
+    uint16_t v = ((uint16_t)ovl01_options_hi << 8) & 0x1000;
+    ovl01_set_option_bit(3, v);
+  }
+  {
+    uint16_t v = ((uint16_t)ovl01_options_hi << 8) & 0x0800;
+    ovl01_set_option_bit(4, v);
+  }
+  {
+    uint16_t v = ((uint16_t)ovl01_options_hi << 8) & 0x0400;
+    ovl01_set_option_bit(5, v);
+  }
+  {
+    uint16_t v = ((uint16_t)ovl01_options_hi << 8) & 0x0200;
+    ovl01_set_option_bit(6, v);
+  }
+  {
+    uint16_t m = ((uint16_t)ovl01_options_hi << 8) & 0x0100;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(7, v);
+  }
+  {
+    /* @casm loc=dl */ uint8_t b = ovl01_options_lo;
+    uint16_t v = (uint16_t)b & 0x0080;
+    ovl01_set_option_bit(8, v);
+  }
+  turn_overlay_dialog(/* @casm form=lea */ dialog_key_gameoptions_a61);
+  game_options &= 0x207f;
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(1) != 0) {
+    ovl01_options_hi |= 0x80;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(2) != 0) {
+    ovl01_options_hi |= 64;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(3) != 0) {
+    ovl01_options_hi |= 16;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(4) != 0) {
+    ovl01_options_hi |= 8;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(5) != 0) {
+    ovl01_options_hi |= 4;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(6) != 0) {
+    ovl01_options_hi |= 2;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(7) == 0) {
+    ovl01_options_hi |= 1;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(8) != 0) {
+    ovl01_options_lo |= 0x80;
+  }
+  {
+    uint16_t m = ((uint16_t)ovl01_options_hi << 8) & 0x0100;
+    uint16_t v = (m < 1);
+    ovl01_palette_cycling_disabled = v;
+    if (/* @casm form=or */ v != 0) goto done;
+  }
+  ovl01_upload_vga_palette_callee(0xfc00, 0xa000);
+done:
+  return;
 }
 
+/* Present and apply the colony options dialog. */
+/* @casm-func addr=0x223A seg=0x0000 size=403 cc=far-caller no-prologue label=ovl_01_thunk_1108 pad-after=1 */
 void ovl01_routine_1108(void) {
-    ovl_23_thunk_126E__far_191F_026E();
-    ovl_23_thunk_1262__far_191F_0262(1, (ovl01_colony_options_lo & 0x02u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(2, (ovl01_colony_options_lo & 0x01u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(3, (ovl01_colony_options_lo & 0x80u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(4, (ovl01_colony_options_lo & 0x40u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(5, (ovl01_colony_options_lo & 0x20u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(6, (ovl01_colony_options_lo & 0x10u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(7, (ovl01_colony_options_lo & 0x08u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(8, (ovl01_colony_options_lo & 0x04u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(9, (ovl01_colony_options_hi & 0x01u) == 0 ? 1 : 0);
-    ovl_23_thunk_1262__far_191F_0262(10, (ovl01_colony_options_hi & 0x02u) == 0 ? 1 : 0);
-
-    turn_overlay_dialog(ovl01_key_colonyoptions);
-    ovl01_colony_options_word &= 0xFC00u;
-
-    if (ovl_23_thunk_1306__far_191F_0306(1) == 0) ovl01_colony_options_lo |= 0x02u;
-    if (ovl_23_thunk_1306__far_191F_0306(2) == 0) ovl01_colony_options_lo |= 0x01u;
-    if (ovl_23_thunk_1306__far_191F_0306(3) == 0) ovl01_colony_options_lo |= 0x80u;
-    if (ovl_23_thunk_1306__far_191F_0306(4) == 0) ovl01_colony_options_lo |= 0x40u;
-    if (ovl_23_thunk_1306__far_191F_0306(5) == 0) ovl01_colony_options_lo |= 0x20u;
-    if (ovl_23_thunk_1306__far_191F_0306(6) == 0) ovl01_colony_options_lo |= 0x10u;
-    if (ovl_23_thunk_1306__far_191F_0306(7) == 0) ovl01_colony_options_lo |= 0x08u;
-    if (ovl_23_thunk_1306__far_191F_0306(8) == 0) ovl01_colony_options_lo |= 0x04u;
-    if (ovl_23_thunk_1306__far_191F_0306(9) == 0) ovl01_colony_options_hi |= 0x01u;
-    if (ovl_23_thunk_1306__far_191F_0306(10) == 0) ovl01_colony_options_hi |= 0x02u;
+  ovl_23_thunk_126E__far_191F_026E();
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0002;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(1, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0001;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(2, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0080;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(3, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0040;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(4, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0020;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(5, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0010;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(6, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0008;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(7, v);
+  }
+  {
+    uint16_t m = (uint16_t)ovl01_colony_options_lo & 0x0004;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(8, v);
+  }
+  {
+    uint16_t m = ((uint16_t)ovl01_colony_options_hi << 8) & 0x0100;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(9, v);
+  }
+  {
+    uint16_t m = ((uint16_t)ovl01_colony_options_hi << 8) & 0x0200;
+    uint16_t v = (m < 1);
+    ovl01_set_option_bit(10, v);
+  }
+  turn_overlay_dialog(/* @casm form=lea */ dialog_key_colonyoptions_a6d);
+  ovl01_colony_options_word &= 0xfc00;
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(1) == 0) {
+    ovl01_colony_options_lo |= 2;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(2) == 0) {
+    ovl01_colony_options_lo |= 1;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(3) == 0) {
+    ovl01_colony_options_lo |= 0x80;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(4) == 0) {
+    ovl01_colony_options_lo |= 64;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(5) == 0) {
+    ovl01_colony_options_lo |= 32;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(6) == 0) {
+    ovl01_colony_options_lo |= 16;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(7) == 0) {
+    ovl01_colony_options_lo |= 8;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(8) == 0) {
+    ovl01_colony_options_lo |= 4;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(9) == 0) {
+    ovl01_colony_options_hi |= 1;
+  }
+  if (/* @casm form=or */ ovl_23_thunk_1306__far_191F_0306(10) == 0) {
+    ovl01_colony_options_hi |= 2;
+  }
+  return;
 }
 
+/* @casm-func addr=0x23CE seg=0x0000 size=150 cc=far-caller no-prologue label=ovl_01_thunk_0F24 */
 void ovl01_routine_0f24(void) {
-    int16_t option;
-
-    ovl_23_thunk_126E__far_191F_026E();
-    ovl_23_thunk_1262__far_191F_0262(1, audio_paused);
-    ovl_23_thunk_1262__far_191F_0262(2, audio_enabled);
-    ovl_23_thunk_1262__far_191F_0262(3, ovl01_audio_option_3);
-    turn_overlay_dialog(ovl01_key_soundoptions);
-
-    audio_paused = (int16_t)ovl_23_thunk_1306__far_191F_0306(1);
-    audio_enabled = (int16_t)ovl_23_thunk_1306__far_191F_0306(2);
-    option = (int16_t)ovl_23_thunk_1306__far_191F_0306(3);
-    ovl01_audio_option_3 = option;
-
-    ovl01_tutorial_flags_6 &= 0xF1u;
-    if (audio_paused != 0) ovl01_tutorial_flags_6 |= 0x02u;
-    if (audio_enabled != 0) ovl01_tutorial_flags_6 |= 0x04u;
-    if (option != 0) ovl01_tutorial_flags_6 |= 0x08u;
-
-    if (audio_enabled == 0 || audio_paused == 0 || option == 0) {
-        atexit_push_or_dispatch();
-    }
+  int16_t option;
+  ovl_23_thunk_126E__far_191F_026E();
+  {
+    int16_t index = 1;
+    int16_t value = audio_paused;
+    ovl_23_thunk_1262__far_191F_0262(index, value);
+  }
+  {
+    int16_t index = 2;
+    int16_t value = audio_enabled;
+    ovl_23_thunk_1262__far_191F_0262(index, value);
+  }
+  {
+    int16_t index = 3;
+    int16_t value = ovl01_audio_option_3;
+    ovl_23_thunk_1262__far_191F_0262(index, value);
+  }
+  (/* @casm form=lea */ turn_overlay_dialog(dialog_key_soundoptions_a7b));
+  audio_paused = ovl_23_thunk_1306__far_191F_0306(1);
+  audio_enabled = ovl_23_thunk_1306__far_191F_0306(2);
+  option = ovl_23_thunk_1306__far_191F_0306(3);
+  ovl01_audio_option_3 = option;
+  ovl01_tutorial_flags_6 &= 0xf1;
+  if (audio_paused != 0) {
+    ovl01_tutorial_flags_6 |= 2;
+  }
+  if (audio_enabled != 0) {
+    ovl01_tutorial_flags_6 |= 4;
+  }
+  if (/* @casm form=or */ option != 0) {
+    ovl01_tutorial_flags_6 |= 8;
+  }
+  if (audio_enabled == 0) goto lock;
+  if (audio_paused == 0) goto lock;
+  if (/* @casm form=or */ option != 0) goto done;
+lock:
+#ifdef __CASM__
+  atexit_push_or_dispatch(1);
+#else
+  ovl30_atexit_push_or_dispatch(1);
+#endif
+done:
+  return;
 }
+/* @casm-mem addr=0x0A88 */
+extern uint8_t pickmusic_key[];
+/* @casm-mem addr=0x0A92 */
+extern uint8_t music_key_a92[];
+/* @casm-mem addr=0x0AA3 */
+extern uint8_t music_key_aa3[];
+/* @casm-mem addr=0x0AB0 */
+extern uint8_t music_key_ab0[];
+/* @casm-stub addr=0x191F:0x033C cc=far-caller */
+extern void ovl01_select_dialog_choice_133C(uint16_t dlg_lo, uint16_t dlg_hi, int16_t choice_id, int16_t flag);
 
+/* Select the current music track or a track from a regional group. */
+/* @casm-func addr=0x2464 seg=0x0000 size=551 cc=far-caller locals="int16_t choice, uint16_t dlg_hi, uint16_t dlg_lo, int16_t next_track" label=ovl_01_thunk_0F54 pad-after=1 */
 void ovl01_routine_0f54(void) {
-    int16_t current_choice = 0;
-    int16_t selected_track = 0;
-    struct Ovl23Dialog *dialog;
-    int16_t sub_choice;
-
-    switch (music_track) {
-    case 0x20: current_choice = 1; break;
-    case 0x21: current_choice = 2; break;
-    case 0x22: current_choice = 3; break;
-    case 0x23: current_choice = 4; break;
-    case 0x24: current_choice = 5; break;
-    case 0x25: current_choice = 6; break;
-    case 0x26: current_choice = 7; break;
-    case 0x27: current_choice = 8; break;
-    case 0x39: current_choice = 9; break;
-    case 0x38: current_choice = 10; break;
-    case 0x3A: current_choice = 11; break;
-    case 0x3B: current_choice = 12; break;
-    case 0x28: case 0x29: case 0x2A: case 0x2B: case 0x2C: case 0x2D:
-        current_choice = 13;
+  int16_t choice;
+  uint16_t dlg_hi;
+  uint16_t dlg_lo;
+  int16_t next_track;
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t z = 0;
+    choice = z;
+    next_track = z;
+    dlg_hi = z;
+    dlg_lo = z;
+  }
+  /* @casm switch=dense pad=nop */ switch (music_track) {
+    case 32: choice = 1; /* @casm branch=near */ break;
+    case 33: choice = 2; /* @casm branch=near */ break;
+    case 34: choice = 3; /* @casm branch=near */ break;
+    case 35: choice = 4; /* @casm branch=near */ break;
+    case 36: choice = 5; /* @casm branch=near */ break;
+    case 37: choice = 6; /* @casm branch=near */ break;
+    case 38: choice = 7; /* @casm branch=near */ break;
+    case 39: choice = 8; /* @casm branch=near */ break;
+    case 57: choice = 9; /* @casm branch=short pad=nop */ break;
+    case 56: choice = 10; /* @casm branch=short pad=nop */ break;
+    case 58: choice = 11; /* @casm branch=short pad=nop */ break;
+    case 59: choice = 12; /* @casm branch=short pad=nop */ break;
+    case 40: case 41: case 42: case 43: case 44: case 45:
+      choice = 13; /* @casm branch=short pad=nop */ break;
+    case 46: case 47: case 48: case 49:
+      choice = 14; /* @casm branch=short pad=nop */ break;
+    case 50: case 51: case 53: case 54:
+      choice = 15; /* @casm branch=short pad=nop */ break;
+  }
+  {
+    /* @casm wide=dx:ax */ uint32_t dlg = ovl01_load_dialog_1182_bx_ax_dx(
+      /* @casm form=lea */ city_search_section,
+      /* @casm form=lea */ pickmusic_key,
+      choice);
+    dlg_lo = (uint16_t)dlg;
+    dlg_hi = (uint16_t)(dlg >> 16);
+    if (/* @casm form=or */ dlg != 0) goto preselect_track;
+    /* @casm branch=near */ goto done;
+preselect_track:
+    if (choice == 0) goto run_music_dialog;
+    ovl01_select_dialog_choice_133C((uint16_t)dlg, dlg_hi, choice, 1);
+  }
+run_music_dialog:
+  choice = ovl01_run_dialog_116A_w(dlg_lo, dlg_hi);
+  ovl01_free_dialog_11A8(dlg_lo, dlg_hi);
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t z = 0;
+    dlg_hi = z;
+    dlg_lo = z;
+    if (choice > (int16_t)z) goto choose_track;
+    /* @casm branch=near */ goto done;
+  }
+choose_track:
+  {
+    int16_t track_val;
+    /* @casm switch=dense pad=nop */ switch (choice) {
+      case 1: next_track = 32; /* @casm branch=near */ break;
+      case 2: next_track = 33; /* @casm branch=near */ break;
+      case 3: next_track = 34; /* @casm branch=near */ break;
+      case 4: next_track = 35; /* @casm branch=near */ break;
+      case 5: next_track = 36; /* @casm branch=near */ break;
+      case 6: next_track = 37; /* @casm branch=near */ break;
+      case 7: next_track = 38; /* @casm branch=near */ break;
+      case 8: next_track = 39; /* @casm branch=near */ break;
+      case 9: next_track = 57; /* @casm branch=near */ break;
+      case 10: next_track = 56; /* @casm branch=near */ break;
+      case 11: next_track = 58; /* @casm branch=near */ break;
+      case 12: next_track = 59; /* @casm branch=short pad=nop */ break;
+      case 13:
+        track_val = /* @casm form=lea */ turn_overlay_dialog(music_key_a92);
+        choice = track_val;
+        if (/* @casm form=or */ track_val == 0) break;
+        track_val += 0x28;
+store_track:
+        next_track = track_val;
         break;
-    case 0x2E: case 0x2F: case 0x30: case 0x31:
-        current_choice = 14;
-        break;
-    case 0x32: case 0x33: case 0x35: case 0x36:
-        current_choice = 15;
-        break;
-    default:
-        break;
-    }
-
-    dialog = ovl_23_thunk_1182__far_191F_0182(ovl01_key_pickmusic, (uint16_t)current_choice, ovl01_game_file);
-    if (dialog == 0) {
-        return;
-    }
-    if (current_choice != 0) {
-        ovl_23_thunk_133C__far_191F_033C(dialog, current_choice, 1);
-    }
-
-    current_choice = ovl_23_thunk_116A__far_191F_016A(dialog);
-    ovl01_free_dialog(dialog);
-
-    if (current_choice <= 0) {
-        return;
-    }
-
-    switch (current_choice) {
-    case 1: selected_track = 0x20; break;
-    case 2: selected_track = 0x21; break;
-    case 3: selected_track = 0x22; break;
-    case 4: selected_track = 0x23; break;
-    case 5: selected_track = 0x24; break;
-    case 6: selected_track = 0x25; break;
-    case 7: selected_track = 0x26; break;
-    case 8: selected_track = 0x27; break;
-    case 9: selected_track = 0x39; break;
-    case 10: selected_track = 0x38; break;
-    case 11: selected_track = 0x3A; break;
-    case 12: selected_track = 0x3B; break;
-    case 13:
-        sub_choice = turn_overlay_dialog(ovl01_key_music_group_a);
-        if (sub_choice != 0) {
-            selected_track = (int16_t)(sub_choice + 0x28);
+      case 14:
+        track_val = /* @casm form=lea */ turn_overlay_dialog(music_key_aa3);
+        choice = track_val;
+        if (/* @casm form=or */ track_val == 0) break;
+        track_val += 0x2d;
+        /* @casm branch=short pad=nop */ goto store_track;
+      case 15:
+        track_val = /* @casm form=lea */ turn_overlay_dialog(music_key_ab0);
+        choice = track_val;
+        if (track_val > 2) {
+          /* @casm form=inc */ ++track_val;
+          choice = track_val;
         }
-        break;
-    case 14:
-        sub_choice = turn_overlay_dialog(ovl01_key_music_group_b);
-        if (sub_choice != 0) {
-            selected_track = (int16_t)(sub_choice + 0x2D);
-        }
-        break;
-    case 15:
-        sub_choice = turn_overlay_dialog(ovl01_key_music_group_c);
-        if (sub_choice > 2) {
-            ++sub_choice;
-        }
-        if (sub_choice != 0) {
-            selected_track = (int16_t)(sub_choice + 0x31);
-        }
-        break;
-    default:
-        break;
+        if (/* @casm form=or */ track_val == 0) break;
+        track_val += 0x31;
+        goto store_track;
     }
-
-    if (selected_track != 0) {
-        music_track = (uint16_t)selected_track;
-        decode_sound_flags(selected_track);
-    }
+  }
+  if (next_track == 0) goto done;
+  {
+    int16_t trk = next_track;
+    music_track = trk;
+    decode_sound_flags(trk);
+  }
+done:
+  return;
 }
+/* @casm-mem addr=0x0AC3 */
+extern uint8_t debug_options_section[];
+/* @casm-mem addr=0x0ABB */
+extern uint8_t debug_options_file[];
 
+/* @casm-func addr=0x268C seg=0x0000 size=105 cc=far-caller locals="int16_t option_index" label=ovl_01_thunk_0F18 pad-after=1 */
 void ovl01_routine_0f18(void) {
-    int16_t option_index;
-
-    ovl_23_thunk_126E__far_191F_026E();
-    for (option_index = 0; option_index < 7; ++option_index) {
-        uint16_t mask = (uint16_t)(1u << (uint8_t)option_index);
-        ovl_23_thunk_1262__far_191F_0262((uint16_t)(option_index + 1), (int16_t)(ovl01_debug_option_mask & (int16_t)mask));
+  int16_t option_index;
+  ovl_23_thunk_126E__far_191F_026E();
+  option_index = 0;
+set_choice:
+  {
+    int16_t choice = option_index;
+    /* @casm loc=cx form=dir-r */ uint16_t shift = choice;
+    /* @casm form=inc */ ++choice;
+    {
+      /* @casm loc=cl */ uint8_t low = (uint8_t)shift;
+      /* @casm loc=cx form=sub-zero */ uint16_t widened = low;
+      uint16_t mask = 1;
+      mask <<= widened;
+      mask &= ovl01_debug_option_mask;
+      ovl_23_thunk_1262__far_191F_0262(choice, mask);
     }
-
-    ovl_23_thunk_0998(ovl01_debug_options_file, 0, ovl01_debug_options_section);
-
-    ovl01_debug_option_mask = 0;
-    for (option_index = 0; option_index < 7; ++option_index) {
-        uint16_t enabled = (ovl_23_thunk_1306__far_191F_0306((uint16_t)(option_index + 1)) >= 1u) ? 1u : 0u;
-        ovl01_debug_option_mask |= (int16_t)(enabled << (uint8_t)option_index);
+  }
+  /* @casm form=inc */ ++option_index;
+  if (option_index < 7) goto set_choice;
+  {
+    /* @casm loc=bx form=lea */ uint8_t *section = debug_options_section;
+    /* @casm loc=ax form=lea */ uint8_t *file = debug_options_file;
+    /* @casm loc=dx form=sub-zero */ uint16_t variant = 0;
+    ovl01_debug_dialog(section, file, variant);
+  }
+  {
+    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    ovl01_debug_option_mask = zero;
+    option_index = zero;
+  }
+  goto test_choice;
+get_choice:
+  {
+    /* @casm loc=ax */ int16_t choice = option_index;
+    /* @casm form=inc */ ++choice;
+    {
+      /* @casm loc=ax */ uint16_t result = ovl_23_thunk_1306__far_191F_0306(choice);
+      /* @casm loc=ax */ uint16_t enabled = -(int16_t)(result < 1);
+      /* @casm form=inc */ ++enabled;
+      {
+        /* @casm loc=cl */ uint8_t shift = (uint8_t)option_index;
+        enabled <<= shift;
+        ovl01_debug_option_mask |= enabled;
+      }
     }
+  }
+  /* @casm form=inc */ ++option_index;
+test_choice:
+  if (option_index < 7) goto get_choice;
+  return;
 }
+/* @casm-mem addr=0x0AC9 */
+extern uint8_t ovl01_key_retire_confirm[];
+/* @casm-mem addr=0x0AD0 */
+extern uint8_t ovl01_key_quit_confirm[];
+/* @casm-mem addr=0x0AD4 */
+extern uint8_t ovl01_key_europe_war_block[];
+/* @casm-mem addr=0x0AE3 */
+extern uint8_t ovl01_debug_europe_file[];
+/* @casm-mem addr=0x0AED */
+extern uint8_t ovl01_debug_europe_section[];
+/* @casm-mem addr=0x0AF3 */
+extern uint8_t ovl01_debug_report_file[];
+/* @casm-mem addr=0x0AFD */
+extern uint8_t ovl01_debug_report_section[];
+/* @casm-mem addr=0x0B03 */
+extern uint8_t ovl01_debug_indep_file[];
+/* @casm-mem addr=0x0B0A */
+extern uint8_t ovl01_debug_indep_section[];
+/* @casm-mem addr=0x0B10 */
+extern uint8_t ovl01_debug_unit_war_file[];
+/* @casm-mem addr=0x0B18 */
+extern uint8_t ovl01_debug_unit_war_section[];
+/* @casm-mem addr=0x0B1E */
+extern uint8_t ovl01_debug_unit_file[];
+/* @casm-mem addr=0x0B25 */
+extern uint8_t ovl01_debug_unit_section[];
+/* @casm-mem addr=0x0B2B */
+extern uint8_t ovl01_debug_ship_file[];
+/* @casm-mem addr=0x0B31 */
+extern uint8_t ovl01_debug_ship_section[];
+/* @casm-mem addr=0x0B37 */
+extern uint8_t ovl01_debug_owner_file[];
+/* @casm-mem addr=0x0B3F */
+extern uint8_t ovl01_debug_owner_section[];
+/* @casm-mem addr=0x0B45 */
+extern uint8_t ovl01_debug_owner_war_file[];
+/* @casm-mem addr=0x0B4E */
+extern uint8_t ovl01_debug_owner_war_section[];
+/* @casm-mem addr=0x0B54 */
+extern uint8_t ovl01_debug_reveal_file[];
+/* @casm-mem addr=0x0B5C */
+extern uint8_t ovl01_debug_reveal_section[];
+/* @casm-mem addr=0x0B62 */
+extern uint8_t ovl01_debug_human_file[];
+/* @casm-mem addr=0x0B6B */
+extern uint8_t ovl01_debug_human_section[];
+/* @casm-mem addr=0x0B71 */
+extern uint8_t ovl01_debug_ai_only_file[];
+/* @casm-mem addr=0x0B79 */
+extern uint8_t ovl01_debug_ai_only_section[];
+/* @casm-mem addr=0x0B7F */
+extern uint8_t ovl01_debug_sound_file[];
+/* @casm-mem addr=0x0B85 */
+extern uint8_t ovl01_debug_sound_section[];
+/* @casm-mem addr=0x539C */
+extern int16_t ovl01_unit_count;
+/* @casm-mem addr=0x8D50 */
+extern int16_t ovl01_current_colony_plus4;
+/* @casm-mem addr=0x314A */
+extern uint8_t unit_colony_by_offset[];
+/* @casm-mem addr=0x5AD9 */
+extern uint8_t tribe_flags_by_offset[];
+/* @casm-mem addr=0x543F */
+extern uint8_t player_is_ai_by_offset[];
+/* @casm-stub addr=0x181F:0x095C cc=far-caller */
+extern int16_t ovl01_create_unit(int16_t unit_type, int16_t owner, int16_t x, int16_t y);
+/* @casm-stub addr=0x181F:0x0614 cc=far-caller */
+extern int16_t ovl01_find_nearest_colony(int16_t x, int16_t y, int16_t nation, int16_t region);
+/* @casm-stub addr=0x181F:0x0D84 cc=far-caller */
+extern int16_t ovl01_find_colony_site(int16_t x, int16_t y, int16_t nation, int16_t colony);
+/* @casm-stub addr=0x181F:0x05FA cc=far-caller */
+extern void ovl01_select_europe_screen(int16_t nation, int16_t mode);
+/* @casm-stub addr=0x191F:0x0436 cc=far-caller reg-args=bx,ax,dx */
+extern int16_t ovl01_confirm_dialog_1436(uint8_t *section, uint8_t *file, int16_t initial);
+/* @casm-stub addr=0x181F:0x0A1A cc=far-caller */
+extern int16_t ovl01_type_value_a(int16_t type_index);
+/* @casm-stub addr=0x191F:0x023C cc=far-caller */
+extern uint32_t ovl01_create_dialog_123C(int16_t flags, uint16_t buf_lo, uint16_t buf_hi);
+/* @casm-stub addr=0x191F:0x0176 cc=far-caller */
+extern void ovl01_append_choice_1176_w(uint16_t dlg_lo, uint16_t dlg_hi, uint32_t text, int16_t identifier);
+/* @casm-stub addr=0x181F:0x0022 cc=far-caller */
+extern uint32_t ovl01_find_nth_string(int16_t index);
+/* @casm-stub addr=0x3C34 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0ef4_veneer(void);
+/* @casm-stub addr=0x3C39 seg=0x0000 cc=far-caller */
+extern void ovl01_mark_active_unit_waiting_veneer(void);
+/* @casm-stub addr=0x3C3E seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f0c_veneer(void);
+/* @casm-stub addr=0x3C43 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f18_veneer(void);
+/* @casm-stub addr=0x3C52 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f48_veneer(void);
+/* @casm-stub addr=0x3C5C seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f60_veneer(void);
+/* @casm-stub addr=0x3C66 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f84_veneer(void);
+/* @casm-stub addr=0x3C7A seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0fb4_veneer(void);
+/* @casm-stub addr=0x3C7F seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0fc0_veneer(void);
+/* @casm-stub addr=0x3C89 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0fd8_veneer(void);
+/* @casm-stub addr=0x3C8E seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0fe4_veneer(void);
+/* @casm-stub addr=0x3C98 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_1000_veneer(void);
+/* @casm-stub addr=0x3C9D seg=0x0000 cc=far-caller */
+extern void ovl01_routine_100c_veneer(void);
+/* @casm-stub addr=0x3CA7 seg=0x0000 cc=far-caller */
+extern void ovl01_report_debug_counts_veneer(void);
+/* @casm-stub addr=0x3CB1 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_103c_veneer(void);
+/* @casm-stub addr=0x3CBB seg=0x0000 cc=far-caller */
+extern void ovl01_set_viewport_scroll_mode_veneer(int16_t mode);
+/* @casm-stub addr=0x3CC0 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_1060_veneer(void);
+/* @casm-stub addr=0x3CD9 seg=0x0000 cc=far-caller */
+extern void ovl01_refresh_active_unit_budget_veneer(void);
+/* @casm-stub addr=0x3CE3 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10b4_veneer(void);
+/* @casm-stub addr=0x3CF2 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10d8_veneer(void);
+/* @casm-stub addr=0x3D01 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_10fc_veneer(void);
+/* @casm-stub addr=0x3D0B seg=0x0000 cc=far-caller */
+extern void ovl01_routine_1114_veneer(void);
 
+/* Dispatch the map menu command, including debug commands. */
+/* @casm-func addr=0x26F6 seg=0x0000 size=2374 cc=far-caller locals="int16_t choice, int16_t report_result, uint16_t dlg_hi, uint16_t dlg_lo, int16_t player, int16_t unit_type, int16_t pad_0e, int16_t pad_10, int16_t tribe, int16_t terrain, int16_t owner, int16_t site, int16_t new_unit, int16_t nation, int16_t tribe_count" label=ovl_01_thunk_0F78 */
 void ovl01_routine_0f78(int16_t command_id) {
-    int16_t choice;
-    int16_t target_nation;
-    int16_t spawned_unit;
-    int16_t unit_type;
-
-    switch (command_id) {
-    case 1:
-        ovl01_routine_1090();
-        break;
-    case 2:
-        ovl01_routine_1108();
-        break;
-    case 3:
-        ovl01_routine_0f24();
-        break;
-    case 4:
-        ovl01_routine_0f54();
-        break;
-    case 26:
-        ovl_26_thunk_132E__far_191F_032E();
-        break;
-    case 27: {
-        int16_t res = ovl_26_thunk_1320__far_191F_0320();
-        if (res == 0) {
-            init_display_and_redraw();
-        } else if (res == 2) {
-            ovl01_session_active = 0;
-        }
-        break;
-    }
-    case 28:
-        ovl_06_thunk_1312__far_191F_0312();
-        break;
-    case 30:
-        if (ovl_23_thunk_0998(ovl01_key_retire_confirm, 0, ovl01_game_file) == 1) {
-            if ((ovl01_options_lo & 0x10u) == 0) {
-                advance_turn_inner_18764();
-            }
-            ovl01_session_active = 0;
-        }
-        break;
-    case 31:
-        if (ovl_23_thunk_0998(ovl01_key_quit_confirm, 0, ovl01_game_file) == 1) {
-            ovl01_session_active = 0;
-        }
-        break;
-    case 32:
-        if (ovl01_unit_selection_mode == 0) {
-            update_viewport_position(viewport_target_x, viewport_target_y, 1);
-        } else {
-            ovl01_routine_0f9c(0);
-        }
-        break;
-    case 33:
-        ovl01_configure_unit_menu_items();
-        break;
-    case 34:
-        if ((ovl01_options_lo & 0x01u) != 0 && ovl01_debug_reveal_all == 0) {
-            turn_overlay_dialog(ovl01_key_europe_war_block);
-        } else if (ovl01_debug_reveal_all != 0) {
-            ovl01_status_message_index = 4;
-            choice = ovl_23_thunk_0998(
-                ovl01_debug_europe_file,
-                (uint16_t)(ovl01_view_nation_word + 1),
-                ovl01_debug_europe_section
-            );
-            if (choice > 0) {
-                ovl01_select_europe_screen(choice - 1, -1);
-            }
-        } else if (ovl01_debug_reveal_nation >= 0) {
-            ovl01_select_europe_screen(ovl01_debug_reveal_nation, -1);
-        } else {
-            ovl01_select_europe_screen(ovl01_active_nation_word, -1);
-        }
-        break;
-    case 35:
-        ovl01_routine_1000();
-        break;
-    case 36:
-        ovl01_set_viewport_scroll_mode(ovl01_zoom_level - 1);
-        break;
-    case 37:
-        ovl01_set_viewport_scroll_mode(ovl01_zoom_level + 1);
-        break;
-    case 38:
-    case 39:
-    case 40:
-    case 41:
-        ovl01_set_viewport_scroll_mode(41 - command_id);
-        break;
-    case 42:
-        ovl01_routine_0f60();
-        break;
-    case 43:
-        update_viewport_position(viewport_target_x, viewport_target_y, 1);
-        break;
-    case 64:
-        if (ovl01_view_nation_word < 4) {
-            uint16_t seen = (uint8_t)ovl01_screen_read_word(viewport_target_x, viewport_target_y);
-            uint16_t mask = (uint16_t)(16u << view_nation);
-            if ((seen & mask) == 0 && ovl01_debug_reveal_all == 0) {
-                break;
-            }
-        }
-        ovl_22_thunk_1428__far_191F_0428(get_terrain_type_ex(viewport_target_x, viewport_target_y));
-        init_display_and_redraw();
-        break;
-    case 65:
-    case 66:
-    case 67:
-    case 68:
-    case 69:
-    case 70:
-    case 71:
-    case 72:
-    case 73:
-        target_nation = ovl01_view_nation_word;
-        if (ovl01_debug_reveal_all != 0) {
-            ovl01_status_message_index = 5;
-            choice = ovl_23_thunk_0998(
-                ovl01_debug_report_file,
-                (uint16_t)(target_nation + 1),
-                ovl01_debug_report_section
-            );
-            target_nation = choice - 1;
-        }
-        if (target_nation >= 0) {
-            if (command_id == 72) ovl_05_thunk_141A__far_191F_041A(target_nation);
-            if (command_id == 65) ovl_05_thunk_140C__far_191F_040C(target_nation);
-            if (command_id == 66) ovl_05_thunk_13FE__far_191F_03FE(target_nation);
-            if (command_id == 67) ovl_05_thunk_13F0__far_191F_03F0(target_nation);
-            if (command_id == 68) ovl_05_thunk_13E2__far_191F_03E2(target_nation);
-            if (command_id == 69) ovl_05_thunk_13D4__far_191F_03D4(target_nation);
-            if (command_id == 70) ovl_05_thunk_13C6__far_191F_03C6(target_nation);
-            if (command_id == 71) ovl_05_thunk_13B8__far_191F_03B8(target_nation);
-            if (command_id == 73) {
-                if ((ovl01_options_hi & 0x20u) != 0) {
-                    advance_turn_inner_18764();
-                } else {
-                    ovl_05_thunk_13AA__far_191F_03AA(1);
-                }
-            }
-            init_display_and_redraw();
-        }
-        break;
-    case 80:
-        ovl_18_thunk_138E__far_191F_038E((uint8_t)-1);
-        break;
-    case 81:
-        ovl_18_thunk_139C__far_191F_039C();
-        break;
-    case 82:
-        ovl_18_thunk_1380__far_191F_0380();
-        break;
-    case 98:
-        if ((int16_t)unit_count >= 300) {
-            break;
-        }
-        target_nation = ovl01_active_nation_word;
-        spawned_unit = -1;
-        do {
-            ovl01_status_message_index = 1;
-            if ((ovl01_options_lo & 0x01u) != 0) {
-                choice = ovl_23_thunk_0998(ovl01_debug_unit_war_file, 0, ovl01_debug_unit_war_section);
-            } else {
-                choice = ovl_23_thunk_0998(ovl01_debug_unit_file, 0, ovl01_debug_unit_section);
-            }
-            switch (choice) {
-            case 1:
-                spawned_unit = ovl01_create_unit(0, target_nation, viewport_target_x, viewport_target_y);
-                break;
-            case 2:
-                spawned_unit = ovl01_create_unit(2, target_nation, viewport_target_x, viewport_target_y);
-                break;
-            case 3:
-                spawned_unit = ovl01_create_unit(1, target_nation, viewport_target_x, viewport_target_y);
-                break;
-            case 4:
-                spawned_unit = ovl01_create_unit(3, target_nation, viewport_target_x, viewport_target_y);
-                break;
-            case 5:
-                spawned_unit = ovl01_create_unit(5, target_nation, viewport_target_x, viewport_target_y);
-                break;
-            case 6:
-                spawned_unit = ovl01_create_unit(11, target_nation, viewport_target_x, viewport_target_y);
-                break;
-            case 7:
-                spawned_unit = ovl01_create_unit(12, target_nation, viewport_target_x, viewport_target_y);
-                Unit[spawned_unit].colony_id = (uint8_t)find_nearest_colony(viewport_target_x, viewport_target_y, target_nation, -1);
-                break;
-            case 8:
-                spawned_unit = ovl01_create_unit(10, target_nation, viewport_target_x, viewport_target_y);
-                Unit[spawned_unit].profession = 1;
-                break;
-            case 9:
-                ovl01_status_message_index = 0;
-                choice = ovl_23_thunk_0998(ovl01_debug_ship_file, 0, ovl01_debug_ship_section);
-                if (choice > 0) {
-                    spawned_unit = ovl01_create_unit(choice + 12, target_nation, viewport_target_x, viewport_target_y);
-                }
-                break;
-            case 10:
-            case 11:
-            case 12:
-            case 13:
-                if ((ovl01_options_lo & 0x01u) == 0) {
-                    if (ovl_11_thunk_0D84(viewport_target_x, viewport_target_y, -1, -1) >= 0) {
-                        spawned_unit = ovl01_create_unit(choice + 9, current_colony_id_plus4, viewport_target_x, viewport_target_y);
-                    }
-                } else {
-                    target_nation = (choice >= 12) ? display_lookup_secondary_index : display_lookup_primary_index;
-                    unit_type = 0;
-                    if (choice == 10) unit_type = 9;
-                    if (choice == 11) unit_type = 7;
-                    if (choice == 12) unit_type = 6;
-                    if (choice == 13) unit_type = 8;
-                    spawned_unit = ovl01_create_unit(unit_type, target_nation, viewport_target_x, viewport_target_y);
-                }
-                break;
-            case 14:
-                ovl01_status_message_index = 2;
-                if ((ovl01_options_lo & 0x01u) == 0) {
-                    target_nation = ovl_23_thunk_0998(ovl01_debug_owner_file, 0, ovl01_debug_owner_section) - 1;
-                    if (target_nation < 0) {
-                        target_nation = ovl01_active_nation_word;
-                    }
-                } else {
-                    target_nation = ovl_23_thunk_0998(ovl01_debug_owner_war_file, 0, ovl01_debug_owner_war_section) - 1;
-                    if (target_nation == 1) {
-                        target_nation = display_lookup_secondary_index;
-                    } else {
-                        target_nation = display_lookup_primary_index;
-                    }
-                }
-                break;
-            default:
-                break;
-            }
-        } while (choice == 14);
-        if (spawned_unit >= 0) {
-            Unit[spawned_unit].owner |= 0xF0u;
-        }
-        ovl_21_thunk_0E1C(1);
-        break;
-    case 99:
-        ovl01_routine_0f18();
-        break;
-    case 101: {
-        int16_t default_item = (ovl01_debug_reveal_all != 0 || ovl01_debug_reveal_nation >= 0) ? 6 : 5;
-        ovl01_status_message_index = 3;
-        choice = ovl_23_thunk_0998(ovl01_debug_reveal_file, (uint16_t)default_item, ovl01_debug_reveal_section);
-        ovl01_debug_reveal_all = (choice == 5) ? 1 : 0;
-        ovl01_debug_reveal_nation = (choice >= 5) ? -1 : (choice - 1);
-        if (ovl01_debug_reveal_all != 0) {
-            ovl01_options_hi &= 0x7Fu;
-        }
-        if (ovl01_debug_reveal_nation >= 0) {
-            ovl01_view_nation_word = ovl01_debug_reveal_nation;
-        }
-        ovl_21_thunk_0E1C(1);
-        break;
-    }
-    case 102: {
-        int16_t p;
-        ovl01_status_message_index = 3;
-        choice = ovl_23_thunk_0998(ovl01_debug_human_file, 0, ovl01_debug_human_section);
-        if (choice == 0) {
-            break;
-        }
-        --choice;
-        for (p = 0; p < 4; ++p) {
-            Player[p].control = 1;
-        }
-        if (choice < 4) {
-            Player[choice].control = 0;
-            display_lookup_primary_index = choice;
-            ovl01_active_nation_word = choice;
-            ovl01_view_nation_word = choice;
-            ovl_21_thunk_0E1C(1);
-        } else if (ovl_23_thunk_0998(ovl01_debug_ai_only_file, 0, ovl01_debug_ai_only_section) == 1) {
-            ovl01_quit_to_title_flag = 1;
-        }
-        break;
-    }
-    case 103: {
-        int16_t active_tribes = 0;
-        int16_t t;
-        struct Ovl23Dialog *dialog;
-        for (t = 0; t < 8; ++t) {
-            if ((ovl01_native_tribes[t].flags & 0x80u) != 0) {
-                ++active_tribes;
-            }
-        }
-        if (active_tribes < 8) {
-            dialog = ovl01_create_dialog(0x800, ovl01_dialog_theme_ptr);
-            if (dialog != 0) {
-                for (t = 0; t < 8; ++t) {
-                    if ((ovl01_native_tribes[t].flags & 0x80u) == 0) {
-                        ovl_23_thunk_1176__far_191F_0176(
-                            dialog,
-                            ovl01_find_nth_string(get_type_value_a_cached(t + 4)),
-                            t + 1
-                        );
-                    }
-                }
-                choice = ovl_23_thunk_116A__far_191F_016A(dialog);
-                ovl01_free_dialog(dialog);
-                if (choice > 0) {
-                    ovl_12_thunk_1442__far_191F_0442(choice - 1);
-                }
-            }
-        }
-        ovl_21_thunk_0E1C(1);
-        break;
-    }
-    case 104:
-        if (ovl01_rebel_percent_word < 75 || (ovl01_tutorial_flags_1 & 0x80u) != 0) {
-            ovl01_rebel_percent_word = 75;
-            if (display_lookup_secondary_index < 0) {
-                ovl_06_thunk_1364__far_191F_0364();
-            }
-        } else if ((ovl01_options_lo & 0x01u) == 0) {
-            ovl_06_thunk_1356__far_191F_0356();
-        } else if ((ovl01_options_lo & 0x02u) == 0) {
-            ovl_06_thunk_1348__far_191F_0348();
-        } else {
-            ovl01_options_lo |= 0x20u;
-            ovl_23_thunk_0998(ovl01_debug_indep_file, 0, ovl01_debug_indep_section);
-        }
-        break;
-    case 105:
-        if (ovl_23_thunk_1436__far_191F_0436(ovl01_debug_sound_file, 1, ovl01_debug_sound_section) == 0) {
-            decode_sound_flags(ovl01_debug_sound_id);
-        }
-        break;
-    case 106:
-        ovl01_routine_0fd8();
-        break;
-    case 107:
-        ovl01_routine_0fc0();
-        break;
-    case 108:
-        ovl01_routine_0f48();
-        break;
-    case 111:
-        ovl01_report_debug_counts();
-        break;
-    case 112:
-    case 113:
-    case 114:
-    case 115:
-    case 116:
-    case 117:
-    case 118:
-    case 119:
-        ovl_22_thunk_1372__far_191F_0372(command_id - 112);
-        init_display_and_redraw();
-        break;
-    case 0x300:
-        ovl01_routine_0f90(viewport_target_x, viewport_target_y);
-        break;
-    case 0x301:
-        ovl01_routine_1060();
-        break;
-    case 0x302:
-    case 0x303:
-        ovl01_routine_0f0c();
-        break;
-    case 0x304:
-        ovl01_mark_active_unit_waiting();
-        break;
-    case 0x310:
-    case 0x311:
-        ovl01_routine_0fe4();
-        break;
-    case 0x312:
-    case 0x313:
-        ovl01_routine_100c();
-        break;
-    case 0x314:
-        ovl01_routine_1114();
-        break;
-    case 0x315:
-        ovl01_routine_0f84();
-        break;
-    case 0x316:
-        ovl01_routine_103c();
-        break;
-    case 0x320:
-    case 0x321:
-        ovl01_routine_10fc();
-        break;
-    case 0x322:
-        ovl01_routine_0ef4();
-        break;
-    case 0x323:
-        ovl01_routine_0fb4();
-        break;
-    case 0x330:
-        ovl01_refresh_active_unit_budget();
-        break;
-    case 0x331:
-        ovl01_routine_10b4();
-        break;
-    case 0x332:
-        ovl01_routine_10d8();
-        break;
-    default:
-        break;
-    }
-
-    ovl01_routine_10e4();
+  int16_t choice;
+  int16_t report_result;
+  uint16_t dlg_hi;
+  uint16_t dlg_lo;
+  int16_t player;
+  /* @casm loc=stack init=uninit */ int16_t unit_type;
+  int16_t pad_0e;
+  int16_t pad_10;
+  int16_t tribe;
+  int16_t terrain;
+  int16_t owner;
+  int16_t site;
+  int16_t new_unit;
+  int16_t nation;
+  int16_t tribe_count;
+  /* @casm loc=ax */ int16_t work;
+  /* @casm loc=bx */ uint8_t *dlg_section;
+  /* @casm loc=ax */ uint8_t *dlg_file;
+  uint16_t dlg_variant;
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t z = 0;
+    dlg_hi = z;
+    dlg_lo = z;
+  }
+  work = command_id;
+  if (work == 0x1A) goto cmd_save_game;
+  /* @casm flags=reuse branch=near */ if (work > 26) goto dispatch_high;
+  /* @casm form=dec */ --work;
+  if (work == 0) goto cmd_game_options;
+  /* @casm form=dec */ --work;
+  if (work == 0) goto cmd_colony_options;
+  /* @casm form=dec */ --work;
+  if (work == 0) goto cmd_sound_options;
+  /* @casm form=dec */ --work;
+  if (work == 0) goto cmd_music_options;
+  /* @casm branch=near */ goto done;
+cmd_game_options:
+  ovl01_routine_1090_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_colony_options:
+  ovl01_routine_1108_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_sound_options:
+  ovl01_routine_0f24_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_music_options:
+  ovl01_routine_0f54_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_save_game:
+  ovl_26_thunk_132E__far_191F_032E();
+  /* @casm branch=near */ goto done;
+cmd_load_game:
+  work = (int16_t)ovl_26_thunk_1320__far_191F_0320();
+  report_result = work;
+#ifndef __CASM__
+  (void)report_result;
+#endif
+  /* @casm branch=near */ if (/* @casm form=or */ work == 0) goto redraw;
+  /* @casm form=dec */ --work;
+confirm_end_session:
+  /* @casm form=dec */ --work;
+  if (work == 0) goto end_session;
+  /* @casm branch=near */ goto done;
+end_session:
+  session_active = 0;
+  /* @casm branch=near pad=nop */ goto done;
+cmd_request_independence:
+  ovl_06_thunk_1312__far_191F_0312();
+  /* @casm branch=near */ goto done;
+cmd_retire:
+  /* @casm form=lea */ dlg_section = city_search_section;
+  /* @casm form=lea */ dlg_file = ovl01_key_retire_confirm;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  /* @casm form=dec */ --work;
+  if (work == 0) goto retire_confirmed;
+  /* @casm branch=near */ goto done;
+retire_confirmed:
+  if ((ovl01_options_lo & 16) != 0) goto end_session;
+  advance_turn_inner_18764();
+  /* @casm branch=short pad=nop */ goto end_session;
+cmd_quit:
+  /* @casm form=lea */ dlg_section = city_search_section;
+  /* @casm form=lea */ dlg_file = ovl01_key_quit_confirm;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  /* @casm branch=short pad=nop */ goto confirm_end_session;
+cmd_recenter_selection:
+  if (unit_selection_mode != 0) goto cmd_next_selection;
+cmd_recenter_view:
+  update_viewport_position(viewport_target_x, viewport_target_y, 1);
+  /* @casm branch=near */ goto done;
+cmd_next_selection:
+  (/* @casm form=shared-call order=rtl */ ovl01_routine_0f9c_veneer(0));
+  /* @casm branch=near pad=nop */ goto done;
+cmd_configure_menu:
+  ovl01_configure_unit_menu_items_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_europe_screen:
+  if ((ovl01_options_lo & 1) == 0) goto cmd_europe_choose;
+  if (ovl01_debug_reveal_all != 0) goto cmd_europe_choose;
+  turn_overlay_dialog(/* @casm form=lea */ ovl01_key_europe_war_block);
+  /* @casm branch=near */ goto done;
+cmd_europe_choose:
+  if (ovl01_debug_reveal_all == 0) goto cmd_europe_current_view;
+  status_message_index = 4;
+  dlg_variant = ovl01_view_nation_word;
+  /* @casm form=inc */ ++dlg_variant;
+  /* @casm form=lea */ dlg_section = ovl01_debug_europe_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_europe_file;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  choice = work;
+  /* @casm branch=near */ if (/* @casm form=or */ work <= 0) goto done;
+  (/* @casm form=shared-call order=rtl */ ovl01_select_europe_screen(/* @casm form=dec */ --work, -1));
+report_shown:
+  /* @casm branch=near */ goto done;
+cmd_europe_current_view:
+  if (ovl01_debug_reveal_nation < 0) goto cmd_europe_active_nation;
+  (/* @casm form=shared-call order=rtl */ ovl01_select_europe_screen(ovl01_debug_reveal_nation, -1));
+  /* @casm branch=short pad=nop */ goto report_shown;
+cmd_europe_active_nation:
+  (/* @casm form=shared-call order=rtl */ ovl01_select_europe_screen(ovl01_active_nation_word, -1));
+  goto report_shown;
+cmd_find_colony:
+  ovl01_routine_1000_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_zoom_out:
+  work = ovl01_zoom_level;
+  /* @casm form=dec */ --work;
+set_scroll:
+  (/* @casm form=shared-call order=rtl */ ovl01_set_viewport_scroll_mode_veneer(work));
+  /* @casm branch=near */ goto done;
+cmd_zoom_in:
+  work = ovl01_zoom_level;
+  /* @casm form=inc */ ++work;
+  goto set_scroll;
+cmd_select_zoom:
+  work = 41;
+  work -= command_id;
+  goto set_scroll;
+cmd_terrain_view:
+  ovl01_routine_0f60_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_choose_unit:
+  (/* @casm form=shared-call order=rtl */ ovl01_routine_0f90_veneer(viewport_target_x, viewport_target_y));
+  goto report_shown;
+cmd_fortify:
+  ovl01_routine_0f0c_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_wait:
+  ovl01_mark_active_unit_waiting_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_load_cargo:
+  ovl01_routine_0f84_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_unload_cargo:
+  ovl01_routine_103c_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_force_next_unit:
+  ovl01_routine_1060_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_refresh_movement:
+  ovl01_refresh_active_unit_budget_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_jettison_cargo:
+  ovl01_routine_10b4_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_disband_unit:
+  ovl01_routine_10d8_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_found_colony:
+  ovl01_routine_0fe4_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_clear_forest:
+  ovl01_routine_100c_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_build_road:
+  ovl01_routine_1114_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_depart_for_europe:
+  ovl01_routine_0fb4_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_move_to_colony:
+  ovl01_routine_10fc_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_assign_trade_route:
+  ovl01_routine_0ef4_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_terrain_info:
+  if (ovl01_view_nation_word >= 4) goto show_terrain;
+  {
+    /* @casm loc=ax form=sub-zero */ uint16_t tile = (uint8_t)ovl01_screen_read_word(viewport_target_x, viewport_target_y);
+    /* @casm loc=cl */ uint8_t shift = (uint8_t)ovl01_view_nation_word;
+    uint16_t mask = 16;
+    mask <<= shift;
+    if ((mask & tile) != 0) goto show_terrain;
+  }
+  /* @casm branch=near */ if (ovl01_debug_reveal_all == 0) goto done;
+show_terrain:
+  (/* @casm form=shared-call */ ovl_22_thunk_1428__far_191F_0428(terrain = get_terrain_type_ex(viewport_target_x, viewport_target_y)));
+  /* @casm branch=near */ goto redraw;
+cmd_nation_report:
+  work = ovl01_view_nation_word;
+  nation = work;
+  if (ovl01_debug_reveal_all != 0) {
+    status_message_index = 5;
+    dlg_variant = work;
+    /* @casm form=inc */ ++dlg_variant;
+    /* @casm form=lea */ dlg_section = ovl01_debug_report_section;
+    /* @casm form=lea */ dlg_file = ovl01_debug_report_file;
+    work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+    choice = work;
+    /* @casm form=dec */ --work;
+    nation = work;
+  }
+  /* @casm branch=near */ if (nation < 0) goto done;
+  if (command_id == 72) ovl_05_thunk_141A__far_191F_041A(nation);
+  if (command_id == 65) ovl_05_thunk_140C__far_191F_040C(nation);
+  if (command_id == 66) ovl_05_thunk_13FE__far_191F_03FE(nation);
+  if (command_id == 67) ovl_05_thunk_13F0__far_191F_03F0(nation);
+  if (command_id == 68) ovl_05_thunk_13E2__far_191F_03E2(nation);
+  if (command_id == 69) ovl_05_thunk_13D4__far_191F_03D4(nation);
+  if (command_id == 70) ovl_05_thunk_13C6__far_191F_03C6(nation);
+  if (command_id == 71) ovl_05_thunk_13B8__far_191F_03B8(nation);
+  if (command_id != 73) goto redraw;
+  if ((ovl01_options_hi & 32) == 0) goto cmd_show_report_summary;
+  advance_turn_inner_18764();
+  /* @casm branch=short pad=nop */ goto redraw;
+cmd_show_report_summary:
+  (/* @casm form=shared-call order=rtl */ ovl_05_thunk_13AA__far_191F_03AA(1));
+  /* @casm branch=short pad=nop */ goto redraw;
+cmd_create_trade_route:
+  ovl_18_thunk_139C__far_191F_039C();
+  /* @casm branch=near */ goto done;
+cmd_edit_trade_route:
+  (/* @casm form=shared-call order=rtl */ ovl_18_thunk_138E__far_191F_038E(-1));
+  /* @casm branch=near */ goto done;
+cmd_delete_trade_route:
+  ovl_18_thunk_1380__far_191F_0380();
+  /* @casm branch=near */ goto done;
+cmd_encyclopedia:
+  work = command_id;
+  work -= 112;
+  (/* @casm form=shared-call order=rtl */ ovl_22_thunk_1372__far_191F_0372(work));
+redraw:
+  init_display_and_redraw();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_debug_independence:
+  if (ovl01_rebel_percent_word < 75) goto cmd_independence_clamp;
+  if ((ovl01_tutorial_flags_1 & 128) == 0) goto cmd_independence_options;
+cmd_independence_clamp:
+  ovl01_rebel_percent_word = 75;
+  /* @casm branch=near */ if (display_lookup_secondary_index >= 0) goto done;
+  ovl_06_thunk_1364__far_191F_0364();
+  /* @casm branch=near */ goto done;
+cmd_independence_options:
+  if ((ovl01_options_lo & 1) != 0) goto cmd_independence_intervention;
+  ovl_06_thunk_1356__far_191F_0356();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_independence_intervention:
+  if ((ovl01_options_lo & 2) != 0) goto cmd_independence_debug_dialog;
+  ovl_06_thunk_1348__far_191F_0348();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_independence_debug_dialog:
+  ovl01_options_lo |= 32;
+  /* @casm form=lea */ dlg_section = ovl01_debug_indep_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_indep_file;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  /* @casm branch=near pad=nop */ goto done;
+cmd_debug_create_unit:
+  /* @casm branch=near */ if (ovl01_unit_count >= 300) goto done;
+  work = ovl01_active_nation_word;
+  owner = work;
+  new_unit = -1;
+create_menu:
+  status_message_index = 1;
+  if ((ovl01_options_lo & 1) == 0) goto create_menu_basic;
+  /* @casm form=lea */ dlg_section = ovl01_debug_unit_war_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_unit_war_file;
+  /* @casm branch=short pad=nop */ goto create_menu_show;
+create_menu_basic:
+  /* @casm form=lea */ dlg_section = ovl01_debug_unit_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_unit_file;
+create_menu_show:
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  choice = work;
+  /* @casm branch=near pad=nop */ goto create_dispatch;
+create_1:
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(0, owner, viewport_target_x, viewport_target_y));
+create_done:
+  /* @casm branch=near pad=nop */ goto create_after;
+create_2:
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(2, owner, viewport_target_x, viewport_target_y));
+  /* @casm branch=short pad=nop */ goto create_done;
+create_3:
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(1, owner, viewport_target_x, viewport_target_y));
+  /* @casm branch=short pad=nop */ goto create_done;
+create_4:
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(3, owner, viewport_target_x, viewport_target_y));
+  /* @casm branch=short pad=nop */ goto create_done;
+create_5:
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(5, owner, viewport_target_x, viewport_target_y));
+  /* @casm branch=short pad=nop */ goto create_done;
+create_6:
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(11, owner, viewport_target_x, viewport_target_y));
+  /* @casm branch=short pad=nop */ goto create_done;
+create_7:
+  new_unit = ovl01_create_unit(12, owner, viewport_target_x, viewport_target_y);
+  {
+    /* @casm loc=ax */ int16_t colony = ovl01_find_nearest_colony(viewport_target_x, viewport_target_y, owner, -1);
+    int16_t offset = new_unit * UNIT_STRIDE;
+    unit_colony_by_offset[offset] = (uint8_t)colony;
+  }
+  /* @casm branch=near */ goto create_after;
+create_8:
+  work = ovl01_create_unit(10, owner, viewport_target_x, viewport_target_y);
+  new_unit = work;
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    unit_profession_by_offset[offset] = 1;
+  }
+  /* @casm branch=near pad=nop */ goto create_after;
+create_9:
+  {
+    /* @casm loc=dx form=sub-zero */ uint16_t zero = 0;
+    status_message_index = zero;
+    /* @casm form=lea */ dlg_section = ovl01_debug_ship_section;
+    /* @casm form=lea */ dlg_file = ovl01_debug_ship_file;
+    work = ovl01_debug_dialog(dlg_section, dlg_file, zero);
+  }
+  choice = work;
+  /* @casm branch=near */ if (/* @casm form=or */ work <= 0) goto create_after;
+  new_unit = (/* @casm form=shared-call-anchor order=rtl */ ovl01_create_unit(work + 12, owner, viewport_target_x, viewport_target_y));
+  /* @casm branch=near pad=nop */ goto create_done;
+create_10:
+  if ((ovl01_options_lo & 1) != 0) goto create_10_native;
+  work = ovl01_find_colony_site(viewport_target_x, viewport_target_y, -1, -1);
+  site = work;
+#ifndef __CASM__
+  (void)site;
+#endif
+  /* @casm branch=near */ if (/* @casm form=or */ work < 0) goto create_after;
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(choice + 9, ovl01_current_colony_plus4, viewport_target_x, viewport_target_y));
+  /* @casm branch=short pad=nop */ goto create_done;
+create_10_native:
+  if (choice < 12) goto create_10_primary;
+  work = display_lookup_secondary_index;
+  /* @casm branch=short pad=nop */ goto create_10_owner;
+create_10_primary:
+  work = display_lookup_primary_index;
+create_10_owner:
+  owner = work;
+  if (choice == 10) unit_type = 9;
+  if (choice == 11) unit_type = 7;
+  if (choice == 12) unit_type = 6;
+  if (choice == 13) unit_type = 8;
+  new_unit = (/* @casm form=shared-call order=rtl */ ovl01_create_unit(unit_type, work, viewport_target_x, viewport_target_y));
+  /* @casm branch=near pad=nop */ goto create_done;
+create_14:
+  status_message_index = 2;
+  if ((ovl01_options_lo & 1) != 0) goto create_14_native;
+  /* @casm form=lea */ dlg_section = ovl01_debug_owner_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_owner_file;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  /* @casm form=dec */ --work;
+  owner = work;
+  if (/* @casm form=or */ work >= 0) goto create_after;
+  work = ovl01_active_nation_word;
+create_14_owner:
+  owner = work;
+  goto create_after;
+create_14_native:
+  /* @casm form=lea */ dlg_section = ovl01_debug_owner_war_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_owner_war_file;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  /* @casm form=dec */ --work;
+  owner = work;
+  /* @casm form=dec */ --work;
+  if (work == 0) goto create_14_secondary;
+  work = display_lookup_primary_index;
+  /* @casm branch=short pad=nop */ goto create_14_owner;
+create_14_secondary:
+  work = display_lookup_secondary_index;
+  /* @casm branch=short pad=nop */ goto create_14_owner;
+create_dispatch:
+  /* @casm switch=dense */ switch (work) {
+    case 1: goto create_1;
+    case 2: goto create_2;
+    case 3: goto create_3;
+    case 4: goto create_4;
+    case 5: goto create_5;
+    case 6: goto create_6;
+    case 7: goto create_7;
+    case 8: goto create_8;
+    case 9: goto create_9;
+    case 10: goto create_10;
+    case 11: goto create_10;
+    case 12: goto create_10;
+    case 13: goto create_10;
+    case 14: goto create_14;
+    default: goto create_after;
+  }
+create_after:
+  /* @casm branch=near */ if (choice == 14) goto create_menu;
+  /* @casm branch=near */ if (new_unit < 0) goto refresh;
+  {
+    int16_t offset = new_unit * UNIT_STRIDE;
+    unit_field_1[offset] |= 240;
+  }
+  /* @casm branch=near */ goto refresh;
+cmd_debug_options:
+  ovl01_routine_0f18_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_debug_add_tribe:
+  {
+    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    tribe_count = zero;
+    tribe = zero;
+  }
+  goto count_test;
+count_tribe:
+  {
+    int16_t offset = tribe * 78;
+    if ((tribe_flags_by_offset[offset] & 128) == 0) goto count_next;
+  }
+  /* @casm form=inc */ ++tribe_count;
+count_next:
+  /* @casm form=inc */ ++tribe;
+count_test:
+  if (tribe < 8) goto count_tribe;
+  /* @casm branch=near */ if (tribe_count >= 8) goto refresh;
+  {
+    /* @casm wide=dx:ax */ uint32_t dlg = ovl01_create_dialog_123C(0x800, ovl01_dialog_theme_ptr_lo, ovl01_dialog_theme_ptr_hi);
+    dlg_lo = (uint16_t)dlg;
+    dlg_hi = (uint16_t)(dlg >> 16);
+    /* @casm branch=near */ if (/* @casm form=or */ dlg == 0) goto refresh;
+  }
+  tribe = 0;
+add_tribe:
+  {
+    int16_t offset = tribe * 78;
+    if ((tribe_flags_by_offset[offset] & 128) != 0) goto add_next;
+  }
+  (/* @casm order=rtl */ ovl01_append_choice_1176_w(dlg_lo, dlg_hi,
+      ovl01_find_nth_string(ovl01_type_value_a(tribe + 4)), /* @casm form=inc */ tribe + 1));
+add_next:
+  /* @casm form=inc */ ++tribe;
+  if (tribe < 8) goto add_tribe;
+  choice = ovl01_run_dialog_116A_w(dlg_lo, dlg_hi);
+  ovl01_free_dialog_11A8(dlg_lo, dlg_hi);
+  /* @casm branch=near */ if (choice <= 0) goto refresh;
+  {
+    /* @casm loc=ax */ int16_t index = choice;
+    /* @casm form=dec */ --index;
+    ovl_12_thunk_1442__far_191F_0442(index);
+  }
+  /* @casm branch=near */ goto refresh;
+cmd_debug_reveal:
+  if (ovl01_debug_reveal_all != 0) goto cmd_reveal_six_choices;
+  if (ovl01_debug_reveal_nation < 0) goto cmd_reveal_five_choices;
+cmd_reveal_six_choices:
+  owner = 6;
+  /* @casm branch=short pad=nop */ goto cmd_reveal_dialog;
+cmd_reveal_five_choices:
+  owner = 5;
+cmd_reveal_dialog:
+  status_message_index = 3;
+  /* @casm form=lea */ dlg_section = ovl01_debug_reveal_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_reveal_file;
+  dlg_variant = owner;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  choice = work;
+  if (work == 5) {
+    work = 1;
+  } else {
+    /* @casm form=sub-zero */ work = 0;
+  }
+  ovl01_debug_reveal_all = work;
+  if (choice >= 5) {
+    work = -1;
+  } else {
+    work = choice;
+    /* @casm form=dec */ --work;
+  }
+  ovl01_debug_reveal_nation = work;
+  if (ovl01_debug_reveal_all != 0) {
+    ovl01_options_hi &= 127;
+  }
+  if (/* @casm form=or */ work < 0) goto refresh;
+  /* @casm branch=short pad=nop */ goto set_view;
+cmd_debug_human_player:
+  status_message_index = 3;
+  /* @casm form=lea */ dlg_section = ovl01_debug_human_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_human_file;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  choice = work;
+  /* @casm branch=near */ if (/* @casm form=or */ work == 0) goto done;
+  /* @casm form=dec */ --work;
+  choice = work;
+  player = 0;
+  /* @casm loop=bottom-test */ do {
+    int16_t offset = player * 52;
+    player_is_ai_by_offset[offset] = 1;
+    /* @casm form=inc */ ++player;
+  } while (player < 4);
+  if (choice >= 4) goto cmd_ai_only_dialog;
+  {
+    int16_t offset = choice * 52;
+    player_is_ai_by_offset[offset] = 0;
+  }
+  work = choice;
+  display_lookup_primary_index = work;
+  ovl01_active_nation_word = work;
+set_view:
+  ovl01_view_nation_word = work;
+refresh:
+  (/* @casm form=shared-call order=rtl */ set_related_1900C(1));
+  /* @casm branch=near */ goto done;
+cmd_ai_only_dialog:
+  /* @casm form=lea */ dlg_section = ovl01_debug_ai_only_section;
+  /* @casm form=lea */ dlg_file = ovl01_debug_ai_only_file;
+  /* @casm form=sub-zero */ dlg_variant = 0;
+  work = ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
+  /* @casm form=dec */ --work;
+  if (work == 0) goto cmd_ai_only_confirmed;
+  /* @casm branch=near */ goto done;
+cmd_ai_only_confirmed:
+  ovl01_quit_to_title_flag = 1;
+  /* @casm branch=near */ goto done;
+cmd_debug_sound:
+  {
+    int16_t initial;
+    /* @casm form=lea */ dlg_section = ovl01_debug_sound_section;
+    /* @casm form=lea */ dlg_file = ovl01_debug_sound_file;
+    initial = 1;
+    work = ovl01_confirm_dialog_1436(dlg_section, dlg_file, initial);
+  }
+  /* @casm branch=near */ if (/* @casm form=or */ work != 0) goto done;
+  decode_sound_flags(ovl01_debug_sound_id);
+  /* @casm branch=near */ goto done;
+cmd_debug_memory:
+  ovl01_routine_0fd8_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_debug_markers:
+  ovl01_routine_0fc0_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_debug_tile_regions:
+  ovl01_routine_0f48_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+cmd_debug_counts:
+  ovl01_report_debug_counts_veneer();
+  /* @casm branch=near pad=nop */ goto done;
+dispatch_high:
+  /* @casm branch=near */ if (work == 0x300) goto cmd_choose_unit;
+  /* @casm flags=reuse branch=near */ if (work > 0x300) goto dispatch_3xx;
+  /* @casm switch=dense branch=near */ switch (work) {
+    case 0x1b: goto cmd_load_game;
+    case 0x1c: goto cmd_request_independence;
+    case 0x1e: goto cmd_retire;
+    case 0x1f: goto cmd_quit;
+    case 0x20: goto cmd_recenter_selection;
+    case 0x21: goto cmd_configure_menu;
+    case 0x22: goto cmd_europe_screen;
+    case 0x23: goto cmd_find_colony;
+    case 0x24: goto cmd_zoom_out;
+    case 0x25: goto cmd_zoom_in;
+    case 0x26: goto cmd_select_zoom;
+    case 0x27: goto cmd_select_zoom;
+    case 0x28: goto cmd_select_zoom;
+    case 0x29: goto cmd_select_zoom;
+    case 0x2a: goto cmd_terrain_view;
+    case 0x2b: goto cmd_recenter_view;
+    case 0x40: goto cmd_terrain_info;
+    case 0x41: goto cmd_nation_report;
+    case 0x42: goto cmd_nation_report;
+    case 0x43: goto cmd_nation_report;
+    case 0x44: goto cmd_nation_report;
+    case 0x45: goto cmd_nation_report;
+    case 0x46: goto cmd_nation_report;
+    case 0x47: goto cmd_nation_report;
+    case 0x48: goto cmd_nation_report;
+    case 0x49: goto cmd_nation_report;
+    case 0x50: goto cmd_edit_trade_route;
+    case 0x51: goto cmd_create_trade_route;
+    case 0x52: goto cmd_delete_trade_route;
+    case 0x62: goto cmd_debug_create_unit;
+    case 0x63: goto cmd_debug_options;
+    case 0x65: goto cmd_debug_reveal;
+    case 0x66: goto cmd_debug_human_player;
+    case 0x67: goto cmd_debug_add_tribe;
+    case 0x68: goto cmd_debug_independence;
+    case 0x69: goto cmd_debug_sound;
+    case 0x6a: goto cmd_debug_memory;
+    case 0x6b: goto cmd_debug_markers;
+    case 0x6c: goto cmd_debug_tile_regions;
+    case 0x6f: goto cmd_debug_counts;
+    case 0x70: goto cmd_encyclopedia;
+    case 0x71: goto cmd_encyclopedia;
+    case 0x72: goto cmd_encyclopedia;
+    case 0x73: goto cmd_encyclopedia;
+    case 0x74: goto cmd_encyclopedia;
+    case 0x75: goto cmd_encyclopedia;
+    case 0x76: goto cmd_encyclopedia;
+    case 0x77: goto cmd_encyclopedia;
+    default: goto done;
+  }
+dispatch_3xx:
+  /* @casm switch=dense */ switch (work) {
+    case 0x301: goto cmd_force_next_unit;
+    case 0x302: goto cmd_fortify;
+    case 0x303: goto cmd_fortify;
+    case 0x304: goto cmd_wait;
+    case 0x310: goto cmd_found_colony;
+    case 0x311: goto cmd_found_colony;
+    case 0x312: goto cmd_clear_forest;
+    case 0x313: goto cmd_clear_forest;
+    case 0x314: goto cmd_build_road;
+    case 0x315: goto cmd_load_cargo;
+    case 0x316: goto cmd_unload_cargo;
+    case 0x320: goto cmd_move_to_colony;
+    case 0x321: goto cmd_move_to_colony;
+    case 0x322: goto cmd_assign_trade_route;
+    case 0x323: goto cmd_depart_for_europe;
+    case 0x330: goto cmd_refresh_movement;
+    case 0x331: goto cmd_jettison_cargo;
+    case 0x332: goto cmd_disband_unit;
+    default: goto done;
+  }
+done:
+  ovl01_routine_10e4_veneer();
+  return;
 }
+/* @casm-stub addr=0x191F:0x045C cc=far-caller */
+extern void menu_set_item_45c(uint16_t dialog_offset, uint16_t dialog_segment, uint16_t item_id, int16_t flag);
 
+/* Handle scrolling, movement keys, and the hidden debug menu sequence. */
+/* @casm-func addr=0x303C seg=0x0000 size=689 cc=far-caller locals="int16_t move_dir, int16_t cheat_advanced, int16_t handled" label=ovl_01_thunk_0FF0 pad-after=1 */
 int16_t ovl01_routine_0ff0(void) {
-    int16_t handled = 1;
-    int16_t move_dir = -1;
-    int16_t cheat_advanced = 0;
-    int16_t key = ovl01_last_key;
-    int16_t new_x;
-    int16_t new_y;
-
-    switch (key) {
-    case 0x111: /* Alt-W */
-    case 0x117: /* Alt-I */
-    case 0x125: /* Alt-K */
-    case 0x131: /* Alt-N */
-        if ((ovl01_options_hi & 0x20u) != 0) {
-            ovl_10_thunk_145C__far_191F_045C(ovl01_menu_dialog, 6, 1);
-            setup_display_buffer(1);
-            ovl01_options_hi ^= 0x20u;
-        } else if (ovl01_cheat_key_stage == 0) {
-            if (key == 0x111) {
-                ++ovl01_cheat_key_stage;
-                cheat_advanced = 1;
-            }
-        } else if (ovl01_cheat_key_stage == 1) {
-            if (key == 0x117) {
-                ++ovl01_cheat_key_stage;
-                cheat_advanced = 1;
-            }
-        } else if (key == 0x131) {
-            ovl_10_thunk_145C__far_191F_045C(ovl01_menu_dialog, 6, (ovl01_options_hi & 0x20u) != 0 ? 1 : 0);
-            setup_display_buffer(1);
-            ovl01_options_hi ^= 0x20u;
-        }
-        break;
-
-    case 0x11:  /* Ctrl-Q */
-    case 0x18:  /* Ctrl-X */
-    case 0x1B:  /* Escape */
-    case 0x110: /* Alt-Q */
-    case 0x12D: /* Alt-X */
-        if (turn_overlay_dialog(ovl01_key_dosyes) == 1) {
-            ovl01_session_active = 0;
-        }
-        break;
-
-    case '8':
-        new_y = ovl01_scroll_y_tile - 1;
-        if (new_y < 0) new_y = 0;
-        ovl01_scroll_y_tile = new_y;
-        update_viewport_position(ovl01_scroll_x_tile, new_y, 1);
-        break;
-
-    case '2':
-        new_y = ovl01_scroll_y_tile + 1;
-        if (new_y > (int16_t)map_size_y - 1) new_y = (int16_t)map_size_y - 1;
-        ovl01_scroll_y_tile = new_y;
-        update_viewport_position(ovl01_scroll_x_tile, new_y, 1);
-        break;
-
-    case '4':
-        new_x = ovl01_scroll_x_tile - 1;
-        if (new_x < 0) new_x = 0;
-        ovl01_scroll_x_tile = new_x;
-        update_viewport_position(new_x, ovl01_scroll_y_tile, 1);
-        break;
-
-    case '6':
-        new_x = ovl01_scroll_x_tile + 1;
-        if (new_x > (int16_t)map_size_x - 1) new_x = (int16_t)map_size_x - 1;
-        ovl01_scroll_x_tile = new_x;
-        update_viewport_position(new_x, ovl01_scroll_y_tile, 1);
-        break;
-
-    case '9':
-        new_y = ovl01_scroll_y_tile - ovl01_scroll_page_step;
-        if (new_y < 0) new_y = 0;
-        ovl01_scroll_y_tile = new_y;
-        update_viewport_position(ovl01_scroll_x_tile, new_y, 1);
-        break;
-
-    case '3':
-        new_y = ovl01_scroll_y_tile + ovl01_scroll_page_step;
-        if (new_y > (int16_t)map_size_y - 1) new_y = (int16_t)map_size_y - 1;
-        ovl01_scroll_y_tile = new_y;
-        update_viewport_position(ovl01_scroll_x_tile, new_y, 1);
-        break;
-
-    case '7':
-        new_x = ovl01_scroll_x_tile - ovl01_scroll_page_step;
-        if (new_x < 0) new_x = 0;
-        ovl01_scroll_x_tile = new_x;
-        update_viewport_position(new_x, ovl01_scroll_y_tile, 1);
-        break;
-
-    case '1':
-        new_x = ovl01_scroll_x_tile + ovl01_scroll_page_step;
-        if (new_x > (int16_t)map_size_x - 1) new_x = (int16_t)map_size_x - 1;
-        ovl01_scroll_x_tile = new_x;
-        update_viewport_position(new_x, ovl01_scroll_y_tile, 1);
-        break;
-
-    case 0x148: move_dir = 0; break; /* Up */
-    case 0x149: move_dir = 1; break; /* PgUp */
-    case 0x14D: move_dir = 2; break; /* Right */
-    case 0x151: move_dir = 3; break; /* PgDn */
-    case 0x150: move_dir = 4; break; /* Down */
-    case 0x14F: move_dir = 5; break; /* End */
-    case 0x14B: move_dir = 6; break; /* Left */
-    case 0x147: move_dir = 7; break; /* Home */
-
-    default:
-        handled = 0;
-        break;
+  int16_t move_dir;
+  int16_t cheat_advanced;
+  int16_t handled;
+  /* @casm loc=ax */ int16_t key;
+  /* @casm loc=ax */ int16_t scroll_value;
+  /* @casm loc=cx */ int16_t scroll_bound;
+  handled = 1;
+  move_dir = -1;
+  cheat_advanced = 0;
+  key = ovl01_last_key;
+  {
+    if (key == 0x111) goto toggle_menu;
+    /* @casm flags=reuse branch=near */ if (key > 0x111) goto high_keys;
+    /* @casm branch=near */ if (key == 0x33) goto scroll_down_page;
+    /* @casm flags=reuse branch=near */ if (key > 0x33) goto mid_keys;
+    /* @casm branch=near */ if (key == 0x32) goto scroll_down;
+    /* @casm flags=reuse branch=near */ if ((uint16_t)key > 0x32) goto not_handled;
+    {
+      uint8_t low = (uint8_t)key;
+      /* @casm branch=near */ if ((low -= 0x11) == 0) goto confirm_exit;
+      /* @casm branch=near */ if ((low -= 7) == 0) goto confirm_exit;
+      if ((low -= 3) == 0) goto confirm_exit;
+      /* @casm branch=near */ if ((low -= 0x16) == 0) goto scroll_right_page;
     }
-
-    if (cheat_advanced == 0) {
-        ovl01_cheat_key_stage = 0;
-    }
-
-    if (move_dir >= 0) {
-        if (ovl01_unit_selection_mode == 0) {
-            ovl_07_thunk_144E__far_191F_044E((int16_t)x_offsets[move_dir], (int16_t)y_offsets[move_dir]);
-        } else {
-            scroll_viewport_by_direction(move_dir);
-        }
-        handled = 1;
-    }
-
-    ovl01_routine_10e4();
-    return handled;
+    /* @casm branch=near pad=nop2 */ goto not_handled;
+  }
+toggle_menu:
+  {
+    /* @casm loc=ax */ int16_t flag = (int16_t)(ovl01_options_hi << 8) & 0x2000;
+    if (flag == 0) goto check_sequence;
+toggle_apply:
+    (/* @casm form=shared-call-anchor anchor=first order=rtl */ menu_set_item_45c(menu_dialog_offset, menu_dialog_segment, /* @casm form=imm8 */ 6, flag));
+  }
+  setup_display_buffer(1);
+  ovl01_options_hi ^= 0x20;
+  /* @casm branch=near */ goto done;
+check_sequence:
+  if (ovl01_cheat_key_stage != 0) goto check_second;
+  /* @casm form=share-tail */ if (ovl01_last_key == 0x111) goto advance_sequence;
+  /* @casm branch=short pad=nop */ goto done;
+check_second:
+  if (ovl01_cheat_key_stage != 1) goto check_toggle_key;
+  if (ovl01_last_key == 0x117) goto advance_sequence;
+  /* @casm branch=near */ goto done;
+advance_sequence:
+  /* @casm form=inc */ ++ovl01_cheat_key_stage;
+  cheat_advanced = 1;
+  /* @casm branch=near */ goto done;
+check_toggle_key:
+  /* @casm branch=near */ if (ovl01_last_key != 0x131) goto done;
+  {
+    int16_t flag = (int16_t)(ovl01_options_hi << 8) & 0x2000;
+    (/* @casm form=shared-call order=rtl */ menu_set_item_45c(menu_dialog_offset, menu_dialog_segment, /* @casm form=imm8 */ 6, flag));
+  }
+  setup_display_buffer(1);
+  ovl01_options_hi ^= 0x20;
+  /* @casm branch=near */ goto done;
+confirm_exit:
+  {
+    int16_t answer = (/* @casm form=lea */ turn_overlay_dialog(dialog_key_dosyes_b8b));
+    /* @casm branch=near */ if ((/* @casm form=dec */ --answer) != 0) goto done;
+  }
+  session_active = 0;
+  /* @casm branch=near */ goto done;
+scroll_up:
+{
+  /* @casm form=dec */ --ovl01_scroll_y_tile;
+  scroll_value = ovl01_scroll_y_tile;
+  if (/* @casm form=or */ scroll_value < 0) scroll_value -= scroll_value;
+  (/* @casm form=shared-call-anchor anchor=first order=rtl */ update_viewport_position(ovl01_scroll_x_tile, ovl01_scroll_y_tile = scroll_value, 1));
+}
+/* @casm branch=near */ goto done;
+scroll_down:
+{
+  scroll_value = map_size_y;
+  /* @casm form=dec */ --scroll_value;
+  /* @casm form=inc */ ++ovl01_scroll_y_tile;
+  if (scroll_value > ovl01_scroll_y_tile) scroll_value = ovl01_scroll_y_tile;
+  (/* @casm form=shared-call pad=nop order=rtl */ update_viewport_position(ovl01_scroll_x_tile, ovl01_scroll_y_tile = scroll_value, 1));
+}
+/* @casm branch=near */ goto done;
+scroll_left:
+{
+  /* @casm form=dec */ --ovl01_scroll_x_tile;
+  scroll_value = ovl01_scroll_x_tile;
+  if (/* @casm form=or */ scroll_value < 0) scroll_value -= scroll_value;
+  (/* @casm form=shared-call-anchor pad=nop order=rtl */ update_viewport_position(ovl01_scroll_x_tile = scroll_value, ovl01_scroll_y_tile, 1));
+}
+/* @casm branch=near */ goto done;
+scroll_right:
+{
+  scroll_value = map_size_x;
+  /* @casm form=dec */ --scroll_value;
+  /* @casm form=inc */ ++ovl01_scroll_x_tile;
+  if (scroll_value > ovl01_scroll_x_tile) scroll_value = ovl01_scroll_x_tile;
+  (/* @casm form=shared-call pad=nop order=rtl */ update_viewport_position(ovl01_scroll_x_tile = scroll_value, ovl01_scroll_y_tile, 1));
+}
+/* @casm branch=near */ goto done;
+scroll_up_page:
+{
+  scroll_value = ovl01_scroll_page_step;
+  ovl01_scroll_y_tile -= scroll_value;
+  scroll_value = ovl01_scroll_y_tile;
+  if (/* @casm form=or */ scroll_value < 0) scroll_value -= scroll_value;
+  (/* @casm form=shared-call pad=nop order=rtl */ update_viewport_position(ovl01_scroll_x_tile, ovl01_scroll_y_tile = scroll_value, 1));
+}
+ goto done;
+scroll_down_page:
+{
+  scroll_value = ovl01_scroll_page_step;
+  ovl01_scroll_y_tile += scroll_value;
+  scroll_value = ovl01_scroll_y_tile;
+  scroll_bound = map_size_y;
+  /* @casm form=dec */ --scroll_bound;
+  if (scroll_value > scroll_bound) scroll_value = scroll_bound;
+  (/* @casm form=shared-call order=rtl */ update_viewport_position(ovl01_scroll_x_tile, ovl01_scroll_y_tile = scroll_value, 1));
+}
+ goto done;
+scroll_left_page:
+{
+  scroll_value = ovl01_scroll_page_step;
+  ovl01_scroll_x_tile -= scroll_value;
+  scroll_value = ovl01_scroll_x_tile;
+  if (/* @casm form=or */ scroll_value < 0) scroll_value -= scroll_value;
+  (/* @casm form=shared-call pad=nop order=rtl */ update_viewport_position(ovl01_scroll_x_tile = scroll_value, ovl01_scroll_y_tile, 1));
+}
+ goto done;
+scroll_right_page:
+{
+  scroll_value = ovl01_scroll_page_step;
+  ovl01_scroll_x_tile += scroll_value;
+  scroll_value = ovl01_scroll_x_tile;
+  scroll_bound = map_size_x;
+  /* @casm form=dec */ --scroll_bound;
+  if (scroll_value > scroll_bound) scroll_value = scroll_bound;
+  (/* @casm form=shared-call pad=nop order=rtl */ update_viewport_position(ovl01_scroll_x_tile = scroll_value, ovl01_scroll_y_tile, 1));
+}
+ goto done;
+dir_0:
+  move_dir = 0;
+  goto done;
+dir_4:
+  move_dir = 4;
+  goto done;
+dir_6:
+  move_dir = 6;
+  goto done;
+dir_2:
+  move_dir = 2;
+  goto done;
+dir_1:
+  move_dir = 1;
+  goto done;
+dir_3:
+  move_dir = 3;
+  goto done;
+dir_7:
+  move_dir = 7;
+  /* @casm branch=near */ goto done;
+dir_5:
+  move_dir = 5;
+  /* @casm branch=near */ goto done;
+mid_keys:
+  {
+    if (key == 0x37) goto scroll_left_page;
+    /* @casm flags=reuse branch=short */ if (key > 0x37) goto mid_high;
+    /* @casm branch=near */ if ((key -= 0x34) == 0) goto scroll_left;
+    /* @casm branch=near */ if ((/* @casm form=dec */ key -= 2) == 0) goto scroll_right;
+  }
+not_handled:
+  handled = 0;
+  /* @casm pad=nop */ goto done;
+mid_high:
+  {
+    /* @casm branch=near */ if ((key -= 0x38) == 0) goto scroll_up;
+    /* @casm branch=near */ if ((/* @casm form=dec */ --key) == 0) goto scroll_up_page;
+    /* @casm branch=near */ if ((key -= 0xd7) == 0) goto confirm_exit;
+  }
+  goto not_handled;
+high_keys:
+  {
+    if (key == 0x148) goto dir_0;
+    /* @casm flags=reuse branch=short */ if (key > 0x148) goto dense_keys;
+    /* @casm branch=near */ if ((key -= 0x117) == 0) goto toggle_menu;
+    /* @casm branch=near */ if ((key -= 0xe) == 0) goto toggle_menu;
+    /* @casm branch=near */ if ((key -= 8) == 0) goto confirm_exit;
+    /* @casm branch=near */ if ((key -= 4) == 0) goto toggle_menu;
+    if ((key -= 0x16) == 0) goto dir_7;
+  }
+  goto not_handled;
+dense_keys:
+  /* @casm switch=dense */ switch (key) {
+    case 0x149: goto dir_1;
+    case KEY_LEFT: goto dir_6;
+    case KEY_RIGHT: goto dir_2;
+    case 0x14f: goto dir_5;
+    case KEY_DOWN: goto dir_4;
+    case 0x151: goto dir_3;
+    default: goto not_handled;
+  }
+done:
+  if (cheat_advanced == 0) {
+    ovl01_cheat_key_stage = 0;
+  }
+  if (move_dir < 0) goto finish;
+  if (unit_selection_mode == 0) {
+    ovl_07_thunk_144E__far_191F_044E(x_offsets[move_dir], y_offsets[move_dir]);
+  } else {
+    scroll_viewport_by_direction(move_dir);
+  }
+  handled = 1;
+finish:
+  ovl01_routine_10e4_veneer();
+  return handled;
 }
 
+/* @casm-func addr=0x32EE seg=0x0000 size=86 cc=far-caller locals="int16_t colony_idx, int16_t handled" label=ovl_01_thunk_0F30 */
 int16_t ovl01_routine_0f30(void) {
-    int16_t colony;
-
-    if (ovl01_last_key != 13) {
-        return 0;
-    }
-    colony = find_colony_at_coords_validated(viewport_target_x, viewport_target_y);
-    if (colony >= 0 && (Colony[colony].nation == view_nation || ovl01_debug_reveal_all != 0)) {
-        ovl01_open_colony(colony);
-    }
-    return 1;
+  int16_t colony_idx;
+  int16_t handled;
+  handled = 1;
+  {
+    int16_t selector = ovl01_last_key;
+    if ((selector -= 13) != 0) goto not_colony;
+  }
+  {
+    int16_t colony = find_colony_at_coords_validated(viewport_target_x, viewport_target_y);
+    colony_idx = colony;
+    if (/* @casm form=or */ colony < 0) goto done;
+    int16_t offset = colony * COLONY_STRIDE;
+    uint8_t nation = view_nation;
+    if (/* @casm form=dir-rm */ colony_nation_by_offset[offset] == nation) goto open_colony;
+    if (ovl01_debug_reveal_all == 0) goto done;
+  }
+open_colony:
+  (/* @casm form=keep-sp */ ovl_02_thunk_0608(colony_idx));
+  return handled;
+not_colony:
+  handled = 0;
+done:
+  return handled;
 }
 
+/* @casm-func addr=0x3344 seg=0x0000 size=138 cc=far-caller locals="int16_t colony_idx, int16_t handled" label=ovl_01_thunk_0FA8 */
 int16_t ovl01_routine_0fa8(void) {
-    if (ovl01_last_key == 13) {
-        int16_t colony = find_colony_at_coords_validated(viewport_target_x, viewport_target_y);
-        if (colony >= 0 && (Colony[colony].nation == view_nation || ovl01_debug_reveal_all != 0)) {
-            ovl01_open_colony(colony);
-            return 1;
-        }
-        if (ovl01_end_of_turn_flag != 0) {
-            turn_processing = 0;
-        }
-        return 1;
-    }
-    if (ovl01_last_key == 32) {
-        if (ovl01_end_of_turn_flag != 0) {
-            turn_processing = 0;
-            return 1;
-        }
-        ovl01_routine_0f9c(0);
-        if (ovl01_unit_selection_mode == 1) {
-            turn_processing = 0;
-        }
-        return 1;
-    }
-    return 0;
+  int16_t colony_idx;
+  int16_t handled;
+  handled = 1;
+  {
+    int16_t selector = ovl01_last_key;
+    if ((selector -= 13) == 0) goto select_colony;
+    if ((selector -= 19) != 0) goto not_handled;
+  }
+  if (ovl01_end_of_turn_flag == 0) goto select_unit;
+end_turn:
+  turn_processing = 0;
+  return handled;
+select_unit:
+  ovl01_routine_0f9c_veneer(0);
+  if (unit_selection_mode != 1) goto done;
+  goto end_turn;
+select_colony:
+  {
+    int16_t colony = find_colony_at_coords_validated(viewport_target_x, viewport_target_y);
+    colony_idx = colony;
+    if (/* @casm form=or */ colony < 0) goto no_colony;
+    int16_t offset = colony * COLONY_STRIDE;
+    uint8_t nation = view_nation;
+    if (/* @casm form=dir-rm */ colony_nation_by_offset[offset] == nation) goto open_colony;
+    if (ovl01_debug_reveal_all == 0) goto no_colony;
+  }
+open_colony:
+  (/* @casm form=keep-sp */ ovl_02_thunk_0608(colony_idx));
+  /* @casm pad=nop */ return handled;
+no_colony:
+  if (ovl01_end_of_turn_flag == 0) {
+    goto done;
+  }
+  /* @casm branch=short pad=nop */ goto end_turn;
+not_handled:
+  handled = 0;
+done:
+  return handled;
 }
 
+/* Classify the mouse position as map, minimap, sidebar, or outside. */
+/* @casm-func addr=0x33CE seg=0x0000 size=116 cc=far-caller locals="int16_t mouse_region" label=ovl_01_thunk_1048 */
 int16_t ovl01_routine_1048(void) {
-    int16_t region = 0;
-
-    if (mouse_x >= 0 && mouse_y >= 8 &&
-        mouse_x < ovl01_map_pixel_width && mouse_y < ovl01_map_pixel_height + 8) {
-        region = 1;
-    }
-    if (mouse_x >= 0xFC && mouse_y >= 9 && mouse_x < 0x134 && mouse_y < 48) {
-        region = 2;
-    }
-    if (check_rect_contains_07E8(0xF1, 50, 79, 0x96) != 0) {
-        region = 3;
-    }
-    return region;
+  int16_t mouse_region = 0;
+  if ((int16_t)mouse_x < 0) goto check_minimap;
+  if ((int16_t)mouse_y < 8) goto check_minimap;
+  {
+    int16_t right_edge = ovl01_map_pixel_width;
+    if (mouse_x >= right_edge) goto check_minimap;
+  }
+  {
+    int16_t bottom_edge = ovl01_map_pixel_height;
+    bottom_edge += 8;
+    if (bottom_edge <= mouse_y) goto check_minimap;
+  }
+  mouse_region = 1;
+check_minimap:
+  if ((int16_t)mouse_x < 0xfc) goto check_sidebar;
+  if ((int16_t)mouse_y < 9) goto check_sidebar;
+  if ((int16_t)mouse_x >= 0x134) goto check_sidebar;
+  if ((int16_t)mouse_y >= 48) goto check_sidebar;
+  mouse_region = 2;
+check_sidebar:
+  if (/* @casm form=or */ check_rect_contains_07E8(0xf1, 50, 79, 0x96) != 0) {
+    mouse_region = 3;
+  }
+  return mouse_region;
 }
 
+/* @casm-func addr=0x3442 seg=0x0000 size=21 cc=far-caller label=ovl_01_thunk_1084 pad-after=1 */
 void ovl01_routine_1084(int16_t cursor_id) {
-    render_cursor_to_buffer(cursor_id, ovl01_cursor_sprite_lo, ovl01_cursor_sprite_hi);
+  render_cursor_to_buffer(cursor_id, ovl01_cursor_sprite_lo, ovl01_cursor_sprite_hi);
+  return;
 }
 
+/* @casm-func addr=0x3458 seg=0x0000 size=10 cc=far-caller no-prologue label=ovl_01_thunk_10A8 */
 void ovl01_routine_10a8(void) {
-    ovl01_routine_1084(1);
+  ovl01_routine_1084_veneer(1);
+  return;
 }
 
+/* Process map mouse clicks and drag movement. */
+/* @casm-func addr=0x3462 seg=0x0000 size=643 cc=far-caller locals="int16_t delta_x, int32_t now, int16_t delta_y, int16_t tile_x, int16_t tile_column, int16_t tile_y, int16_t pad_10, int16_t pad_12, int16_t pixel_y, int16_t colony, int16_t unit, int16_t handled, int16_t pad_1c, int16_t pad_1e" label=ovl_01_thunk_10CC pad-after=1 */
 int16_t ovl01_routine_10cc(void) {
-    int16_t action_taken = 0;
-    uint32_t now;
-    int16_t tile_size;
-    int16_t tile_x;
-    int16_t tile_y;
-
-    if (ovl01_mouse_hover_region != ovl01_mouse_press_region) {
-        return 0;
+  int16_t delta_x;
+  int32_t now;
+  int16_t delta_y;
+  int16_t tile_x;
+  int16_t tile_column;
+  int16_t tile_y;
+  int16_t pad_10;
+  int16_t pad_12;
+  int16_t pixel_y;
+  int16_t colony;
+  int16_t unit;
+  int16_t handled;
+  int16_t pad_1c;
+  int16_t pad_1e;
+  int16_t work;
+  handled = 0;
+  work = ovl01_mouse_press_region;
+  if (/* @casm form=dir-rm */ ovl01_mouse_hover_region == work) goto poll_mouse;
+  /* @casm branch=near */ goto done;
+poll_mouse:
+  {
+    /* @casm wide=dx:ax */ int32_t tick = get_timer_count_indirect();
+    now = tick;
+    if (mouse_new_press == 0) goto check_event;
+    ovl01_drag_move_active = 0;
+    ovl01_mouse_press_tick = tick;
+  }
+  ovl01_routine_10a8_veneer();
+check_event:
+  if (mouse_any_event != 0) goto check_menu;
+  /* @casm branch=near */ goto finish;
+check_menu:
+  if (unit_selection_mode != 0) goto check_hold;
+  if (mouse_button_selector == 0) goto check_hold;
+  if (ovl01_drag_move_active != 0) goto check_hold;
+  ovl01_configure_unit_menu_items_veneer();
+check_hold:
+  if (unit_selection_mode != 0) goto map_tile;
+  {
+    /* @casm wide=dx:ax */ int32_t held = now - ovl01_mouse_press_tick;
+    if (/* @casm form=or */ held <= 20) goto map_tile;
+  }
+  ovl01_drag_move_active = 1;
+  ovl01_routine_1084_veneer(2);
+map_tile:
+  work = mouse_y;
+  work -= 8;
+  pixel_y = work;
+  work = mouse_x;
+  {
+    /* @casm loc=cl */ uint8_t zoom_shift = ovl01_tile_shift;
+    /* @casm loc=bx */ int16_t tile_size = 16;
+    tile_size >>= zoom_shift;
+    work = work / tile_size;
+    tile_column = work;
+    work = pixel_y;
+    work = work / tile_size;
+  }
+  {
+    /* @casm loc=cx */ int16_t column = tile_column;
+    column -= ovl01_viewport_origin_x;
+    column += viewport_left;
+    tile_x = column;
+    work -= ovl01_viewport_origin_y;
+    work += ds_832e_word;
+    tile_y = work;
+    if (unit_selection_mode != 1) goto check_click;
+    if (column != ds_8540_word) goto move_cursor;
+    if (work == ds_853e_word) goto check_click;
+  }
+move_cursor:
+  if (ovl01_cursor_visible != 0) {
+    render_viewport_cursor();
+  }
+  set_viewport_target(tile_x, tile_y);
+  render_viewport_cursor();
+  ovl_09_thunk_055E(1, 0);
+check_click:
+  if (mouse_click_event != 0) goto check_drag;
+  /* @casm branch=near */ goto check_release;
+check_drag:
+  if (ovl01_drag_move_active != 0) goto drag_unit;
+  /* @casm branch=near */ goto check_release;
+drag_unit:
+  handled = 1;
+  work = active_unit;
+  unit = work;
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    /* @casm loc=ax form=sub-zero */ uint16_t coord = unit_x_by_offset[offset];
+    coord -= tile_x;
+    coord = -coord;
+    delta_x = coord;
+    /* @casm form=sub-zero */ coord = unit_y_by_offset[offset];
+    coord -= tile_y;
+    coord = -coord;
+    delta_y = coord;
+  }
+  ovl01_routine_10a8_veneer();
+  if (delta_x <= 0) goto abs_x_negative;
+  work = delta_x;
+  /* @casm branch=short pad=nop */ goto abs_x_test;
+abs_x_negative:
+  work = delta_x;
+  /* @casm form=not-inc */ work = -work;
+abs_x_test:
+  if (work > 1) goto set_goto;
+  if (delta_y > 0) {
+    work = delta_y;
+  } else {
+    work = delta_y;
+    /* @casm form=not-inc */ work = -work;
+  }
+  if (work > 1) goto set_goto;
+  if (delta_x != 0) goto step_unit;
+  if (delta_y == 0) goto set_goto;
+step_unit:
+  if (delta_y <= 0) goto sign_y_nonpositive;
+  work = 1;
+  goto sign_y_done;
+sign_y_nonpositive:
+  if (delta_y < 0) goto sign_y_negative;
+  /* @casm form=sub-zero */ work = 0;
+  goto sign_y_done;
+sign_y_negative:
+  work = -1;
+sign_y_done:
+  (/* @casm order=rtl */ ovl_07_thunk_144E__far_191F_044E(
+      /* `work - work` (== 0, work = AX just pushed) yields the original `sub ax,ax` arm. */
+      /* @casm pad=nop */ (delta_x > 0 ? 1 : ((/* @casm form=imm8 */ delta_x >= 0) ? (work - work) : -1)),
+      work));
+  goto check_release;
+set_goto:
+  {
+    int16_t offset = unit * UNIT_STRIDE;
+    unit_order_by_offset[offset] = OVL01_ORDER_MOVE_TO;
+    {
+      uint8_t coordinate;
+      coordinate = (uint8_t)tile_x;
+      unit_target_x_by_offset[offset] = coordinate;
+      coordinate = (uint8_t)tile_y;
+      unit_target_y_by_offset[offset] = coordinate;
     }
-
-    now = get_timer_count_indirect();
-    if (mouse_new_press != 0) {
-        ovl01_drag_move_active = 0;
-        ovl01_mouse_press_tick = now;
-        ovl01_routine_10a8();
-    }
-
-    if (mouse_any_event == 0) {
-        ovl01_routine_10e4();
-        return action_taken;
-    }
-
-    if (ovl01_unit_selection_mode == 0 && mouse_button_selector != 0 && ovl01_drag_move_active == 0) {
-        ovl01_configure_unit_menu_items();
-    }
-
-    if (ovl01_unit_selection_mode == 0 && (int32_t)(now - ovl01_mouse_press_tick) > 20) {
-        ovl01_drag_move_active = 1;
-        ovl01_routine_1084(2);
-    }
-
-    tile_size = (int16_t)(16 >> ovl01_tile_shift);
-    tile_x = (int16_t)(mouse_x / tile_size) - ovl01_viewport_origin_x + viewport_left;
-    tile_y = (int16_t)((mouse_y - 8) / tile_size) - ovl01_viewport_origin_y + viewport_top;
-
-    if (ovl01_unit_selection_mode == 1 && (tile_x != viewport_target_x || tile_y != viewport_target_y)) {
-        if (ovl01_cursor_visible != 0) {
-            render_viewport_cursor();
-        }
-        set_viewport_target(tile_x, tile_y);
-        render_viewport_cursor();
-        ovl_09_thunk_055E(1, 0);
-    }
-
-    if (mouse_click_event != 0 && ovl01_drag_move_active != 0) {
-        int16_t unit_idx = active_unit;
-        int16_t dx = tile_x - (int16_t)Unit[unit_idx].x;
-        int16_t dy = tile_y - (int16_t)Unit[unit_idx].y;
-        int16_t abs_dx = (dx > 0) ? dx : (int16_t)(-dx);
-        int16_t abs_dy = (dy > 0) ? dy : (int16_t)(-dy);
-
-        action_taken = 1;
-        ovl01_routine_10a8();
-
-        if (abs_dx <= 1 && abs_dy <= 1 && (dx != 0 || dy != 0)) {
-            int16_t step_x = (dx > 0) ? 1 : (dx < 0 ? -1 : 0);
-            int16_t step_y = (dy > 0) ? 1 : (dy < 0 ? -1 : 0);
-            ovl_07_thunk_144E__far_191F_044E(step_x, step_y);
-        } else {
-            Unit[unit_idx].order = 3;
-            Unit[unit_idx].goto_x = (uint8_t)tile_x;
-            Unit[unit_idx].goto_y = (uint8_t)tile_y;
-        }
-    }
-
-    if (mouse_click_event != 0 && ovl01_drag_move_active == 0) {
-        int16_t expect_cursor = (ovl01_unit_selection_mode == 0) ? 1 : 0;
-        if (expect_cursor == ovl01_cursor_visible) {
-            render_viewport_cursor();
-        }
-        if (mouse_button_selector == 0) {
-            int16_t col = find_colony_at_coords_validated(tile_x, tile_y);
-            if (col >= 0 && (Colony[col].nation == view_nation || ovl01_debug_reveal_all != 0)) {
-                ovl_02_thunk_0608(col);
-                action_taken = 1;
-            } else {
-                int16_t u = find_unit_at_tile(tile_x, tile_y);
-                if (u >= 0 && (Unit[u].owner & 0x0Fu) == (uint8_t)ovl01_view_nation_word) {
-                    ovl01_routine_0f90(tile_x, tile_y);
-                    action_taken = 1;
-                }
-            }
-        }
-        if (action_taken == 0) {
-            update_viewport_position(tile_x, tile_y, 1);
-        }
-    }
-
-    ovl01_routine_10e4();
-    return action_taken;
+  }
+check_release:
+  if (mouse_click_event != 0) goto check_release_drag;
+  /* @casm branch=near */ goto finish;
+check_release_drag:
+  if (ovl01_drag_move_active == 0) goto release_click;
+  /* @casm branch=near */ goto finish;
+release_click:
+  work = ((uint16_t)unit_selection_mode < 1);
+  if (work == ovl01_cursor_visible) {
+    render_viewport_cursor();
+  }
+  if (mouse_button_selector != 0) goto center_view;
+  work = find_colony_at_coords_validated(tile_x, tile_y);
+  colony = work;
+  if (/* @casm form=or */ work < 0) goto select_unit;
+  {
+    int16_t offset = work * 202;
+    uint8_t nation = view_nation;
+    if (/* @casm form=dir-rm */ colony_nation_by_offset[offset] == nation) goto open_colony;
+  }
+  if (ovl01_debug_reveal_all == 0) goto select_unit;
+open_colony:
+  ovl_02_thunk_0608(colony);
+  goto mark_handled;
+select_unit:
+  work = find_unit_at_tile(tile_x, tile_y);
+  if (/* @casm form=or */ work < 0) goto center_view;
+  {
+    int16_t offset = work * UNIT_STRIDE;
+    uint8_t owner = unit_field_1[offset];
+    owner &= 15;
+    if (owner != view_nation) goto center_view;
+  }
+  ovl01_routine_0f90_veneer(tile_x, tile_y);
+mark_handled:
+  handled = 1;
+center_view:
+  if (handled != 0) goto finish;
+  update_viewport_position(tile_x, tile_y, 1);
+finish:
+  ovl01_routine_10e4_veneer();
+done:
+  return handled;
 }
 
+/* Translate minimap coordinates into a viewport location. */
+/* @casm-func addr=0x36E6 seg=0x0000 size=107 cc=far-caller locals="int16_t view_x, int16_t view_y, int16_t reserved_frame_06, int16_t reserved_frame_08" label=ovl_01_thunk_0FCC pad-after=1 */
 void ovl01_routine_0fcc(void) {
-    int16_t tx;
-    int16_t ty;
-
-    if (mouse_click_event == 0) {
-        return;
-    }
-    ty = (int16_t)((mouse_y - 9) + ovl01_minimap_origin_y);
-    tx = (int16_t)clamp_value((int16_t)((mouse_x - 252) + ovl01_minimap_origin_x), 1, (int16_t)(map_size_x - 2));
-    ty = (int16_t)clamp_value(ty, 1, (int16_t)(map_size_y - 2));
-    if (tx != ovl01_scroll_x_tile || ty != ovl01_scroll_y_tile) {
-        update_viewport_position(tx, ty, 1);
-    }
+  int16_t view_x;
+  int16_t view_y;
+  int16_t reserved_frame_06;
+  int16_t reserved_frame_08;
+  if (mouse_click_event == 0) goto done;
+  {
+    int16_t row = mouse_y;
+    row -= 9;
+    row += ovl01_minimap_origin_y;
+    view_y = row;
+  }
+  {
+    int16_t max_x = map_size_x;
+    /* @casm form=dec */ --max_x;
+    /* @casm form=dec */ --max_x;
+    view_x = (int16_t)(/* @casm order=rtl */ clamp_value((mouse_x - 252) + ovl01_minimap_origin_x, 1, max_x));
+  }
+  {
+    int16_t max_y = map_size_y;
+    /* @casm form=dec */ --max_y;
+    /* @casm form=dec */ --max_y;
+    view_y = (int16_t)(/* @casm order=rtl */ clamp_value(view_y, 1, max_y));
+  }
+  {
+    int16_t old_x = ovl01_scroll_x_tile;
+    if (view_x != old_x) goto move;
+  }
+  {
+    int16_t old_y = ovl01_scroll_y_tile;
+    if (view_y == old_y) goto done;
+  }
+move:
+  (/* @casm form=reset-sp */ update_viewport_position(view_x, view_y, 1));
+done:
+  return;
 }
 
+/* @casm-func addr=0x3752 seg=0x0000 size=96 cc=far-caller locals="int16_t click_processed" label=ovl_01_thunk_1030 */
 int16_t ovl01_routine_1030(void) {
-    int16_t click_processed = 0;
-
-    if (ovl01_mouse_hover_region != ovl01_mouse_press_region || mouse_click_event == 0) {
-        return 0;
-    }
-    click_processed = 1;
-    if (ovl01_cursor_visible != 0) {
-        render_viewport_cursor();
-    }
-    if (ovl01_end_of_turn_flag != 0) {
-        turn_processing = 0;
-    } else if (ovl01_unit_selection_mode == 1) {
-        ovl01_routine_0f9c(0);
-    } else {
-        ovl01_configure_unit_menu_items();
-    }
+  int16_t click_processed = 0;
+  int16_t last_cursor = ovl01_mouse_press_region;
+  if (/* @casm form=dir-rm */ ovl01_mouse_hover_region != last_cursor) goto done;
+  if (mouse_click_event == 0) goto done;
+  click_processed = 1;
+  if (ovl01_cursor_visible != 0) {
     render_viewport_cursor();
-    return click_processed;
+  }
+  if (ovl01_end_of_turn_flag == 0) goto choose;
+  turn_processing = 0;
+  /* @casm branch=short pad=nop */ goto done;
+choose:
+  if (unit_selection_mode != 1) goto configure;
+  ovl01_routine_0f9c_veneer(0);
+  goto done;
+configure:
+  ovl01_configure_unit_menu_items_veneer();
+done:
+  if (click_processed != 0) {
+    render_viewport_cursor();
+  }
+  return click_processed;
 }
 
-int16_t ovl01_routine_1078(void) {
-    int16_t click_result = 0;
-    int16_t cursor_mode = ovl01_routine_1048();
-
-    ovl01_mouse_hover_region = cursor_mode;
-    if (mouse_new_press != 0) {
-        ovl01_mouse_press_region = cursor_mode;
-    }
-    if (mouse_any_event == 0) {
-        return 0;
-    }
-
-    switch (ovl01_mouse_press_region) {
-    case 1:
-        click_result = ovl01_routine_10cc();
-        break;
-    case 2:
-        ovl01_routine_0fcc();
-        break;
-    case 3:
-        click_result = ovl01_routine_1030();
-        break;
-    default:
-        break;
-    }
-    return click_result;
+/* @casm-func addr=0x37B2 seg=0x0000 size=80 cc=far-caller locals="int16_t click_result" label=ovl_01_thunk_1078 */
+void ovl01_routine_1078(void) {
+  int16_t click_result = 0;
+  int16_t cursor_mode;
+  cursor_mode = (ovl01_routine_1048_veneer());
+  ovl01_mouse_hover_region = cursor_mode;
+  if (mouse_new_press != 0) {
+    ovl01_mouse_press_region = cursor_mode;
+  }
+  if (mouse_any_event == 0) goto finish;
+  cursor_mode = ovl01_mouse_press_region;
+  goto dispatch;
+handle_unit:
+  cursor_mode = (ovl01_routine_10cc_veneer());
+store_result:
+  click_result = cursor_mode;
+  int16_t handler_value = click_result;
+  return;
+handle_scroll:
+  ovl01_routine_0fcc_veneer();
+  int16_t scroll_result = click_result;
+  /* @casm pad=nop */ return;
+handle_click:
+  cursor_mode = (ovl01_routine_1030_veneer());
+  goto store_result;
+dispatch:
+  /* @casm switch=dec-chain */ switch (cursor_mode) {
+  case 1: goto handle_unit;
+  case 2: goto handle_scroll;
+  case 3: goto handle_click;
+  default: goto finish;
+  }
+finish:
+#ifdef __CASM__
+  int16_t result = click_result;
+#else
+  ;
+#endif
+  return;
 }
+/* @casm-struct size=78 note="Ovl10Dialog view: selected command and the first menu group far pointer." */
+struct Ovl01MenuDialog {
+  /* @casm-field offset=0x00 size=2 type=uint16 */ uint16_t selection;
+#ifndef __CASM__
+  uint8_t reserved_02[54];
+#endif
+  /* @casm-field offset=0x38 size=2 type=uint16 */ uint16_t first_group_offset;
+  /* @casm-field offset=0x3A size=2 type=uint16 */ uint16_t first_group_segment;
+#ifndef __CASM__
+  uint8_t reserved_3c[18];
+#endif
+};
+/* @casm-mem addr=0x0896 */
+extern struct Ovl01MenuDialog far *menu_dialog;
+/* @casm-stub addr=0x191F:0x0472 cc=far-callee */
+extern void ovl01_open_menu_group(uint16_t group_offset, uint16_t group_segment);
+/* Ovl10 menu entry points (see ovl_10_thunk_147E/148A/1496); the dialog far pointer is passed as offset, segment. */
+/* @casm-stub addr=0x191F:0x047E cc=far-callee reg-args=ax */
+extern int16_t ovl01_menu_poll(int16_t activate, uint16_t dialog_offset, uint16_t dialog_segment);
+/* @casm-stub addr=0x191F:0x048A cc=far-callee reg-args=ax */
+extern int16_t ovl01_menu_hotkey(uint16_t key, uint16_t dialog_offset, uint16_t dialog_segment);
+/* @casm-stub addr=0x191F:0x0496 cc=far-callee reg-args=ax */
+extern int16_t ovl01_menu_scan_key(uint16_t scan_code, uint16_t dialog_offset, uint16_t dialog_segment);
+/* @casm-mem addr=0x97E8 */
+extern int32_t current_tick;
+/* @casm-mem addr=0x97EC */
+extern int32_t cursor_blink_deadline;
+/* Borland clears AX before these resident calls; model it as an explicit register argument. */
+/* @casm-stub addr=0x181F:0x0466 cc=far-caller reg-args=ax */
+extern void ovl01_poll_mouse_input(int16_t mode);
+/* @casm-stub addr=0x181F:0x045C cc=far-caller reg-args=ax,dx */
+extern void ovl01_wait_for_mouse_release(int16_t mode, uint16_t button_state);
+/* @casm-stub addr=0x3C61 seg=0x0000 cc=far-caller */
+extern void ovl01_routine_0f78_veneer(int16_t command_id);
+/* @casm-stub addr=0x3C4D seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_0f30_veneer(void);
+/* @casm-stub addr=0x3CCA seg=0x0000 cc=far-caller */
+extern int16_t ovl01_routine_1078_veneer(void);
 
+/* Poll keyboard and mouse events in map-selection mode. */
+/* @casm-func addr=0x3802 seg=0x0000 size=739 cc=far-caller locals="int16_t has_key, int16_t done, int16_t alt_was_held, int16_t alt_now" label=ovl_01_thunk_10F0 pad-after=1 */
 void ovl01_routine_10f0(void) {
-    int16_t done = 0;
-    int16_t alt_was_held;
-    int16_t alt_now;
-    int16_t has_key;
-
-    if (ovl01_unit_selection_mode == 0) {
-        ovl01_had_active_unit_this_turn = 1;
-    }
-
-    ovl01_cursor_blink_deadline = get_timer_count_indirect() + 20u;
-    ovl01_cursor_visible = (ovl01_unit_selection_mode == 0) ? 1 : 0;
-    render_viewport_cursor();
-    ovl01_set_music_driver();
-
-    alt_was_held = (ovl01_bios_kbd_flags & 0x08u) != 0 ? 8 : 0;
-
-    while (done == 0) {
-        select_music_for_state();
-        ovl01_current_tick = get_timer_count_indirect();
-        poll_mouse_input_state();
-        has_key = keyboard_buffer_has_key();
-
-        if (has_key != 0 || ovl_10_thunk_147E__far_191F_047E(0, ovl01_menu_dialog) != 0) {
-            if (ovl01_cursor_visible != 0) {
-                ovl01_cursor_blink_deadline = ovl01_current_tick;
-            } else {
-                ovl01_cursor_blink_deadline = ovl01_current_tick + 20u;
-            }
-        }
-
-        if ((int32_t)(ovl01_cursor_blink_deadline - ovl01_current_tick) <= 0) {
-            render_viewport_cursor();
-            ovl01_cursor_blink_deadline = ovl01_current_tick + 20u;
-        }
-
-        alt_now = (ovl01_bios_kbd_flags & 0x08u) != 0 ? 8 : 0;
-
-        if (has_key != 0) {
-            ovl01_last_key = read_key();
-            ovl01_key_handled = 0;
-            ovl01_alt_tap_armed = 0;
-
-            if (ovl01_last_key == 100) {
-                ovl01_key_handled = 1;
-            }
-            if (ovl01_key_handled == 0 && ovl01_last_key < 0xFF &&
-                (ovl01_ctype_flags[ovl01_last_key] & 2u) != 0) {
-                ovl01_last_key -= 32;
-            }
-            if (ovl01_key_handled == 0) {
-                ovl01_key_handled = ovl_10_thunk_1496__far_191F_0496((uint16_t)ovl01_last_key, ovl01_menu_dialog);
-            }
-            if (ovl01_key_handled == 0) {
-                ovl01_key_handled = (int16_t)ovl_10_thunk_148A__far_191F_048A((uint16_t)ovl01_last_key, ovl01_menu_dialog);
-            }
-            if (ovl01_key_handled == 0) {
-                ovl01_key_handled = ovl01_routine_0ff0();
-            }
-            if (ovl01_key_handled == 0) {
-                if (ovl01_unit_selection_mode == 0) {
-                    ovl01_key_handled = ovl01_routine_0f30();
-                } else {
-                    ovl01_key_handled = ovl01_routine_0fa8();
-                }
-            }
-            ovl01_cursor_blink_deadline = get_timer_count_indirect() + 20u;
-            done = 1;
-        }
-
-        if (has_key == 0 && ovl01_menu_dialog->selection == 0) {
-            ovl_10_thunk_147E__far_191F_047E(1, ovl01_menu_dialog);
-            if (ovl01_menu_dialog->selection == 0) {
-                done |= ovl01_routine_1078();
-            }
-        }
-
-        if (ovl01_menu_dialog->selection != 0) {
-            done = 1;
-            ovl01_routine_0f78((int16_t)ovl01_menu_dialog->selection);
-        }
-
-        wait_for_mouse_release(ovl01_session_active);
-        if ((mouse_click_event != 0 || mouse_any_event == 0) && ovl01_drag_move_active != 0) {
-            ovl01_drag_move_active = 0;
-            ovl01_routine_10a8();
-        }
-
-        if (ovl01_session_active != 0 &&
-            (poll_timer_deadline() != 0 || (mouse_input_changed != 0 && mouse_y < 7))) {
-            display_and_wait(0);
-            setup_display_buffer(1);
-        }
-
-        if (ovl01_session_active != 0) {
-            if (ovl01_alt_tap_armed != 0 && alt_now == 0 && done == 0) {
-                if (alt_was_held != 0) {
-                    alt_was_held = 0;
-                    ovl01_alt_tap_armed = 0;
-                } else {
-                    done = 1;
-                    ovl_10_thunk_1472__far_191F_0472(ovl01_menu_dialog->first_group);
-                }
-            } else {
-                alt_was_held = (alt_was_held != 0 && alt_now != 0) ? 1 : 0;
-                ovl01_alt_tap_armed = (alt_now != 0 && has_key == 0) ? 1 : 0;
-            }
-        }
-    }
-
-    ovl01_alt_tap_armed = 0;
-    if (ovl01_session_active != 0) {
-        if (ovl01_drag_move_active != 0) {
-            ovl01_drag_move_active = 0;
-            ovl01_routine_10a8();
-        }
-        select_music_for_state();
-    }
+  int16_t has_key;
+  int16_t done;
+  int16_t alt_was_held;
+  int16_t alt_now;
+  int16_t work;
+  /* @casm wide=dx:ax init=uninit */ int32_t tick;
+  done = 0;
+  if (unit_selection_mode == 0) {
+    ovl01_had_active_unit_this_turn = 1;
+  }
+  tick = get_timer_count_indirect();
+  tick += 20;
+  cursor_blink_deadline = tick;
+  ovl01_cursor_visible = ((uint16_t)unit_selection_mode < 1);
+  render_viewport_cursor();
+  set_music_driver();
+  {
+    /* @casm loc=bx */ uint16_t bios_address = 0x40;
+    dos_set_es(bios_address);
+    bios_address = 0x17;
+    work = ((uint16_t)dos_es_load8(bios_address) & 8);
+    alt_was_held = work;
+  }
+poll:
+  select_music_for_state();
+  current_tick = get_timer_count_indirect();
+  /* @casm form=sub-zero */ ovl01_poll_mouse_input(0);
+  work = keyboard_buffer_has_key();
+  has_key = work;
+  if (/* @casm form=or */ work != 0) goto refresh_deadline;
+  if (/* @casm form=or */ ovl01_menu_poll(work, menu_dialog_offset, menu_dialog_segment) == 0) goto check_deadline;
+refresh_deadline:
+  if (ovl01_cursor_visible != 0) {
+    tick = current_tick;
+  } else {
+    tick = current_tick;
+    tick += 20;
+  }
+  cursor_blink_deadline = tick;
+check_deadline:
+  tick = current_tick;
+  if (cursor_blink_deadline > tick) goto read_alt;
+  render_viewport_cursor();
+  tick = current_tick;
+  tick += 20;
+  cursor_blink_deadline = tick;
+read_alt:
+  {
+    /* @casm loc=bx */ uint16_t bios_address = 0x40;
+    dos_set_es(bios_address);
+    bios_address = 0x17;
+    work = ((uint16_t)dos_es_load8(bios_address) & 8);
+    alt_now = work;
+  }
+  if (has_key != 0) goto handle_key;
+  /* @casm branch=near */ goto check_menu;
+handle_key:
+  work = read_key();
+  ovl01_last_key = work;
+  /* @casm form=sub-zero */ work = 0;
+  ovl01_key_handled = work;
+  ovl01_alt_tap_armed = work;
+  if (ovl01_last_key == 100) {
+    ovl01_key_handled = 1;
+  }
+  if (/* @casm form=dir-rm */ ovl01_key_handled != work) goto try_dialog_key;
+  if (ovl01_last_key >= 0xff) goto try_dialog_key;
+  {
+    /* @casm loc=bx */ int16_t key = ovl01_last_key;
+    if ((ovl01_ctype_flags[key] & 2) == 0) goto try_dialog_key;
+  }
+  ovl01_last_key -= 32;
+try_dialog_key:
+  if (/* @casm form=dir-rm */ ovl01_key_handled == work) {
+    ovl01_key_handled = (/* @casm order=ltr */ ovl01_menu_scan_key(ovl01_last_key, menu_dialog_offset, menu_dialog_segment));
+  }
+  if (ovl01_key_handled == 0) {
+    ovl01_key_handled = (/* @casm order=ltr */ ovl01_menu_hotkey(ovl01_last_key, menu_dialog_offset, menu_dialog_segment));
+  }
+  if (ovl01_key_handled == 0) {
+    ovl01_key_handled = (ovl01_routine_0ff0_veneer());
+  }
+  if (ovl01_key_handled != 0) goto key_done;
+  if (unit_selection_mode == 0) {
+    work = (ovl01_routine_0f30_veneer());
+  } else {
+    work = (ovl01_routine_0fa8_veneer());
+  }
+  ovl01_key_handled = work;
+key_done:
+  tick = get_timer_count_indirect();
+  tick += 20;
+  cursor_blink_deadline = tick;
+  done = 1;
+check_menu:
+  if (has_key != 0) goto check_selection;
+  {
+    /* ES:BX = menu_dialog (les); test dialog->selection, then pass ES:BX back to the poller. */
+    /* @casm loc=bx */ uint16_t dialog = menu_dialog_offset;
+    dos_set_es(menu_dialog_segment);
+    if (dos_es_load16(dialog) != 0) goto check_selection;
+    (/* @casm order=rtl */ ovl01_menu_poll(1, dialog, dos_get_es()));
+  }
+  if ((/* @casm seg=es */ menu_dialog->selection) != 0) goto check_selection;
+  done |= (ovl01_routine_1078_veneer());
+check_selection:
+  if ((/* @casm seg=es */ menu_dialog->selection) != 0) {
+    done = 1;
+    ovl01_routine_0f78_veneer(menu_dialog->selection);
+  }
+  /* @casm form=sub-zero */ work = 0;
+  ovl01_wait_for_mouse_release(work, session_active);
+  if (mouse_click_event != 0) goto clear_pending;
+  if (mouse_any_event != 0) goto check_session;
+clear_pending:
+  if (ovl01_drag_move_active == 0) goto check_session;
+  ovl01_drag_move_active = 0;
+  ovl01_routine_10a8_veneer();
+check_session:
+  if (session_active == 0) goto session_state;
+  work = poll_timer_deadline();
+  if (/* @casm form=or */ work != 0) goto redraw;
+  if (/* @casm form=dir-rm */ mouse_input_changed == work) goto session_state;
+  if ((int16_t)mouse_y >= 7) goto session_state;
+redraw:
+  display_and_wait(0);
+  setup_display_buffer(1);
+session_state:
+  if (session_active == 0) goto loop_test;
+  if (ovl01_alt_tap_armed == 0) goto track_alt;
+  if (alt_now != 0) goto track_alt;
+  if (done != 0) goto track_alt;
+  if (alt_was_held == 0) goto open_menu;
+  alt_was_held = 0;
+  ovl01_alt_tap_armed = alt_now;
+  /* @casm branch=short pad=nop */ goto loop_test;
+open_menu:
+  done = 1;
+  {
+    /* ES:BX = menu_dialog (les); push dialog->first_group_segment, then first_group_offset. */
+    /* @casm loc=bx */ uint16_t dialog = menu_dialog_offset;
+    dos_set_es(menu_dialog_segment);
+    ovl01_open_menu_group(dos_es_load16(dialog + 0x38), dos_es_load16(dialog + 0x3a));
+  }
+  goto loop_test;
+track_alt:
+  if (alt_was_held == 0) goto alt_released;
+  if (alt_now == 0) goto alt_released;
+  alt_was_held = 1;
+  /* @casm branch=short pad=nop */ goto arm_alt;
+alt_released:
+  alt_was_held = 0;
+arm_alt:
+  if (alt_now == 0) goto disarm_alt;
+  if (has_key != 0) goto disarm_alt;
+  ovl01_alt_tap_armed = 1;
+  /* @casm branch=short pad=nop */ goto loop_test;
+disarm_alt:
+  ovl01_alt_tap_armed = 0;
+loop_test:
+  if (done != 0) goto finish;
+  /* @casm branch=near */ goto poll;
+finish:
+  ovl01_alt_tap_armed = 0;
+  if (session_active == 0) goto out;
+  if (ovl01_drag_move_active != 0) {
+    ovl01_drag_move_active = 0;
+    ovl01_routine_10a8_veneer();
+  }
+  select_music_for_state();
+out:
+  return;
 }
 
+/* Dispatch the pending order of the active unit. */
+/* @casm-func addr=0x3AE6 seg=0x0000 size=130 cc=far-caller no-prologue label=ovl_01_thunk_1018 */
 void ovl01_dispatch_active_unit_order(void) {
-    switch (Unit[active_unit].order) {
-    case 2:
-        ovl_08_thunk_12B2__far_191F_02B2(active_unit, 0);
-        break;
-    case 3:
-        ovl_08_thunk_14BA__far_191F_04BA(active_unit);
-        break;
-    case 5:
-        ovl_08_thunk_14AC__far_191F_04AC(active_unit);
-        break;
-    case 7:
-        ovl_08_thunk_11FA__far_191F_01FA(active_unit);
-        break;
-    case 8:
-        ovl_08_thunk_11C2__far_191F_01C2(active_unit);
-        break;
-    case 9:
-        ovl_08_thunk_1216__far_191F_0216(active_unit);
-        break;
-    default:
-        ovl01_routine_10f0();
-        break;
-    }
+  /* @casm frame=none */
+  int16_t order = Unit[active_unit].order;
+  /* @casm branch=short pad=nop */ goto dispatch_order;
+order_clear_forest:
+  (/* @casm form=shared-call */ ovl_08_thunk_11C2__far_191F_01C2(active_unit));
+order_done:
+  /* @casm pad=nop */ return;
+order_build_road:
+  (/* @casm form=shared-call */ ovl_08_thunk_1216__far_191F_0216(active_unit));
+  /* @casm pad=nop */ goto order_done;
+order_move_to:
+  (/* @casm form=shared-call */ ovl_08_thunk_14BA__far_191F_04BA(active_unit));
+  /* @casm pad=nop */ goto order_done;
+order_build_colony:
+  (/* @casm form=shared-call */ ovl_08_thunk_11FA__far_191F_01FA(active_unit));
+  /* @casm pad=nop */ goto order_done;
+order_trade_route:
+  ovl_08_thunk_12B2__far_191F_02B2(active_unit, 0);
+  /* @casm pad=nop */ return;
+order_fortify:
+  (/* @casm form=shared-call */ ovl_08_thunk_14AC__far_191F_04AC(active_unit));
+  /* @casm pad=nop */ goto order_done;
+order_default:
+  ovl01_routine_10f0_veneer();
+  /* @casm pad=nop */ return;
+dispatch_order:
+  /* Borland biases this dense table by two with DEC AX; DEC AX. */
+  /* @casm form=dec */ --order;
+  /* @casm form=dec */ --order;
+  /* @casm switch=dense form=switch-head pad=nop */
+  switch (order) {
+    case OVL01_ORDER_TRADE_ROUTE - OVL01_ORDER_TRADE_ROUTE: goto order_trade_route;
+    case OVL01_ORDER_MOVE_TO - OVL01_ORDER_TRADE_ROUTE: goto order_move_to;
+    case OVL01_ORDER_FORTIFY - OVL01_ORDER_TRADE_ROUTE: goto order_fortify;
+    case OVL01_ORDER_BUILD_COLONY - OVL01_ORDER_TRADE_ROUTE: goto order_build_colony;
+    case OVL01_ORDER_CLEAR_FOREST - OVL01_ORDER_TRADE_ROUTE: goto order_clear_forest;
+    case OVL01_ORDER_BUILD_ROAD - OVL01_ORDER_TRADE_ROUTE: goto order_build_road;
+    default: goto order_default;
+  }
 }
 
+/* Run unit selection and map input until the turn or session ends. */
+/* @casm-func addr=0x3B68 seg=0x0000 size=204 cc=far-caller locals="int16_t auto_order, int32_t timer_start" label=ovl_01_thunk_062C */
 void ovl01_run_turn_selection(void) {
-    int16_t auto_order;
-    uint32_t start_tick;
-
-    turn_processing = 1;
-    set_related_1900C(1);
-    active_unit = -1;
-    ovl01_had_active_unit_this_turn = 0;
-    ovl01_routine_0f9c(0);
-    flush_keyboard_buffer();
-
-    do {
-        auto_order = 0;
-        if (ovl01_unit_selection_mode == 0 && check_unit_is_attackable() == 0) {
-            start_tick = get_timer_count_indirect();
-            auto_order = ovl01_routine_0f9c(0);
-            if (auto_order == 0) {
-                while ((int32_t)(get_timer_count_indirect() - (start_tick + 30u)) < 0) {
-                }
-                flush_keyboard_buffer();
-                if ((ovl01_options_lo & 0x80u) != 0) {
-                    ovl01_show_unit_tutorial();
-                }
-            }
-        }
-
-        if (turn_processing != 0) {
-            if (auto_order == 0) {
-                ovl_09_thunk_055E(1, 0);
-            }
-            if (ovl01_unit_selection_mode == 0) {
-                ovl01_dispatch_active_unit_order();
-            } else {
-                ovl01_routine_10f0();
-            }
-        }
-    } while (ovl01_session_active != 0 && turn_processing != 0 && ovl01_quit_to_title_flag == 0);
+  int16_t auto_order;
+  int32_t timer_start;
+  {
+    int16_t one = 1;
+    turn_processing = one;
+    set_related_1900C(one);
+  }
+  active_unit = -1;
+  {
+    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    ovl01_had_active_unit_this_turn = zero;
+    ovl01_routine_0f9c_veneer(zero);
+  }
+  flush_keyboard_buffer();
+select_next_action:
+  auto_order = 0;
+  if (unit_selection_mode != 0) goto process_selection;
+  {
+    int16_t unit = active_unit;
+    if (/* @casm form=or */ check_unit_is_attackable() != 0) goto process_selection;
+  }
+  timer_start = get_timer_count_32();
+  {
+    int16_t res = ovl01_routine_0f9c_veneer(0);
+    auto_order = res;
+    if (/* @casm form=or */ res != 0) goto process_selection;
+  }
+  for (;;) {
+    /* @casm wide=dx:ax */ int32_t now = get_timer_count_32();
+    /* @casm wide=bx:cx */ int32_t deadline = timer_start + 30;
+    if (now >= deadline) {
+      break;
+    }
+  }
+  flush_keyboard_buffer();
+  if ((ovl01_options_lo & 0x80) != 0) {
+    ovl01_show_unit_tutorial_near();
+  }
+process_selection:
+  if (turn_processing == 0) goto test_turn_active;
+  if (auto_order == 0) {
+    ovl_09_thunk_055E(1, 0);
+  }
+  if (unit_selection_mode == 0) {
+    ovl01_dispatch_active_unit_order_veneer();
+  } else {
+    ovl01_routine_10f0_veneer();
+  }
+test_turn_active:
+  if (session_active == 0) goto done;
+  if (turn_processing == 0) goto done;
+  if (ovl01_quit_to_title_flag != 0) goto done;
+  /* @casm branch=near */ goto select_next_action;
+done:
+  return;
 }
+/* @casm-thunk target=0x181F:0x0EF4 label=veneer_assign_route_181f */
+/* @casm-thunk target=0x181F:0x0F00 label=veneer_wait_order_181f */
+/* @casm-thunk target=0x181F:0x0F0C label=veneer_fortify_181f */
+/* @casm-thunk target=0x181F:0x0F18 label=veneer_debug_options_181f */
+/* @casm-thunk target=0x181F:0x0F24 label=veneer_sound_options_181f */
+/* @casm-thunk target=0x181F:0x0F30 label=veneer_open_colony_on_enter_181f */
+/* @casm-thunk target=0x181F:0x0F48 label=veneer_draw_tile_region_labels_181f */
+/* @casm-thunk target=0x181F:0x0F54 label=veneer_music_options_181f */
+/* @casm-thunk target=0x181F:0x0F60 label=veneer_terrain_display_181f */
+/* @casm-thunk target=0x181F:0x0F78 label=veneer_menu_command_181f */
+/* @casm-thunk target=0x181F:0x0F84 label=veneer_colony_load_181f */
+/* @casm-thunk target=0x181F:0x0F90 label=veneer_choose_unit_181f */
+/* @casm-thunk target=0x181F:0x0F9C label=veneer_select_next_unit_181f */
+/* @casm-thunk target=0x181F:0x0FA8 label=veneer_handle_enter_or_space_181f */
+/* @casm-thunk target=0x181F:0x0FB4 label=veneer_depart_for_europe_181f */
+/* @casm-thunk target=0x181F:0x0FC0 label=veneer_render_debug_counts_181f */
+/* @casm-thunk target=0x181F:0x0FCC label=veneer_minimap_click_181f */
+/* @casm-thunk target=0x181F:0x0FD8 label=veneer_debug_memory_181f */
+/* @casm-thunk target=0x181F:0x0FE4 label=veneer_found_colony_181f */
+/* @casm-thunk target=0x181F:0x0FF0 label=veneer_handle_map_key_181f */
+/* @casm-thunk target=0x191F:0x0000 label=veneer_find_colony_191f */
+/* @casm-thunk target=0x191F:0x000C label=veneer_clear_forest_191f */
+/* @casm-thunk target=0x191F:0x0018 label=veneer_dispatch_order_191f */
+/* @casm-thunk target=0x191F:0x0024 label=veneer_report_debug_counts_191f */
+/* @casm-thunk target=0x191F:0x0030 label=veneer_mouse_click_191f */
+/* @casm-thunk target=0x191F:0x003C label=veneer_colony_unload_191f */
+/* @casm-thunk target=0x191F:0x0048 label=veneer_mouse_region_191f */
+/* @casm-thunk target=0x191F:0x0054 label=veneer_scroll_mode_191f */
+/* @casm-thunk target=0x191F:0x0060 label=veneer_force_next_unit_191f */
+/* @casm-thunk target=0x191F:0x006C label=veneer_configure_unit_menu_191f */
+/* @casm-thunk target=0x191F:0x0078 label=veneer_mouse_region_click_191f */
+/* @casm-thunk target=0x191F:0x0084 label=veneer_cursor_sprite_191f */
+/* @casm-thunk target=0x191F:0x0090 label=veneer_game_options_191f */
+/* @casm-thunk target=0x191F:0x009C label=veneer_refresh_unit_budget_191f */
+/* @casm-thunk target=0x191F:0x00A8 label=veneer_reset_cursor_191f */
+/* @casm-thunk target=0x191F:0x00B4 label=veneer_jettison_cargo_191f */
+/* @casm-thunk target=0x191F:0x00C0 label=veneer_unit_type_flags_191f */
+/* @casm-thunk target=0x191F:0x00CC label=veneer_map_mouse_input_191f */
+/* @casm-thunk target=0x191F:0x00D8 label=veneer_disband_unit_191f */
+/* @casm-thunk target=0x191F:0x00E4 label=veneer_update_menu_items_191f */
+/* @casm-thunk target=0x191F:0x00F0 label=veneer_map_input_loop_191f */
+/* @casm-thunk target=0x191F:0x00FC label=veneer_move_to_colony_191f */
+/* @casm-thunk target=0x191F:0x0108 label=veneer_colony_options_191f */
+/* @casm-thunk target=0x191F:0x0114 label=veneer_build_road_191f */

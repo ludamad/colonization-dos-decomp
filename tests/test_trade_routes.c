@@ -140,8 +140,8 @@ static int test_remove_trade_route_stop_compaction_and_units(void) {
   tr_assign_unit_route(u_stop2, 0, 2);
   tr_assign_unit_route(u_other_route, 1, 2);
   tr_assign_unit_route(u_foreign, 0, 2);
-  set_unit_field15_lo((uint8_t)u_noncargo, 0);
-  set_unit_field15_hi((uint8_t)u_noncargo, 2);
+  set_unit_field15_lo(u_noncargo, 0);
+  set_unit_field15_hi(u_noncargo, 2);
 
   /* Remove middle stop (index 1 -> c1) */
   select_trade_route_record(r);
@@ -151,18 +151,18 @@ static int test_remove_trade_route_stop_compaction_and_units(void) {
   ASSERT_EQ(tr_get_route_stop_dest(r, 0), c0, "stop 0 remains c0");
   ASSERT_EQ(tr_get_route_stop_dest(r, 1), c2, "stop 1 compacted from c2");
 
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_stop0), 0, "unit at stop 0 unchanged");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_stop1), 0, "unit at removed stop 1 decremented to 0");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_stop2), 1, "unit at stop 2 decremented to 1");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_other_route), 2, "unit on other route untouched");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_foreign), 2, "foreign unit untouched");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_noncargo), 2, "non-cargo unit untouched");
+  ASSERT_EQ(get_unit_field15_hi(u_stop0), 0, "unit at stop 0 unchanged");
+  ASSERT_EQ(get_unit_field15_hi(u_stop1), 0, "unit at removed stop 1 decremented to 0");
+  ASSERT_EQ(get_unit_field15_hi(u_stop2), 1, "unit at stop 2 decremented to 1");
+  ASSERT_EQ(get_unit_field15_hi(u_other_route), 2, "unit on other route untouched");
+  ASSERT_EQ(get_unit_field15_hi(u_foreign), 2, "foreign unit untouched");
+  ASSERT_EQ(get_unit_field15_hi(u_noncargo), 2, "non-cargo unit untouched");
 
   /* Remove stop 0: unit already at stop 0 must clamp to 0 (not -1!) */
   remove_trade_route_stop(0);
   ASSERT_EQ(tr_get_route_stop_count(r), 1, "stop_count decremented 2 -> 1");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_stop0), 0, "stop 0 clamped at 0");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_stop2), 0, "stop 1 decremented to 0");
+  ASSERT_EQ(get_unit_field15_hi(u_stop0), 0, "stop 0 clamped at 0");
+  ASSERT_EQ(get_unit_field15_hi(u_stop2), 0, "stop 1 decremented to 0");
   return 0;
 }
 
@@ -177,8 +177,9 @@ static int test_land_wagon_full_two_stop_cycle(void) {
   int steps;
 
   tr_set_active_nation(3);
-  col_a = tr_add_colony("Sugar Mill", 3, 20, 20, 4, 0);
-  col_b = tr_add_colony("Rum Port",   3, 24, 20, 4, 1);
+  /* Place col_a & col_b on real connected grassland tiles of continent 8 (clear of Native village at 33,30) */
+  col_a = tr_add_colony("Sugar Mill", 3, 30, 34, 8, 0);
+  col_b = tr_add_colony("Rum Port",   3, 34, 34, 8, 1);
   tr_set_colony_stock(col_a, CARGO_SUGAR, 80);
   tr_set_colony_stock(col_b, CARGO_SUGAR, 0);
 
@@ -186,7 +187,7 @@ static int test_land_wagon_full_two_stop_cycle(void) {
   tr_add_stop(r, col_a, 0, 0, load_sugar, 1);
   tr_add_stop(r, col_b, unload_sugar, 1, 0, 0);
 
-  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 20, 20);
+  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 30, 34);
   tr_assign_unit_route(wagon, r, 0);
 
   /* Step 1: at col_a, loads 80 Sugar and advances stop 0 -> 1 */
@@ -194,18 +195,18 @@ static int test_land_wagon_full_two_stop_cycle(void) {
   advance_trade_route(wagon, 0);
   ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_SUGAR), 0, "col_a emptied of 80 Sugar");
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 80, "wagon holds 80 Sugar");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)wagon), 1, "stop advanced to 1 (col_b)");
+  ASSERT_EQ(get_unit_field15_hi(wagon), 1, "stop advanced to 1 (col_b)");
   ASSERT_EQ(tr_spies.colony_loads, 1, "1 colony load recorded");
 
-  /* Travel from (20,20) to (24,20) and arrive + unload at col_b */
+  /* Travel from (30,34) to (34,34) using REAL ovl_19 pathfinding + REAL ovl_07 movement! */
   steps = tr_run_unit_until_stop_changes(wagon, 10);
   ASSERT_TRUE(steps > 0, "wagon reached col_b and completed stop 1");
-  ASSERT_EQ(Unit[wagon].x, 24, "wagon arrived at col_b x");
-  ASSERT_EQ(Unit[wagon].y, 20, "wagon arrived at col_b y");
+  ASSERT_EQ(Unit[wagon].x, 34, "wagon arrived at col_b x");
+  ASSERT_EQ(Unit[wagon].y, 34, "wagon arrived at col_b y");
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 0, "wagon unloaded all Sugar");
   ASSERT_EQ(Unit[wagon].holds_occupied, 0, "wagon holds empty");
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 80, "col_b received exact 80 Sugar");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)wagon), 0, "stop wrapped back to 0 (col_a)");
+  ASSERT_EQ(get_unit_field15_hi(wagon), 0, "stop wrapped back to 0 (col_a)");
   ASSERT_EQ(tr_spies.colony_unloads, 1, "1 colony unload recorded");
   return 0;
 }
@@ -246,20 +247,20 @@ static int test_three_stop_ship_cargo_priority_sorting(void) {
   ASSERT_EQ(tr_unit_cargo_total(ship, CARGO_SUGAR), 70, "picked second-highest Sugar");
   ASSERT_EQ(tr_unit_cargo_total(ship, CARGO_FOOD), 0, "skipped lowest-score Food");
   ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_FOOD), 90, "Food left untouched in col_a");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)ship), 1, "advanced to stop 1 (col_b)");
+  ASSERT_EQ(get_unit_field15_hi(ship), 1, "advanced to stop 1 (col_b)");
 
   /* Sail to col_b: unloads Silver & Sugar, loads 45 Rum */
   ASSERT_TRUE(tr_run_unit_until_stop_changes(ship, 15) > 0, "reached col_b");
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SILVER), 60, "col_b received 60 Silver");
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 70, "col_b received 70 Sugar");
   ASSERT_EQ(tr_unit_cargo_total(ship, CARGO_RUM), 45, "ship loaded 45 Rum at col_b");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)ship), 2, "advanced to stop 2 (col_c)");
+  ASSERT_EQ(get_unit_field15_hi(ship), 2, "advanced to stop 2 (col_c)");
 
   /* Sail to col_c: unloads 45 Rum, wraps back to stop 0 */
   ASSERT_TRUE(tr_run_unit_until_stop_changes(ship, 15) > 0, "reached col_c");
   ASSERT_EQ(tr_get_colony_stock(col_c, CARGO_RUM), 45, "col_c received 45 Rum");
   ASSERT_EQ(Unit[ship].holds_occupied, 0, "ship empty after stop 2");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)ship), 0, "wrapped back to stop 0");
+  ASSERT_EQ(get_unit_field15_hi(ship), 0, "wrapped back to stop 0");
   return 0;
 }
 
@@ -309,7 +310,7 @@ static int test_same_destination_loop_warning(void) {
   advance_trade_route(wagon, 0);
 
   ASSERT_EQ(tr_spies.loop_warnings, 1, "same-destination route triggers route_loop_status_key warning");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)wagon), 1, "stop still incremented");
+  ASSERT_EQ(get_unit_field15_hi(wagon), 1, "stop still incremented");
   return 0;
 }
 
@@ -420,7 +421,7 @@ static int test_full_transatlantic_europe_roundtrip(void) {
   advance_trade_route(galleon, 0);
   ASSERT_EQ(tr_unit_cargo_total(galleon, CARGO_SILVER), 50, "loaded 50 Silver");
   ASSERT_EQ(tr_unit_cargo_total(galleon, CARGO_COATS),  40, "loaded 40 Coats");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)galleon), 1, "stop advanced to Europe (1)");
+  ASSERT_EQ(get_unit_field15_hi(galleon), 1, "stop advanced to Europe (1)");
 
   /* 2. Sail east to high seas; on entering terrain 26, advance_goto_order calls depart_for_europe! */
   for (step = 0; step < 10; ++step) {
@@ -444,7 +445,7 @@ static int test_full_transatlantic_europe_roundtrip(void) {
   ASSERT_EQ(tr_unit_cargo_total(galleon, CARGO_TOOLS), 100, "bought 100 Tools in Europe");
   /* Treasury: 500 + 855 + 468 - 200 = 1623 */
   ASSERT_EQ(tr_get_nation_treasury(3), 1623, "exact Europe treasury after 10% tax and purchase");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)galleon), 0, "stop wrapped back to col_port (0)");
+  ASSERT_EQ(get_unit_field15_hi(galleon), 0, "stop wrapped back to col_port (0)");
 
   /* 5. Next advance_trade_route departs Europe (-24 + nation) */
   advance_trade_route(galleon, 0);
@@ -647,13 +648,13 @@ static int test_bug_repro_01_delete_route_corrupts_higher_route_units(void) {
   /* ORIGINAL BUG VERIFIED:
    * Intended: u_on_r2 -> route=1, stop=0; u_on_r5 -> route=4, stop=1.
    * Actual in 1994 VICEROY.EXE: route index NEVER decremented, stop index clobbered with route-1! */
-  ASSERT_EQ(get_unit_field15_lo((uint8_t)u_on_r2), 2,
+  ASSERT_EQ(get_unit_field15_lo(u_on_r2), 2,
             "[ORIGINAL BUG] u_on_r2 route index stuck at 2 instead of 1");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_on_r2), 1,
+  ASSERT_EQ(get_unit_field15_hi(u_on_r2), 1,
             "[ORIGINAL BUG] u_on_r2 stop index clobbered from 0 to 1");
-  ASSERT_EQ(get_unit_field15_lo((uint8_t)u_on_r5), 5,
+  ASSERT_EQ(get_unit_field15_lo(u_on_r5), 5,
             "[ORIGINAL BUG] u_on_r5 route index stuck at 5 (>= trade_route_count 5!)");
-  ASSERT_EQ(get_unit_field15_hi((uint8_t)u_on_r5), 4,
+  ASSERT_EQ(get_unit_field15_hi(u_on_r5), 4,
             "[ORIGINAL BUG] u_on_r5 stop index clobbered to 4 (OOB past stops[4]!)");
   return 0;
 }
@@ -795,7 +796,7 @@ static int test_bug_repro_05_partial_holds_never_topped_off(void) {
   tr_give_unit_cargo(wagon, CARGO_SUGAR,   40);
   tr_give_unit_cargo(wagon, CARGO_TOBACCO, 40);
   ASSERT_EQ(Unit[wagon].holds_occupied, 2, "wagon has 2 partial holds");
-  ASSERT_TRUE(calc_colony_slot_score((uint8_t)wagon, CARGO_SUGAR, &avail_space) > 0 && avail_space == 60,
+  ASSERT_TRUE(calc_colony_slot_score(wagon, CARGO_SUGAR, &avail_space) > 0 && avail_space == 60,
               "seg002 calc_colony_slot_score confirms 60 tons of top-off space for Sugar");
 
   tr_assign_unit_route(wagon, r, 0);

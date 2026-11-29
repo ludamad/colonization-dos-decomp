@@ -328,9 +328,9 @@ function buildOptionsFromCtx(ctx: CompileCtx, file: string): V2CompileOptions {
     inlineFuncs: [...ctx.inlineFuncs.values()],
     skipAssemble: true,
     defaultRegDir: "r",
-    compactWideZero: ctx.moduleRelative,
-    reuseFarBase: ctx.moduleRelative,
-    compactWordArgs: ctx.moduleRelative,
+    compactWideZero: ctx.moduleRelative || fn.compactV2,
+    reuseFarBase: ctx.moduleRelative || fn.compactV2,
+    compactWordArgs: ctx.moduleRelative || fn.compactV2,
   };
 }
 
@@ -474,11 +474,12 @@ function relocatedAddressReturn(
   emitted: readonly { inst: MirInst; lineIndex: number }[],
   lines: readonly string[],
   file: string,
+  legacy: boolean,
 ): { fragmentOffset: number; linkSegment: number; offset: number;
      order: "segment-first" | "offset-first"; byteLength: 6; segmentImmediateOffset: number } | undefined {
   const ret = body[0];
-  // A relocatable immediate must be indexed for the MZ loader. It cannot
-  // silently become an ordinary run-time value with no relocation record.
+  // Legacy bodies retain their contiguous DX:AX return artifact. Modern
+  // expressions use the actual selected segment-immediate instruction.
   const containsAddress = (node: unknown): boolean => {
     if (!node || typeof node !== "object") return false;
     const record = node as Record<string, unknown>;
@@ -488,8 +489,10 @@ function relocatedAddressReturn(
   if (!containsAddress(body)) return undefined;
   if (body.length !== 1 || ret.kind !== "return" || ret.value?.kind !== "call" ||
       ret.value.callee !== "dos_relocated_address" || ret.value.args.length !== 2 ||
-      returnType.kind !== "int" || returnType.intType !== "unsigned-long")
+      returnType.kind !== "int" || returnType.intType !== "unsigned-long") {
+    if (!legacy) return undefined;
     throw new Error(`${file}: dos_relocated_address requires a sole complete uint32_t return body`);
+  }
 
   const word = (expr: AstExpr): number | undefined => {
     if (expr.kind === "int-lit" && Number.isInteger(expr.value) && expr.value >= 0 && expr.value <= 0xffff)
@@ -715,7 +718,31 @@ export function compileCasmV2Tag(
   }
   for (const tbl of dataTables) emitTable(tbl);
 
-  const relocation = relocatedAddressReturn(body, ast.returnType, emitted, lines, file);
+  const relocation = relocatedAddressReturn(body, ast.returnType, emitted, lines, file,
+    options.preserveLegacyBodyEncoding === true);
+  const relocatedWords = !options.preserveLegacyBodyEncoding && !relocation
+    ? emitted.filter(e => e.inst.relocatedSegment !== undefined) : [];
+  let relocatedAddressWords: { fragmentOffset: number; linkSegment: number }[] | undefined;
+  if (relocatedWords.length) {
+    // Measure the actual fragment, including local branches and tables.
+    // External call targets do not affect instruction length.
+    const measurement = [...lines];
+    for (const { inst, lineIndex } of emitted) {
+      if (inst.op === "call" && inst.operands[0]?.kind === "label")
+        measurement[lineIndex] = "  call 0";
+    }
+    const assembled = assemble(measurement.join("\n") + "\n", file);
+    relocatedAddressWords = relocatedWords.map(({ inst, lineIndex }) => {
+      const start = assembled.index.find(e => e.line === lineIndex + 1)?.offset;
+      const size = assemble(formatMirInst(inst) + "\n", file).bytes.length;
+      const linkSegment = inst.relocatedSegment!;
+      if (start === undefined || size < 3 ||
+          assembled.bytes[start + size - 2] !== (linkSegment & 0xff) ||
+          assembled.bytes[start + size - 1] !== (linkSegment >>> 8))
+        throw new Error(`${file}: missing relocated segment immediate in modern expression`);
+      return { fragmentOffset: start + size - 2, linkSegment };
+    });
+  }
   const id = ctx.artifacts.length;
   ctx.recordArtifact({
     kind: "casm-c-fragment",
@@ -729,6 +756,7 @@ export function compileCasmV2Tag(
     compat: "byte-exact-lowering",
     backend: "v2",
     ...(relocation ? { relocatedAddressReturns: [relocation] } : {}),
+    ...(relocatedAddressWords ? { relocatedAddressWords } : {}),
   });
   return [`; #c-fragment-start ${id}`, ...lines, `; #c-fragment-end ${id}`];
 }

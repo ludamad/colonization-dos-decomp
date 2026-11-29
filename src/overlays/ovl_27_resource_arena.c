@@ -1,7 +1,11 @@
-/* Mechanically extracted readable C89 source for ovl_27.c.
+/* Resource arena allocation, initial resource set, and resource file loaders.
  * Verified 100% byte-identical against VICEROY.EXE via CASM v2. */
 
+#ifdef __CASM__
+#include "overlay_stubs.casm"
+#else
 #include "overlay_stubs.h"
+#endif
 #include "../defs/casm_idioms.h"
 #include "../defs/viceroy_enums.h"
 #include "../defs/viceroy_types.h"
@@ -97,6 +101,7 @@ extern uint8_t resource_blob_extension[4];
 /* @casm-mem addr=0x2686 */
 extern uint8_t resource_blob_mode[4];
 
+/* Offsets in the on-disk 152-byte resource header. */
 enum Ovl27ResHeaderOffset {
   OVL27_RES_HDR_SIZE = 152,
   OVL27_RES_HDR_MODE = 0x00,
@@ -111,6 +116,7 @@ enum Ovl27ResHeaderOffset {
   OVL27_RES_HDR_DATA_BYTES_HI = 0x96
 };
 
+/* Resident block: 66-byte header followed by 12-byte entries. */
 enum Ovl27ResBlockOffset {
   OVL27_RES_BLK_SIMPLE_CLASS = 0,
   OVL27_RES_BLK_CATEGORY = 2,
@@ -138,6 +144,7 @@ enum Ovl27ResBlockOffset {
   OVL27_RES_BLK_ENTRY_WORD_0A = 76
 };
 
+/* Each on-disk entry is 16 bytes; the resident record omits its size. */
 enum Ovl27ResInputEntryOffset {
   OVL27_RES_IN_DATA_BYTES = 4,
   OVL27_RES_IN_WORD_08 = 8,
@@ -152,6 +159,8 @@ enum Ovl27Const {
   OVL27_INITIAL_RESOURCE_BYTES = 16384,
   OVL27_INITIAL_RESOURCE_COUNT = 3,
   OVL27_RES_TABLE_WORDS = 16,
+  OVL27_RESOURCE_NAME_BYTES = 6,
+  OVL27_BLOB_NAME_BYTES = 8,
   OVL27_PALETTE_BYTES = 768,
   OVL27_TABLE_HEADER_BYTES = 8,
   OVL27_RES_FLAG_HEADER_ONLY = 2,
@@ -182,7 +191,7 @@ static inline void ovl27_clear_block_scratch(uint8_t __far *block, int16_t zero)
 
 static inline void ovl27_copy_es_word_dx(uint16_t src_seg, uint16_t src_base, uint16_t src_off, uint16_t dst_seg, uint16_t dst_base, uint16_t dst_off) {
   dos_set_es(src_seg);
-  /* @casm loc=dx */ uint16_t word_val = es_load16_off(src_base, src_off);
+  uint16_t word_val = es_load16_off(src_base, src_off);
   dos_set_es(dst_seg);
   es_store16_off(dst_base, dst_off, word_val);
 }
@@ -235,14 +244,13 @@ void ovl27_reset_resource_arena(void) {
 
 /* @casm-func addr=0x0022 seg=0x0000 size=49 cc=far-caller locals="uint16_t status" label=ovl_27_thunk_2E10 pad-after=1 */
 uint16_t ovl27_allocate_resource_arena(void) {
-  /* @casm frame=enter ret=leave */
   uint16_t status;
   status = 1;
-  /* @casm wide=dx:ax */ uint32_t arena = (/* @casm form=far */ ovl27_allocate_system_arena(OVL27_ARENA_SIZE_LO, OVL27_ARENA_SIZE_HI));
+  uint32_t arena = ovl27_allocate_system_arena(OVL27_ARENA_SIZE_LO, OVL27_ARENA_SIZE_HI);
   resource_arena_base = arena;
-  /* @casm loc=ax */ uint16_t non_null = (uint16_t)(arena >> 16) | resource_arena_base_low;
+  uint16_t non_null = (uint16_t)(arena >> 16) | resource_arena_base_low;
   if (non_null != 0) {
-    (/* @casm form=far */ ovl27_reset_resource_arena_local());
+    ovl27_reset_resource_arena_local();
     status = 0;
   }
   return status;
@@ -250,7 +258,6 @@ uint16_t ovl27_allocate_resource_arena(void) {
 
 /* @casm-func addr=0x0054 seg=0x0000 size=111 cc=far-caller locals="uint32_t result_addr, int16_t pad_06" label=ovl_27_thunk_1FD0 pad-after=1 */
 uint32_t ovl27_load_from_resource_arena(void) {
-  /* @casm frame=enter ret=leave */
   uint32_t result_addr;
   {
     /* @casm loc=cx */ int16_t lo = resource_arena_cursor_low;
@@ -262,8 +269,9 @@ uint32_t ovl27_load_from_resource_arena(void) {
     resource_arena_offer_size_low = lo;
     resource_arena_offer_size_high = hi;
   }
-  /* @casm wide=dx:ax */ uint32_t loaded = (/* @casm form=far */ ovl27_load_from_arena_entry());
+  uint32_t loaded = ovl27_load_from_arena_entry();
   result_addr = loaded;
+  /* Every exit clears the temporary arena offer. */
   if (/* @casm form=or */ loaded == 0) goto clear_offer;
   {
     /* @casm wide=dx:ax */ int32_t rem = (int32_t)resource_arena_remaining;
@@ -271,47 +279,46 @@ uint32_t ovl27_load_from_resource_arena(void) {
   }
   /* @casm form=inc */ ++resource_arena_load_count;
   {
-    /* @casm loc=ax form=moffs */ int16_t req_lo = resource_requested_bytes_low;
+    int16_t req_lo = resource_requested_bytes_low;
     resource_arena_cursor_low += req_lo;
-    /* @casm loc=dx */ int16_t req_hi = resource_requested_bytes_high;
+    int16_t req_hi = resource_requested_bytes_high;
     resource_arena_remaining -= (((uint32_t)(uint16_t)req_hi << 16) | (uint16_t)req_lo);
   }
 clear_offer:
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
-    /* @casm form=moffs */ resource_arena_offer_high = zero;
-    /* @casm form=moffs */ resource_arena_offer_low = zero;
+    /* @casm form=sub-zero */ int16_t zero = 0;
+    resource_arena_offer_high = zero;
+    resource_arena_offer_low = zero;
   }
   return result_addr;
 }
 
 /* @casm-func addr=0x00C4 seg=0x0000 size=164 cc=far-caller locals="int16_t status" label=ovl_27_thunk_1AAC */
 uint16_t ovl27_load_initial_resource_set(void) {
-  /* @casm frame=enter ret=leave */
   int16_t status;
   status = 1;
-  (/* @casm form=far */ ovl27_reset_resource_arena_local());
+  ovl27_reset_resource_arena_local();
   {
-    /* @casm loc=bx form=lea */ uint8_t *phys0 = resource_phys0_name;
-    /* @casm wide=dx:ax */ uint32_t res = (/* @casm form=far */ ovl27_load_named_resource_local(phys0, OVL27_INITIAL_RESOURCE_BYTES));
+    /* @casm form=lea */ uint8_t *phys0 = resource_phys0_name;
+    uint32_t res = ovl27_load_named_resource_local(phys0, OVL27_INITIAL_RESOURCE_BYTES);
     resource_phys0_address = res;
-    /* @casm loc=dx */ int16_t res_hi = (int16_t)(res >> 16);
-    if (((uint16_t)res_hi | (uint16_t)resource_phys0_address_low) == 0) goto done;
+    int16_t resource_segment = (int16_t)(res >> 16);
+    if (((uint16_t)resource_segment | (uint16_t)resource_phys0_address_low) == 0) goto done;
     if (/* @casm order=rtl */ resource_phys0_default == 0) {
-      /* @casm loc=ax form=moffs */ int16_t lo = resource_phys0_address_low;
-      /* @casm form=moffs */ resource_phys0_default_low = lo;
-      resource_phys0_default_high = res_hi;
+      /* @casm loc=ax */ int16_t lo = resource_phys0_address_low;
+      resource_phys0_default_low = lo;
+      resource_phys0_default_high = resource_segment;
     }
   }
   {
-    /* @casm loc=bx form=lea */ uint8_t *icons = resource_icons_name;
-    /* @casm wide=dx:ax */ uint32_t res = (/* @casm form=far */ ovl27_load_named_resource_local(icons, OVL27_INITIAL_RESOURCE_BYTES));
+    /* @casm form=lea */ uint8_t *icons = resource_icons_name;
+    uint32_t res = ovl27_load_named_resource_local(icons, OVL27_INITIAL_RESOURCE_BYTES);
     resource_icons_address = res;
     if ((((uint16_t)(res >> 16)) | (uint16_t)resource_icons_address_low) == 0) goto done;
   }
   {
-    /* @casm loc=bx form=lea */ uint8_t *building = resource_building_name;
-    /* @casm wide=dx:ax */ uint32_t res = (/* @casm form=far */ ovl27_load_named_resource_local(building, OVL27_INITIAL_RESOURCE_BYTES));
+    /* @casm form=lea */ uint8_t *building = resource_building_name;
+    uint32_t res = ovl27_load_named_resource_local(building, OVL27_INITIAL_RESOURCE_BYTES);
     resource_building_address = res;
     if ((((uint16_t)(res >> 16)) | (uint16_t)resource_building_address_low) == 0) goto done;
   }
@@ -324,12 +331,11 @@ done:
   return (uint16_t)status;
 }
 
-/* @casm-thunk target=0x191f:0xfd0 label=loc_0168,.loc_0168 */
-/* @casm-thunk target=0x191f:0xfde label=loc_016D,.loc_016D */
+/* @casm-thunk target=0x191f:0xfd0 label=load_from_arena_thunk,.load_from_arena_thunk */
+/* @casm-thunk target=0x191f:0xfde label=reset_resource_arena_thunk,.reset_resource_arena_thunk */
 
 /* @casm-func addr=0x0172 seg=0x0000 size=1194 cc=far-caller reg-args=ax,bx spill-args=flags,name save-regs=di,si locals="int16_t input_table_bytes, uint8_t filename[80], int16_t prev_record_idx, int32_t file_pos, uint32_t pal_dst, uint8_t far *resource_block, uint8_t far *input_entries, int32_t hdr_size_copy, uint32_t data_cursor, uint16_t pad_6e[8], uint8_t header_buf[152], int32_t block_hdr_size, uint32_t temp_buf, uint8_t file_record[202], uint8_t *short_name, uint8_t allocation_name[20], uint32_t data_base, uint32_t rec_bytes, uint32_t result_block, int32_t req_bytes, int16_t header_read_len" label=ovl_27_thunk_2372 */
 uint32_t ovl27_load_resource(int16_t flags, uint8_t *name) {
-  /* @casm frame=enter save=di,si ret=leave */
   int16_t input_table_bytes;
   uint8_t filename[80];
   int16_t prev_record_idx;
@@ -351,7 +357,7 @@ uint32_t ovl27_load_resource(int16_t flags, uint8_t *name) {
   int32_t req_bytes;
   int16_t header_read_len;
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    /* @casm form=sub-zero */ int16_t zero = 0;
     (/* @casm order=rtl */ (input_entries = casm_far_ptr_from_u32(((uint32_t)(uint16_t)zero << 16) | (uint16_t)zero)));
     (/* @casm order=rtl */ (resource_block = casm_far_ptr_from_u32(((uint32_t)(uint16_t)zero << 16) | (uint16_t)zero)));
     (/* @casm order=rtl */ (result_block = ((uint32_t)(uint16_t)zero << 16) | (uint16_t)zero));
@@ -359,107 +365,108 @@ uint32_t ovl27_load_resource(int16_t flags, uint8_t *name) {
     resource_context_code = OVL27_CTX_LOAD_RESOURCE;
     *(uint16_t *)file_record = (uint16_t)zero;
   }
+  /* Construct the DOS filename and allocation tag. */
   crt_strcpy(filename, name);
   if (/* @casm form=or */ crt_file_error_check(filename, OVL27_CHAR_DOT) == 0) {
     crt_strcat(filename, resource_default_extension);
   }
   crt_strcpy(allocation_name, resource_allocation_prefix);
   {
-    /* @casm loc=ax */ uint8_t *sn = filename;
-    short_name = sn;
-    crt_strupr(sn);
+    uint8_t *name_cursor = filename;
+    short_name = name_cursor;
+    crt_strupr(name_cursor);
   }
   if (filename[0] == OVL27_CHAR_STAR) {
     short_name = &filename[1];
   }
   {
-    /* @casm loc=bx */ uint8_t *sn = short_name;
-    if (sn[0] == OVL27_CHAR_R && sn[1] == OVL27_CHAR_M) {
+    uint8_t *name_cursor = short_name;
+    if (name_cursor[0] == OVL27_CHAR_R && name_cursor[1] == OVL27_CHAR_M) {
       short_name += 2;
     }
   }
-  crt_strncat(allocation_name, short_name, 6);
+  crt_strncat(allocation_name, short_name, OVL27_RESOURCE_NAME_BYTES);
   if (/* @casm form=or */ (/* @casm form=lea */ ovl27_open_resource_file(resource_read_mode, 1, (uint8_t __far *)filename, (uint8_t __far *)file_record)) != 0) {
     resource_load_status = OVL27_ERR_OPEN_FAILED;
-    /* @casm branch=near */ goto cleanup;
+    goto cleanup;
   }
   resource_load_status = OVL27_ERR_READ_FAILED;
   header_read_len = OVL27_RES_HDR_SIZE;
-  if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file(OVL27_RES_HDR_SIZE, 0, (uint8_t __far *)file_record, 1, 0, (uint8_t __far *)header_buf)) == 0) {
+  if (/* @casm form=or */ (ovl27_read_resource_file(OVL27_RES_HDR_SIZE, 0, (uint8_t __far *)file_record, 1, 0, (uint8_t __far *)header_buf)) == 0) {
     /* @casm branch=near */ goto cleanup;
   }
   {
-    /* @casm loc=ax */ int16_t count = *(int16_t *)(header_buf + OVL27_RES_HDR_ENTRY_COUNT);
+    int16_t count = *(int16_t *)(header_buf + OVL27_RES_HDR_ENTRY_COUNT);
     count <<= 4;
     input_table_bytes = count;
     count = *(int16_t *)(header_buf + OVL27_RES_HDR_ENTRY_COUNT);
-    /* @casm loc=cx */ int16_t c_save = count;
-    count = (count << 1) + c_save;
+    /* @casm loc=cx */ int16_t entry_count_copy = count;
+    count = (count << 1) + entry_count_copy;
     count <<= 2;
-    /* @casm form=imm16 */ count += OVL27_RES_BLK_HEADER_SIZE;
-    /* @casm wide=dx:ax */ int32_t hdr_bytes = (int32_t)count;
-    block_hdr_size = hdr_bytes;
-    hdr_size_copy = hdr_bytes;
-    req_bytes = hdr_bytes;
+    count += OVL27_RES_BLK_HEADER_SIZE;
+    int32_t header_bytes = (int32_t)count;
+    block_hdr_size = header_bytes;
+    hdr_size_copy = header_bytes;
+    req_bytes = header_bytes;
     if (((uint8_t)flags & OVL27_RES_FLAG_HEADER_ONLY) == 0 && header_buf[OVL27_RES_HDR_MODE] == 0) {
-      hdr_bytes += *(int32_t *)(header_buf + OVL27_RES_HDR_DATA_BYTES);
-      req_bytes = hdr_bytes;
+      header_bytes += *(int32_t *)(header_buf + OVL27_RES_HDR_DATA_BYTES);
+      req_bytes = header_bytes;
     }
   }
   if (/* @casm order=rtl */ resource_arena_offer != 0) {
-    /* @casm wide=dx:ax */ int32_t offer_sz = (int32_t)resource_arena_offer_size;
-    if (req_bytes > offer_sz) goto after_offer;
+    /* @casm wide=dx:ax */ int32_t offered_bytes = (int32_t)resource_arena_offer_size;
+    /* Keep the original high-word-first comparison branch order. */
+    if (req_bytes > offered_bytes) goto after_offer;
     {
-      /* @casm wide=dx:ax */ uint32_t offer = resource_arena_offer;
-      resource_block = casm_far_ptr_from_u32(offer);
+      resource_block = casm_far_ptr_from_u32(resource_arena_offer);
     }
   }
 after_offer:
   {
-    /* @casm wide=dx:ax */ int32_t req = req_bytes;
+    int32_t req = req_bytes;
     resource_requested_bytes = (uint32_t)req;
     if (/* @casm form=or */ resource_block == 0) {
-      /* @casm wide=dx:ax */ uint32_t alloc_rb = (/* @casm form=far */ ovl27_alloc_named_memory((int16_t)req, (int16_t)(req >> 16), (uint8_t __far *)allocation_name));
-      resource_block = casm_far_ptr_from_u32(alloc_rb);
+      uint32_t allocated_block = ovl27_alloc_named_memory((int16_t)req, (int16_t)(req >> 16), (uint8_t __far *)allocation_name);
+      resource_block = casm_far_ptr_from_u32(allocated_block);
     }
   }
   if (/* @casm form=or */ resource_block == 0) {
 alloc_fail:
     resource_load_status = OVL27_ERR_ALLOC_FAILED;
-    /* @casm branch=near pad=nop */ goto cleanup;
+    /* @casm pad=nop */ goto cleanup;
   }
   {
-    /* @casm wide=dx:ax */ int32_t tbl_sz = (int32_t)input_table_bytes;
-    /* @casm wide=dx:ax */ uint32_t buf = (/* @casm form=far */ ovl27_allocate_system_arena((uint16_t)tbl_sz, (uint16_t)(tbl_sz >> 16)));
+    int32_t table_size = (int32_t)input_table_bytes;
+    uint32_t buf = ovl27_allocate_system_arena((uint16_t)table_size, (uint16_t)(table_size >> 16));
     input_entries = casm_far_ptr_from_u32(buf);
     if (/* @casm form=or */ buf == 0) goto alloc_fail;
   }
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    /* @casm form=sub-zero */ int16_t zero = 0;
     ovl27_clear_block_scratch(resource_block, zero);
-    if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file(input_table_bytes, (int16_t)((int32_t)input_table_bytes >> 16), (uint8_t __far *)file_record, 1, zero, input_entries)) == 0) {
+    if (/* @casm form=or */ (ovl27_read_resource_file(input_table_bytes, (int16_t)((int32_t)input_table_bytes >> 16), (uint8_t __far *)file_record, 1, zero, input_entries)) == 0) {
       resource_load_status = OVL27_ERR_READ_FAILED;
-      /* @casm branch=near pad=nop */ goto cleanup;
+      /* @casm pad=nop */ goto cleanup;
     }
   }
   if (*(int16_t *)(header_buf + OVL27_RES_HDR_PRESENT_FLAG) == 0) {
     ovl27_report_load_failure(-7, 2, OVL27_CTX_LOAD_RESOURCE, 0, 0, 0, 0);
-    /* @casm branch=near */ goto cleanup;
+    goto cleanup;
   }
   {
     /* @casm loc=di */ int16_t rec_off = *(int16_t *)(file_record + PACK_HDR_ITEM_POS);
-    /* @casm loc=ax */ int16_t tmp = rec_off;
+    int16_t tmp = rec_off;
     rec_off <<= 2;
     rec_off += tmp;
     rec_off <<= 1;
     rec_bytes = *(uint32_t *)(file_record + PACK_HDR_FIRST_LOGICAL_SIZE_LO + rec_off);
   }
   if (/* @casm order=rtl */ resource_palette_destination != 0) {
-    /* @casm wide=dx:ax */ uint32_t pd = resource_palette_destination;
+    uint32_t pd = resource_palette_destination;
     pal_dst = pd;
     /* @casm loc=cx form=sub-zero */ int16_t zero_cx = 0;
     (/* @casm order=rtl */ (temp_buf = ((uint32_t)(uint16_t)zero_cx << 16) | (uint16_t)zero_cx));
-    if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file(OVL27_PALETTE_BYTES, 0, (uint8_t __far *)file_record, 1, zero_cx, casm_far_ptr_from_u32(pd))) == 0) {
+    if (/* @casm form=or */ (ovl27_read_resource_file(OVL27_PALETTE_BYTES, 0, (uint8_t __far *)file_record, 1, zero_cx, casm_far_ptr_from_u32(pd))) == 0) {
       /* @casm branch=near */ goto cleanup;
     }
   } else {
@@ -468,11 +475,11 @@ alloc_fail:
       /* @casm loc=di */ int16_t rec_idx = *(int16_t *)(file_record + PACK_HDR_ITEM_POS);
       /* @casm form=inc */ ++(*(int16_t *)(file_record + PACK_HDR_ITEM_POS));
       prev_record_idx = rec_idx;
-      /* @casm loc=ax */ int16_t tmp = rec_idx;
+      int16_t tmp = rec_idx;
       rec_idx <<= 2;
       rec_idx += tmp;
       rec_idx <<= 1;
-      /* @casm wide=dx:ax */ int32_t seek_off = *(int32_t *)(file_record + PACK_HDR_FIRST_STORED_SIZE_LO + rec_idx);
+      int32_t seek_off = *(int32_t *)(file_record + PACK_HDR_FIRST_STORED_SIZE_LO + rec_idx);
       seek_off += file_pos;
       (/* @casm order=rtl */ ovl27_fseek(*(uint16_t *)(file_record + PACK_HDR_STREAM), seek_off, 0));
     }
@@ -489,79 +496,79 @@ alloc_fail:
   *(uint16_t __far *)(resource_block + OVL27_RES_BLK_WORD_2A) = *(uint16_t *)(header_buf + OVL27_RES_HDR_WORD_92);
   {
     /* @casm loc=si form=sub-zero */ int16_t i = 0;
-    dos_set_es((uint16_t)((uint32_t)resource_block >> 16));
+    dos_set_es(casm_far_segment(resource_block));
     do {
-      /* @casm loc=di */ int16_t off2 = i << 1;
-      /* @casm loc=ax */ uint16_t val = *(uint16_t *)(header_buf + OVL27_RES_HDR_TABLE + off2);
-      /* @casm loc=bx */ uint16_t blk_off = (uint16_t)(uint32_t)resource_block;
-      es_store16_off((uint16_t)(blk_off + (uint16_t)off2), OVL27_RES_BLK_TABLE, val);
+      int16_t word_offset = i << 1;
+      uint16_t val = *(uint16_t *)(header_buf + OVL27_RES_HDR_TABLE + word_offset);
+      /* @casm loc=bx */ uint16_t blk_off = casm_far_offset(resource_block);
+      es_store16_off((uint16_t)(blk_off + (uint16_t)word_offset), OVL27_RES_BLK_TABLE, val);
       /* @casm form=inc */ ++i;
     } while (i < OVL27_RES_TABLE_WORDS);
   }
   {
-    /* @casm loc=ax */ uint16_t base_off = (uint16_t)block_hdr_size + (uint16_t)(uint32_t)resource_block;
-    /* @casm loc=dx */ uint16_t base_seg = (uint16_t)((uint32_t)resource_block >> 16);
-    /* @casm wide=dx:ax */ uint32_t norm = normalize_far_pointer(base_off, base_seg);
-    data_base = norm;
-    data_cursor = norm;
+    uint16_t base_off = (uint16_t)block_hdr_size + casm_far_offset(resource_block);
+    uint16_t base_seg = casm_far_segment(resource_block);
+    uint32_t normalized_address = normalize_far_pointer(base_off, base_seg);
+    data_base = normalized_address;
+    data_cursor = normalized_address;
   }
   {
-    /* @casm loc=si form=sub-zero */ int16_t i = 0;
-    /* @casm branch=short */ goto entry_cond;
+    /* @casm form=sub-zero */ int16_t i = 0;
+    goto entry_cond;
 entry_clear:
     {
-      /* @casm loc=di */ uint16_t clr_off = (uint16_t)i;
-      clr_off <<= 1;
-      clr_off += (uint16_t)i;
-      clr_off <<= 2;
-      /* @casm loc=ax form=sub-zero */ uint16_t zero = 0;
-      *(uint16_t __far *)(resource_block + clr_off + OVL27_RES_BLK_ENTRY_ADDR_HI) = zero;
-      *(uint16_t __far *)(resource_block + clr_off + OVL27_RES_BLK_ENTRY_ADDR_LO) = zero;
+      /* @casm loc=di */ uint16_t entry_offset = (uint16_t)i;
+      entry_offset <<= 1;
+      entry_offset += (uint16_t)i;
+      entry_offset <<= 2;
+      /* @casm form=sub-zero */ uint16_t zero = 0;
+      *(uint16_t __far *)(resource_block + entry_offset + OVL27_RES_BLK_ENTRY_ADDR_HI) = zero;
+      *(uint16_t __far *)(resource_block + entry_offset + OVL27_RES_BLK_ENTRY_ADDR_LO) = zero;
     }
 entry_next:
     /* @casm form=inc */ ++i;
 entry_cond:
-    if (/* @casm form=dir-rm */ *(int16_t __far *)(resource_block + OVL27_RES_BLK_ENTRY_COUNT) <= i) goto entry_done;
+    if (*(int16_t __far *)(resource_block + OVL27_RES_BLK_ENTRY_COUNT) <= i) goto entry_done;
     {
-      /* @casm loc=di */ uint16_t in_off = (uint16_t)i;
+      uint16_t in_off = (uint16_t)i;
       in_off <<= 4;
-      in_off += (uint16_t)(uint32_t)input_entries;
-      dos_set_es((uint16_t)((uint32_t)input_entries >> 16));
-      /* @casm loc=ax */ uint16_t w8 = es_load16_off(in_off, OVL27_RES_IN_WORD_08);
-      /* @casm loc=bx */ uint16_t out_off = (uint16_t)i;
+      in_off += casm_far_offset(input_entries);
+      dos_set_es(casm_far_segment(input_entries));
+      uint16_t entry_word_08 = es_load16_off(in_off, OVL27_RES_IN_WORD_08);
+      uint16_t out_off = (uint16_t)i;
       out_off <<= 1;
       out_off += (uint16_t)i;
       out_off <<= 2;
-      /* @casm loc=cx */ uint16_t in_seg = dos_get_es();
-      out_off += (uint16_t)(uint32_t)resource_block;
-      dos_set_es((uint16_t)((uint32_t)resource_block >> 16));
-      es_store16_off(out_off, OVL27_RES_BLK_ENTRY_WORD_04, w8);
-      /* @casm loc=ax */ uint16_t out_seg = dos_get_es();
+      uint16_t in_seg = dos_get_es();
+      out_off += casm_far_offset(resource_block);
+      dos_set_es(casm_far_segment(resource_block));
+      es_store16_off(out_off, OVL27_RES_BLK_ENTRY_WORD_04, entry_word_08);
+      uint16_t out_seg = dos_get_es();
       ovl27_copy_es_word_dx(in_seg, in_off, OVL27_RES_IN_WORD_0A, out_seg, out_off, OVL27_RES_BLK_ENTRY_WORD_06);
       ovl27_copy_es_word_dx(in_seg, in_off, OVL27_RES_IN_WORD_0C, out_seg, out_off, OVL27_RES_BLK_ENTRY_WORD_08);
       ovl27_copy_es_word_dx(in_seg, in_off, OVL27_RES_IN_WORD_0E, out_seg, out_off, OVL27_RES_BLK_ENTRY_WORD_0A);
       if (((uint8_t)flags & OVL27_RES_FLAG_HEADER_ONLY) != 0 || header_buf[OVL27_RES_HDR_MODE] != 0) goto entry_clear;
       {
-        /* @casm wide=dx:ax */ uint32_t cur = data_cursor;
+        uint32_t cur = data_cursor;
         es_store16_off(out_off, OVL27_RES_BLK_ENTRY_ADDR_LO, (uint16_t)cur);
         es_store16_off(out_off, OVL27_RES_BLK_ENTRY_ADDR_HI, (uint16_t)(cur >> 16));
         dos_set_es(in_seg);
-        /* @casm loc=ax */ uint16_t next_off = (uint16_t)cur + es_load16_off(in_off, OVL27_RES_IN_DATA_BYTES);
-        /* @casm loc=dx */ uint16_t cur_seg = (uint16_t)(cur >> 16);
+        uint16_t next_off = (uint16_t)cur + es_load16_off(in_off, OVL27_RES_IN_DATA_BYTES);
+        uint16_t cur_seg = (uint16_t)(cur >> 16);
         data_cursor = normalize_far_pointer(next_off, cur_seg);
       }
-      /* @casm branch=near pad=nop2 */ goto entry_next;
+      /* @casm pad=nop2 */ goto entry_next;
     }
 entry_done: ;
   }
   if (((uint8_t)flags & OVL27_RES_FLAG_HEADER_ONLY) == 0 && header_buf[OVL27_RES_HDR_MODE] == 0) {
-    if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file(*(int16_t *)(header_buf + OVL27_RES_HDR_DATA_BYTES), *(int16_t *)(header_buf + OVL27_RES_HDR_DATA_BYTES_HI), (uint8_t __far *)file_record, 1, 0, casm_far_ptr_from_u32(data_base))) == 0) {
+    if (/* @casm form=or */ (ovl27_read_resource_file(*(int16_t *)(header_buf + OVL27_RES_HDR_DATA_BYTES), *(int16_t *)(header_buf + OVL27_RES_HDR_DATA_BYTES_HI), (uint8_t __far *)file_record, 1, 0, casm_far_ptr_from_u32(data_base))) == 0) {
       goto cleanup;
     }
   }
   {
-    /* @casm wide=dx:ax */ uint32_t rb = (uint32_t)resource_block;
-    result_block = rb;
+    uint32_t block_address = casm_far_address(resource_block);
+    result_block = block_address;
   }
 cleanup:
   if (*(uint16_t *)file_record != 0) {
@@ -571,46 +578,45 @@ cleanup:
     ovl27_release_buffer((uint16_t)temp_buf, (uint16_t)(temp_buf >> 16));
   }
   if (/* @casm form=or */ input_entries != 0) {
-    (/* @casm order=rtl */ ovl27_release_buffer((uint16_t)(uint32_t)input_entries, (uint16_t)((uint32_t)input_entries >> 16)));
+    ovl27_release_buffer(casm_far_offset(input_entries), casm_far_segment(input_entries));
   }
   if (/* @casm form=or */ resource_block != 0) {
-    /* @casm wide=dx:ax */ uint32_t rb = (uint32_t)resource_block;
-    if ((/* @casm form=dir-rm */ resource_arena_offer != rb) && /* @casm form=or */ result_block == 0) {
-      (/* @casm order=rtl */ ovl27_release_buffer((uint16_t)rb, (uint16_t)(rb >> 16)));
+    uint32_t block_address = casm_far_address(resource_block);
+    if ((/* @casm form=dir-rm */ resource_arena_offer != block_address) && /* @casm form=or */ result_block == 0) {
+      ovl27_release_buffer((uint16_t)block_address, (uint16_t)(block_address >> 16));
     }
   }
   return result_block;
 }
 
 /* @casm-func addr=0x061C seg=0x0000 size=178 cc=far-caller save-regs=di,si locals="int16_t dst_seg, uint16_t header_pad[1], uint16_t header_words[4], uint8_t filename[80], uint8_t file_record[202]" label=ovl_27_thunk_187A */
-uint16_t ovl27_load_resource_table(uint8_t *name, int16_t max_rows, int16_t arg_0a, uint16_t dst_off_arg, uint16_t dst_seg_arg, int16_t flip_rows) {
-  /* @casm frame=enter save=di,si ret=leave */
+uint16_t ovl27_load_resource_table(uint8_t *name, int16_t max_rows, int16_t array_descriptor_word, uint16_t dst_off_arg, uint16_t dst_seg_arg, int16_t flip_rows) {
   int16_t dst_seg;
   uint16_t header_words[4];
   uint8_t filename[80];
   uint8_t file_record[202];
-  /* @casm loc=si */ uint16_t status = 1;
+  uint16_t status = 1;
   crt_strcpy(filename, name);
   ovl27_append_extension(resource_table_extension, filename);
   if (/* @casm form=or */ (/* @casm form=lea */ ovl27_open_resource_file(resource_table_mode, 0, (uint8_t __far *)filename, (uint8_t __far *)file_record)) != 0) goto done;
-  if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file(OVL27_TABLE_HEADER_BYTES, 0, (uint8_t __far *)file_record, 1, 0, (uint8_t __far *)header_words)) == 0) goto done;
+  if (/* @casm form=or */ (ovl27_read_resource_file(OVL27_TABLE_HEADER_BYTES, 0, (uint8_t __far *)file_record, 1, 0, (uint8_t __far *)header_words)) == 0) goto done;
   /* @casm loc=di */ uint16_t dst_off;
   {
-    /* @casm loc=ax */ uint16_t off_in = dst_off_arg;
-    /* @casm loc=dx */ uint16_t seg_in = dst_seg_arg;
+    uint16_t off_in = dst_off_arg;
+    uint16_t seg_in = dst_seg_arg;
     dst_off = off_in;
     dst_seg = (int16_t)seg_in;
   }
   if (flip_rows != 0) {
-    /* @casm loc=dx */ int16_t row = max_rows;
+    int16_t row = max_rows;
     row -= (int16_t)header_words[0];
-    /* @casm wide=dx:ax */ uint32_t addr = (/* @casm form=sub-zero */ ovl27_calc_array_elem_addr(0, row, (uint16_t *)&max_rows));
+    uint32_t addr = (/* @casm form=sub-zero */ ovl27_calc_array_elem_addr(0, row, (uint16_t *)&max_rows));
     dst_off = (uint16_t)addr;
     dst_seg = (int16_t)(addr >> 16);
   }
   {
-    /* @casm wide=dx:ax */ int32_t total_bytes = (int32_t)(int16_t)header_words[1] * (int32_t)(int16_t)header_words[0];
-    if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file_segoff((int16_t)total_bytes, (int16_t)(total_bytes >> 16), (uint8_t __far *)file_record, 1, 0, dst_off, (uint16_t)dst_seg)) == 0) goto done;
+    int32_t total_bytes = (int32_t)(int16_t)header_words[1] * (int32_t)(int16_t)header_words[0];
+    if (/* @casm form=or */ (ovl27_read_resource_file_segoff((int16_t)total_bytes, (int16_t)(total_bytes >> 16), (uint8_t __far *)file_record, 1, 0, dst_off, (uint16_t)dst_seg)) == 0) goto done;
   }
   ovl27_close_resource_file((uint16_t __far *)file_record);
   /* @casm form=sub-zero */ status = 0;
@@ -619,36 +625,35 @@ done:
 }
 
 /* @casm-func addr=0x06CE seg=0x0000 size=210 cc=far-caller save-regs=di,si locals="int16_t dst_seg, uint16_t header_pad[1], uint16_t header_words[4], uint8_t filename[80], uint8_t file_record[202]" label=ovl_27_thunk_044E */
-uint16_t ovl27_load_resource_table_and_palette(uint8_t *name, int16_t max_rows, int16_t arg_0a, uint16_t dst_off_arg, uint16_t dst_seg_arg, int16_t flip_rows, uint16_t pal_off, uint16_t pal_seg) {
-  /* @casm frame=enter save=di,si ret=leave */
+uint16_t ovl27_load_resource_table_and_palette(uint8_t *name, int16_t max_rows, int16_t array_descriptor_word, uint16_t dst_off_arg, uint16_t dst_seg_arg, int16_t flip_rows, uint16_t pal_off, uint16_t pal_seg) {
   int16_t dst_seg;
   uint16_t header_words[4];
   uint8_t filename[80];
   uint8_t file_record[202];
-  /* @casm loc=si */ uint16_t status = 1;
+  uint16_t status = 1;
   crt_strcpy(filename, name);
   ovl27_append_extension(resource_palette_extension, filename);
   /* @casm branch=near */ if (/* @casm form=or */ (/* @casm form=lea */ ovl27_open_resource_file(resource_palette_mode, 0, (uint8_t __far *)filename, (uint8_t __far *)file_record)) != 0) goto done;
-  if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file(OVL27_TABLE_HEADER_BYTES, 0, (uint8_t __far *)file_record, 1, 0, (uint8_t __far *)header_words)) == 0) goto done;
+  if (/* @casm form=or */ (ovl27_read_resource_file(OVL27_TABLE_HEADER_BYTES, 0, (uint8_t __far *)file_record, 1, 0, (uint8_t __far *)header_words)) == 0) goto done;
   /* @casm loc=di */ uint16_t dst_off;
   {
-    /* @casm loc=ax */ uint16_t off_in = dst_off_arg;
-    /* @casm loc=dx */ uint16_t seg_in = dst_seg_arg;
+    uint16_t off_in = dst_off_arg;
+    uint16_t seg_in = dst_seg_arg;
     dst_off = off_in;
     dst_seg = (int16_t)seg_in;
   }
   if (flip_rows != 0) {
-    /* @casm loc=dx */ int16_t row = max_rows;
+    int16_t row = max_rows;
     row -= (int16_t)header_words[0];
-    /* @casm wide=dx:ax */ uint32_t addr = (/* @casm form=sub-zero */ ovl27_calc_array_elem_addr(0, row, (uint16_t *)&max_rows));
+    uint32_t addr = (/* @casm form=sub-zero */ ovl27_calc_array_elem_addr(0, row, (uint16_t *)&max_rows));
     dst_off = (uint16_t)addr;
     dst_seg = (int16_t)(addr >> 16);
   }
   {
-    /* @casm wide=dx:ax */ int32_t total_bytes = (int32_t)(int16_t)header_words[1] * (int32_t)(int16_t)header_words[0];
-    if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file_segoff((int16_t)total_bytes, (int16_t)(total_bytes >> 16), (uint8_t __far *)file_record, 1, 0, dst_off, (uint16_t)dst_seg)) == 0) goto done;
+    int32_t total_bytes = (int32_t)(int16_t)header_words[1] * (int32_t)(int16_t)header_words[0];
+    if (/* @casm form=or */ (ovl27_read_resource_file_segoff((int16_t)total_bytes, (int16_t)(total_bytes >> 16), (uint8_t __far *)file_record, 1, 0, dst_off, (uint16_t)dst_seg)) == 0) goto done;
   }
-  if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file_segoff(OVL27_PALETTE_BYTES, 0, (uint8_t __far *)file_record, 1, 0, pal_off, pal_seg)) == 0) goto done;
+  if (/* @casm form=or */ (ovl27_read_resource_file_segoff(OVL27_PALETTE_BYTES, 0, (uint8_t __far *)file_record, 1, 0, pal_off, pal_seg)) == 0) goto done;
   ovl27_close_resource_file((uint16_t __far *)file_record);
   /* @casm form=sub-zero */ status = 0;
 done:
@@ -657,7 +662,6 @@ done:
 
 /* @casm-func addr=0x07A0 seg=0x0000 size=254 cc=far-caller reg-args=bx spill-args=name save-regs=di,si locals="uint16_t pad_02[2], int16_t blob_size_hi, int16_t blob_size_lo, int16_t alloc_seg, int16_t pad_0c, int16_t ret_seg, int16_t ret_off, uint8_t name_field[20], uint8_t filename[80], uint8_t file_record[202]" label=ovl_27_thunk_2A86 */
 uint32_t ovl27_load_named_blob(uint8_t *name) {
-  /* @casm frame=enter save=di,si ret=leave */
   int16_t blob_size_hi;
   int16_t blob_size_lo;
   int16_t alloc_seg;
@@ -666,10 +670,10 @@ uint32_t ovl27_load_named_blob(uint8_t *name) {
   uint8_t name_field[20];
   uint8_t filename[80];
   uint8_t file_record[202];
-  /* @casm loc=si */ uint16_t alloc_off;
+  uint16_t alloc_off;
   {
-    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
-    /* @casm wide=dx:ax */ int32_t zero_wide = (int32_t)zero;
+    /* @casm form=sub-zero */ int16_t zero = 0;
+    int32_t zero_wide = (int32_t)zero;
     alloc_off = (uint16_t)zero_wide;
     alloc_seg = (int16_t)(zero_wide >> 16);
     ret_seg = (int16_t)zero_wide;
@@ -677,6 +681,7 @@ uint32_t ovl27_load_named_blob(uint8_t *name) {
     resource_context_code = OVL27_CTX_LOAD_BLOB;
     *(uint16_t *)file_record = (uint16_t)zero_wide;
   }
+  /* Construct the DOS filename and allocation tag. */
   crt_strcpy(filename, name);
   if (/* @casm form=or */ crt_file_error_check(filename, OVL27_CHAR_DOT) == 0) {
     crt_strcat(filename, resource_blob_extension);
@@ -684,31 +689,35 @@ uint32_t ovl27_load_named_blob(uint8_t *name) {
   {
     /* @casm loc=di */ uint8_t *short_name = filename;
     if (*short_name == OVL27_CHAR_STAR) short_name = &filename[1];
-    crt_strncpy(name_field, short_name, 8);
+    crt_strncpy(name_field, short_name, OVL27_BLOB_NAME_BYTES);
   }
   if (/* @casm form=or */ (/* @casm form=lea */ ovl27_open_resource_file(resource_blob_mode, -1, (uint8_t __far *)filename, (uint8_t __far *)file_record)) != 0) goto cleanup;
   {
-    /* @casm loc=ax */ int16_t sz_lo = *(int16_t *)(file_record + PACK_HDR_FIRST_LOGICAL_SIZE_LO);
-    /* @casm loc=dx */ int16_t sz_hi = *(int16_t *)(file_record + PACK_HDR_FIRST_LOGICAL_SIZE_HI);
+    int16_t sz_lo = *(int16_t *)(file_record + PACK_HDR_FIRST_LOGICAL_SIZE_LO);
+    int16_t sz_hi = *(int16_t *)(file_record + PACK_HDR_FIRST_LOGICAL_SIZE_HI);
     blob_size_lo = sz_lo;
     blob_size_hi = sz_hi;
-    /* @casm wide=dx:ax */ uint32_t alloc = (/* @casm form=far */ ovl27_alloc_named_memory(sz_lo, sz_hi, (uint8_t __far *)name_field));
+    uint32_t alloc = ovl27_alloc_named_memory(sz_lo, sz_hi, (uint8_t __far *)name_field);
     alloc_off = (uint16_t)alloc;
     alloc_seg = (int16_t)(alloc >> 16);
     if (/* @casm form=or */ alloc == 0) goto cleanup;
   }
-  if (/* @casm form=or */ (/* @casm form=far */ ovl27_read_resource_file_segoff(blob_size_lo, blob_size_hi, (uint8_t __far *)file_record, 1, 0, alloc_off, (uint16_t)alloc_seg)) != 0) {
-    /* @casm loc=ax */ int16_t seg = alloc_seg;
+  if (/* @casm form=or */ (ovl27_read_resource_file_segoff(blob_size_lo, blob_size_hi, (uint8_t __far *)file_record, 1, 0, alloc_off, (uint16_t)alloc_seg)) != 0) {
+    int16_t seg = alloc_seg;
     ret_off = (int16_t)alloc_off;
     ret_seg = seg;
   }
 cleanup:
   if (((uint16_t)alloc_seg | alloc_off) != 0 && ((uint16_t)ret_seg | (uint16_t)ret_off) == 0) {
-    /* @casm loc=ax */ int16_t seg = alloc_seg;
-    (/* @casm order=rtl */ ovl27_release_buffer(alloc_off, (uint16_t)seg));
+    int16_t seg = alloc_seg;
+    ovl27_release_buffer(alloc_off, (uint16_t)seg);
   }
   if (*(uint16_t *)file_record != 0) {
     ovl27_close_resource_file((uint16_t __far *)file_record);
   }
   return ((uint32_t)(uint16_t)ret_seg << 16) | (uint16_t)ret_off;
 }
+
+#ifdef __CASM__
+/* @casm-pad bytes=2 byte=0x00 */
+#endif

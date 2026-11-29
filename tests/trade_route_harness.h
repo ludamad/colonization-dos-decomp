@@ -43,17 +43,18 @@ extern void ovl03_remove_colony_and_reindex(int16_t colony);
 extern void ovl03_process_endgame_state(void);
 extern int16_t init_colony_state_full(void);
 
-/* Shared endgame / War of Independence state (DS:0x5382..DS:0x53E0, unified with ovl_03.c) */
-extern uint8_t game_options_low;         /* bit0=IndepDeclared, bit3=IndepWON, bit4=ScoreShown, bit6=ForeignInterv */
+/* Shared endgame / War of Independence state (DS:0x5382..DS:0x53E1, unified across ovl_03 & ovl_06) */
+/* game_options_low / game_options_high / game_options live in g_dos_ds[0x5382..0x5383] via overlay_stubs.h */
 extern uint16_t ovl03_endgame_active;    /* 1 while game active, 0 after defeat/retirement */
 extern uint16_t ovl03_independence_pending; /* set to 1 on Independence Victory! */
-extern uint8_t ovl03_king_nation_byte;   /* nation ID of Royal Expeditionary Force units */
-extern uint16_t ovl03_independence_year;
-extern uint16_t ovl03_independence_stat_a; /* REF remaining Regulars in Europe */
-extern uint16_t ovl03_independence_stat_b; /* REF remaining Cavalry in Europe */
-extern uint16_t ovl03_independence_stat_c; /* REF remaining Artillery in Europe */
 extern int16_t display_lookup_primary_index;   /* human player nation (0..3) */
-extern int16_t display_lookup_secondary_index; /* King / REF opponent index (0..3 or 4) */
+extern int16_t display_lookup_secondary_index; /* King / REF opponent index (DS:0x53D2, -1 pre-war) */
+#define ovl03_king_nation_byte display_lookup_secondary_index
+extern uint16_t ovl03_independence_year;
+extern int16_t royal_force_counts[4];    /* DS:0x53DA: [0]=Regulars, [1]=Cavalry, [2]=Man-O-Wars, [3]=Artillery */
+#define ovl03_independence_stat_a royal_force_counts[0]
+#define ovl03_independence_stat_b royal_force_counts[1]
+#define ovl03_independence_stat_c royal_force_counts[3]
 
 /* Real decompiled functions from ovl_04.c (Europe market, pricing, boycotts, buy/sell) */
 extern void select_europe_nation(int16_t nation_index);
@@ -101,7 +102,7 @@ extern void remove_trade_route_stop(int16_t index);
 extern void remove_route_record_and_reindex_units(int16_t removed);
 
 /* Cargo hold helpers (faithful seg002.c implementations) */
-extern int16_t calc_colony_slot_score(uint8_t unit_idx, uint8_t cargo_type, int16_t *out_space);
+extern int16_t calc_colony_slot_score(int16_t unit_idx, uint8_t cargo_type, int16_t *out_space);
 
 /* Spy counters & controllable test knobs */
 typedef struct TradeRouteSpies {

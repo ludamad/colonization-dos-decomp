@@ -203,5 +203,76 @@ int16_t read_tail(struct Outer *o) {
   }
 });
 
+test("6. Single-source #ifdef __CASM__ / #else conditional header compiles identically on CASM v2 AND host C compiler", () => {
+  const dir = mkdtempSync(join(tmpdir(), "casm-cond-"));
+  try {
+    writeFileSync(join(dir, "target_accessors.h"), `#ifndef TARGET_ACCESSORS_H
+#define TARGET_ACCESSORS_H
+#include <stdint.h>
+
+#ifdef __CASM__
+/* @casm-mem addr=0x3144 */
+extern uint8_t raw_slot_bytes[];
+
+static inline uint8_t read_slot_byte(int16_t byte_off) {
+  return raw_slot_bytes[byte_off];
+}
+#else
+struct HostRecord {
+  uint8_t value;
+  uint8_t pad[3];
+};
+extern struct HostRecord HostRecords[4];
+
+static inline uint8_t read_slot_byte(int16_t byte_off) {
+  return HostRecords[(uint16_t)byte_off / 4U].value;
+}
+#endif
+
+#endif
+`);
+    writeFileSync(join(dir, "module.c"), `#include "target_accessors.h"
+
+/* @casm-func addr=0x0000 cc=near-caller */
+int16_t get_record_value(int16_t idx) {
+  /* @casm loc=bx */ int16_t off = idx << 2;
+  return (int16_t)read_slot_byte(off);
+}
+`);
+    const casmWrapper = join(dir, "module.casm");
+    writeFileSync(casmWrapper, `bits 16
+org 0
+#include "module.c"
+`);
+    const cli = join(process.cwd(), "tools/casm/casm.ts");
+    const outBin = join(dir, "module.bin");
+    execFileSync("node", ["--experimental-strip-types", cli, casmWrapper, "--no-artifacts", "--quiet", "-o", outBin]);
+    const bytes = new Uint8Array(execFileSync("cat", [outBin]));
+    const r = runX86_16({
+      bytes,
+      convention: "near-caller",
+      stackArgs: [2],
+      dsWords: new Map([[0x3144 + 8, 77]]),
+    });
+    assert.equal(r.ax, 77);
+
+    // Now compile the EXACT SAME module.c + target_accessors.h with host `cc`!
+    const hostDriver = join(dir, "driver.c");
+    const hostExe = join(dir, "driver");
+    writeFileSync(hostDriver, `#include <stdio.h>
+#include "target_accessors.h"
+struct HostRecord HostRecords[4] = { {10, {0}}, {20, {0}}, {77, {0}}, {99, {0}} };
+int16_t get_record_value(int16_t idx);
+int main(void) {
+  return (get_record_value(2) == 77) ? 0 : 1;
+}
+`);
+    execFileSync("cc", ["-std=c99", "-Wall", "-Wextra", "-Werror", join(dir, "module.c"), hostDriver, "-o", hostExe]);
+    execFileSync(hostExe);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`test_v2_inline_and_headers: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -13,11 +13,11 @@ function lower(source: string, options?: WholeBodyOptions) {
 }
 
 assert.deepEqual([...ALL_HINT_KEYS].sort(),
-  ["frame","save","ret","loc","wide","seg","form","flags","stage","init","loop","polarity","switch","branch","order","pad"].sort());
+  ["frame","save","ret","loc","wide","seg","form","flags","stage","init","loop","polarity","switch","branch","order","pad","anchor"].sort());
 for (const op of ["<","<=",">",">="]) {
   for (const [left, right, narrow] of [
     ["uint8_t","uint8_t",true], ["uint8_t","int8_t",false],
-    ["uint8_t","uint16_t",false], ["int8_t","int8_t",false],
+    ["uint8_t","uint16_t",false], ["int8_t","int8_t",true],
   ] as const) {
     const source = `int compare(${left} x,${right} y) { if (x ${op} y) return 1; return 0; }`;
     const {lir} = lower(source);
@@ -26,7 +26,7 @@ for (const op of ["<","<=",">",">="]) {
     assert.equal(branch.left.width, narrow ? 1 : 2);
     assert.equal(branch.right.width, narrow ? 1 : 2);
     if (narrow) {
-      assert.equal(branch.signed, false);
+      assert.equal(branch.signed, left === "int8_t");
       const legacy = [...lower(source,{preserveLegacyBodyEncoding:true}).lir.blocks.values()].find(b=>b.term.kind==="branch-cmp")!.term;
       assert.equal(legacy.kind,"branch-cmp");
       assert.equal(legacy.left.width,2);
@@ -36,7 +36,7 @@ for (const op of ["<","<=",">",">="]) {
       assert.equal(value.left.width,1);
       assert.equal(value.right.width,1);
       assert.equal(value.dst.width,2);
-      assert.equal(value.signed,false);
+      assert.equal(value.signed, left === "int8_t");
     }
   }
 }

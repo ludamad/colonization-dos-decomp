@@ -100,6 +100,13 @@ typedef struct ColObservation {
   uint8_t colony_can_arm;          /* 1 if colonist can equip muskets/horses here */
   uint8_t colony_needs_worker;     /* 1 if colony has room to absorb Free Colonist */
   uint8_t colony_under_threat;     /* 1 if REF unit is within 3 tiles of an owned colony */
+  uint8_t colony_garrison_count;   /* Friendly combat units stationed on current colony tile */
+  uint16_t artillery_price;        /* Current Europe Artillery price (500 + 100 * purchased) */
+  uint8_t unit_has_import_cargo;   /* 1 if ship carries Tools/Muskets/Horses to deliver to colony */
+  uint8_t unit_has_export_cargo;   /* 1 if ship carries cash exports (Sugar/Furs/Rum/Coats/etc.) */
+  uint8_t unit_free_slots;         /* Remaining free cargo/passenger slots on active transport */
+  uint8_t owned_ships;             /* Total owned ships (on map, in transit, or in Europe) */
+  uint8_t empire_needs_war_supplies;/* 1 if any colony needs Tools (<80) or Muskets (<100) & no ship bringing them */
   int8_t dir_to_nearest_ref;       /* 0..7 toward nearest REF enemy, else -1 */
   int16_t dist_to_nearest_ref;     /* Distance to nearest REF enemy (999 if none) */
   int8_t dir_attack_ref;           /* 0..7 to attack adjacent REF enemy, else -1 */

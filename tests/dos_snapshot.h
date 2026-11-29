@@ -11,7 +11,7 @@
 #define DOS_DS_SIZE          0x10000U
 #define DOS_CAPTURED_DS_BASE 0x237E0UL
 #define DOS_MAX_UNITS        300
-#define DOS_MAX_COLONIES     64
+#define DOS_MAX_COLONIES     48
 #define DOS_MAX_PLAYERS      4
 #define DOS_MAX_TRIBES       84
 #define DOS_MAX_MAP_BYTES    8192

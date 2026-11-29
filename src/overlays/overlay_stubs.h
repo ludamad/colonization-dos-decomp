@@ -241,51 +241,69 @@ struct LeaderSlot {
   uint8_t leader_name[24];
   uint8_t nation_name[24];
 };
+/* DS:0x5230 — 14-byte unit type descriptor (23 entries: 0=Free Colonist .. 22=Mounted Brave). */
+#pragma pack(push, 1)
 struct UnitTypeProps {
-  uint8_t move_budget;
-  uint8_t combat_defense_base;
-  uint8_t combat_attack_base;
-  uint8_t cargo_capacity;
-  uint8_t construction_hammer_base;
-  uint8_t construction_tool_base;
+  uint16_t name_resource_index;       /* DS +0x00 */
+  uint8_t sprite_kind;                /* DS +0x02 */
+  uint8_t pad_03;                     /* DS +0x03 */
+  uint8_t move_budget;                /* DS +0x04 (movement points * 3) */
+  uint8_t combat_defense_base;        /* DS +0x05 */
+  uint8_t combat_attack_base;         /* DS +0x06 */
+  uint8_t cargo_capacity;             /* DS +0x07 (holds: 2=Wagon/Caravel/Priv, 4=Merch/Frig, 6=Galleon/MoW) */
+  uint8_t transport_weight;           /* DS +0x08 (cargo slots consumed when embarked; 99 for ships) */
+  uint8_t construction_hammer_base;   /* DS +0x09 (multiplied by 32 for hammer cost) */
+  uint8_t construction_tool_base;     /* DS +0x0A (multiplied by 10 for tool cost) */
+  uint8_t ship_sink_attack;           /* DS +0x0B (naval bombardment / sink check) */
+  uint8_t ship_hull_strength;         /* DS +0x0C (naval hull strength) */
+  uint8_t unit_class_flags;           /* DS +0x0D */
 };
 struct Unit {
-  uint8_t x;
-  uint8_t y;
-  uint8_t type;
-  uint8_t owner;
-  uint8_t flags;
-  uint8_t moves_spent;
-  uint8_t colony_id;
-  uint8_t sprite;
-  uint8_t order;
-  uint8_t goto_x;
-  uint8_t goto_y;
-  uint8_t holds_occupied;
-  uint8_t cargo_01;
-  uint8_t cargo_23;
-  uint8_t cargo_45;
-  uint8_t cargo_hold_0;
-  uint8_t cargo_hold_1;
-  uint8_t cargo_hold_2;
-  uint16_t native_turn_stamp;
-  uint8_t cargo_hold_4;
-  uint8_t cargo_hold_5;
-  uint8_t aux_16;
-  uint8_t profession;
-  int16_t next_unit_idx;
-  int16_t prev_unit_idx;
+  uint8_t x;                          /* DS +0x00 */
+  uint8_t y;                          /* DS +0x01 */
+  uint8_t type;                       /* DS +0x02 */
+  uint8_t owner;                      /* DS +0x03 */
+  uint8_t flags;                      /* DS +0x04 */
+  uint8_t moves_spent;                /* DS +0x05 */
+  uint8_t colony_id;                  /* DS +0x06 */
+  uint8_t sprite;                     /* DS +0x07 */
+  uint8_t order;                      /* DS +0x08 */
+  uint8_t goto_x;                     /* DS +0x09 */
+  uint8_t goto_y;                     /* DS +0x0A */
+  uint8_t display_step;               /* DS +0x0B (last pathfinding step direction for ovl_19) */
+  uint8_t holds_occupied;             /* DS +0x0C */
+  uint8_t cargo_01;                   /* DS +0x0D */
+  uint8_t cargo_23;                   /* DS +0x0E */
+  uint8_t cargo_45;                   /* DS +0x0F */
+  uint8_t cargo_hold_0;               /* DS +0x10 */
+  uint8_t cargo_hold_1;               /* DS +0x11 */
+  __extension__ union {
+    __extension__ struct {
+      uint8_t cargo_hold_2;           /* DS +0x12 */
+      uint8_t cargo_hold_3;           /* DS +0x13 */
+    };
+    uint16_t native_turn_stamp;       /* DS +0x12..+0x13 */
+  };
+  uint8_t cargo_hold_4;               /* DS +0x14 */
+  uint8_t cargo_hold_5;               /* DS +0x15 */
+  uint8_t aux_16;                     /* DS +0x16 */
+  uint8_t profession;                 /* DS +0x17 */
+  int16_t next_unit_idx;              /* DS +0x18 */
+  int16_t prev_unit_idx;              /* DS +0x1A */
 };
 struct Colony {
   uint8_t x;                          /* DS +0x00 */
   uint8_t y;                          /* DS +0x01 */
   uint8_t name[24];                   /* DS +0x02..+0x19 */
   uint8_t nation;                     /* DS +0x1A */
+  uint8_t threat_flags;               /* DS +0x1B (also called condition_flags in ovl_03) */
   uint8_t production_bonus_flags;     /* DS +0x1C (0x02=100% rebel, 0x04>=50% rebel, 0x08=tory penalty, 0x40=coastal, 0x80=build refresh) */
   uint8_t status_1d;                  /* DS +0x1D */
+  uint8_t defense_extra;              /* DS +0x1E (state_byte_1e in ovl_14) */
   int8_t population;                  /* DS +0x1F */
   uint8_t occupation[32];             /* DS +0x20..+0x3F */
   uint8_t profession[32];             /* DS +0x40..+0x5F */
+  uint8_t colonist_state_nibbles[16]; /* DS +0x60..+0x6F packed training-age nibbles */
   int8_t tiles[20];                   /* DS +0x70..+0x83 (5x5 colony ring worker indices) */
   uint8_t buildings[6];               /* DS +0x84..+0x89 (48 building flag bits) */
   uint16_t aux_flags_8a;              /* DS +0x8A (Custom House export allow-bits) */
@@ -294,19 +312,17 @@ struct Colony {
   uint8_t aux_8e;                     /* DS +0x8E */
   uint8_t aux_8f;                     /* DS +0x8F */
   uint16_t export_mask;               /* DS +0x90 (bitmask of commodities with positive net surplus) */
-  int16_t stock[16];                  /* DS +0x9A..+0xB9 */
   uint16_t hammers;                   /* DS +0x92 */
   uint8_t building_in_production;     /* DS +0x94 */
   uint8_t storage_capacity_tier;      /* DS +0x95 (0=100, 1=200 Warehouse, 2=300 Expansion) */
   uint8_t school_tier;                /* DS +0x96 */
   uint8_t depletion_progress;         /* DS +0x97 (ore/silver depletion counter, triggers at 50) */
+  uint16_t road_bonus_word;           /* DS +0x98 */
+  int16_t stock[16];                  /* DS +0x9A..+0xB9 */
   uint8_t known_population[4];        /* DS +0xBA..+0xBD */
   uint8_t known_fortification_level[4]; /* DS +0xBE..+0xC1 */
   uint32_t rebel_dividend;            /* DS +0xC2 (cumulative Liberty Bell numerator) */
   uint32_t rebel_divisor;             /* DS +0xC6 (cumulative population*2 denominator) */
-  uint8_t threat_flags;               /* DS +0x1B (also called condition_flags in ovl_03) */
-  uint16_t road_bonus_word;           /* DS +0x98 */
-  uint8_t colonist_state_nibbles[16]; /* DS +0x60..+0x6F packed training-age nibbles */
 };
 struct BuildingRecord {
   uint16_t name_resource_index;
@@ -326,32 +342,111 @@ struct UnitTypeTable {
 struct Player {
   uint8_t name[24];
   uint8_t country[24];
-  uint8_t control;
-  uint8_t founded_colonies;
-  uint8_t diplomacy;
+  uint8_t exploration_flags;          /* DS +0x30 (bit 7 = 0x80: first landfall discovered!) */
+  uint8_t control;                    /* DS +0x31 (0=human, 1=AI) */
+  uint8_t founded_colonies;           /* DS +0x32 */
+  uint8_t diplomacy;                  /* DS +0x33 */
 };
+/* DS:0x54EC — 18-byte Native Village (Tribe) record (up to 84 villages). */
 struct Tribe {
-  uint8_t x;
-  uint8_t y;
-  uint8_t nation;
-  uint8_t state;
-  uint8_t population;
-  uint8_t mission;
-  uint8_t last_cargo_bought;
-  uint8_t last_cargo_sold;
+  uint8_t x;                          /* DS +0x00 */
+  uint8_t y;                          /* DS +0x01 */
+  uint8_t nation;                     /* DS +0x02 (native tribe ID 4..11) */
+  uint8_t state;                      /* DS +0x03 (bit0=can_spawn, bit1=trained, bit2=capital, bit3=chief, bit4=extorted) */
+  uint8_t population;                 /* DS +0x04 */
+  int8_t mission;                     /* DS +0x05 (signed: <0 none, bits 0..3 nation, bit 4 Jesuit) */
+  int8_t growth_progress;             /* DS +0x06 */
+  int8_t haggle_lockout_cargo;        /* DS +0x07 */
+  int8_t last_cargo_bought;           /* DS +0x08 */
+  int8_t last_cargo_sold;             /* DS +0x09 */
+  int16_t credit[4];                  /* DS +0x0A..+0x11 (per-European village alarm/relation) */
 };
+
+/* DS:0x5AD6 — 78-byte Native Nation record (8 tribes: Inca..Tupi, indexed by owner - 4). */
+struct NativeNation {
+  uint8_t home_x;                     /* DS +0x00 (tribal region center X from ovl_20) */
+  uint8_t home_y;                     /* DS +0x01 (tribal region center Y from ovl_20) */
+  uint8_t tech_level;                 /* DS +0x02 (0=semi-nomadic .. 3=civilized Inca/Aztec; growth_weight in ovl_20) */
+  uint8_t flags;                      /* DS +0x03 (0x20=grudge, 0x40=grudge_forced, 0x80=eliminated) */
+  uint8_t pad_04[3];                  /* DS +0x04..+0x06 */
+  uint8_t muskets;                    /* DS +0x07 */
+  uint8_t horses;                     /* DS +0x08 */
+  uint8_t pad_09;                     /* DS +0x09 */
+  int16_t horse_stock;                /* DS +0x0A */
+  uint16_t nearby_terrain_value;      /* DS +0x0C (silver_reserve in ovl_12) */
+  uint16_t stock_values[16];          /* DS +0x0E..+0x2D (tribal trade goods demand / trade_balance) */
+  int16_t raid_status[4];             /* DS +0x2E..+0x35 (attitude: 0=neutral, 1=demanding, 2=peaceful) */
+  int8_t relation_flags[4];           /* DS +0x36..+0x39 (mission_pressure / per-European contact flags) */
+  uint8_t status_bytes[12];           /* DS +0x3A..+0x45 */
+  int16_t credit[4];                  /* DS +0x46..+0x4D (per-European tribe-wide alarm/relation) */
+};
+
+/* DS:0x9652 — 6-byte Continental Congress Founding Father table entry (25 fathers). */
+struct FoundingFatherRecord {
+  uint16_t name_format;               /* DS +0x00 */
+  uint8_t category;                   /* DS +0x02 (0=Trade, 1=Exploration, 2=Military, 3=Political, 4=Religious) */
+  uint8_t year_avail[3];              /* DS +0x03..+0x05 (era weight: <1600, 1600..1699, >=1700) */
+};
+
+/* DS:0x8808 — Unified 316-byte (0x13C) European Nation economic, Congress,
+ * diplomacy & market record (4 nations: 0=England, 1=France, 2=Spain, 3=Dutch).
+ * Shared directly across seg002, ovl_03, ovl_04, ovl_06, ovl_12, ovl_13, ovl_15, ovl_16. */
 struct Nation {
-  uint8_t flags;
-  uint8_t tax_rate;
-  uint8_t recruit[3];
-  uint8_t recruit_count;
-  uint8_t father_flag_bytes[5];
-  uint16_t liberty_bells_total;
-  uint16_t liberty_bells_last_turn;
-  uint32_t gold;
-  uint16_t crosses;
-  uint16_t boycott_bitmap;
+  uint8_t flags;                      /* DS +0x00 (0x04=inactive, 0x20=visited king, 0x40=dock arrived) */
+  int8_t tax_rate;                    /* DS +0x01 (current royal tax %) */
+  uint8_t recruit[3];                 /* DS +0x02..+0x04 (3 Europe dock immigrant professions) */
+  uint8_t king_fund_count;            /* DS +0x05 (royal treasury requests count) */
+  uint8_t recruit_count;              /* DS +0x06 (total immigrants recruited, capped at 180) */
+  uint8_t father_flag_bytes[5];       /* DS +0x07..+0x0B (25 Founding Father bitflags) */
+  __extension__ union {
+    uint16_t field_0c;                /* DS +0x0C */
+    uint16_t liberty_bells_total;     /* DS +0x0C (Liberty Bells toward next Father / Intervention) */
+  };
+  __extension__ union {
+    int16_t credit_0e;                /* DS +0x0E (REF/royal tax credit counter) */
+    uint16_t liberty_bells_last_turn; /* DS +0x0E (Liberty Bells produced last turn) */
+  };
+  int16_t last_tax_delta;             /* DS +0x10 (last royal tax hike % shown in dialog) */
+  int16_t selected_father;            /* DS +0x12 (currently chosen Founding Father, -1 if none) */
+  uint8_t father_count;               /* DS +0x14 (number of Founding Fathers recruited) */
+  uint8_t field_15;                   /* DS +0x15 */
+  uint16_t field_16;                  /* DS +0x16 */
+  uint8_t villages_burned;            /* DS +0x18 (native villages destroyed by this nation) */
+  uint8_t rebel_percent;              /* DS +0x19 (global Rebel Sentiment / strength factor) */
+  uint8_t last_reported_strength;     /* DS +0x1A */
+  uint8_t field_1b[3];                /* DS +0x1B..+0x1D */
+  uint16_t artillery_purchased;       /* DS +0x1E (Artillery Europe surcharge counter: +100g each) */
+  uint16_t boycott_bitmap;            /* DS +0x20 (bit i = commodity i boycotted; cleared by Jacob Fugger) */
+  int32_t royal_tax_collected;        /* DS +0x22 (cumulative royal tax / REF buildup progress, 1800 per unit!) */
+  int32_t net_trade_proceeds;         /* DS +0x26 (cumulative net trade proceeds) */
+  int32_t gold;                       /* DS +0x2A (nation treasury in gold) */
+  int16_t crosses;                    /* DS +0x2E (accumulated crosses toward next immigrant) */
+  int16_t crosses_needed;             /* DS +0x30 (crosses threshold for next immigrant) */
+  uint8_t sea_entry_x;                /* DS +0x32 (default Europe return X coordinate) */
+  uint8_t sea_entry_y;                /* DS +0x33 (default Europe return Y coordinate) */
+  uint8_t diplomacy_flags[12];        /* DS +0x34..+0x3F (0..3 European, 4..11 Native policy/grudge flags) */
+  uint8_t field_40[4];                /* DS +0x40..+0x43 (relationship timers) */
+  uint8_t recruit_lfsr_state;         /* DS +0x44 */
+  uint8_t recruit_lfsr_offset;        /* DS +0x45 */
+  int16_t field_46;                   /* DS +0x46 */
+  uint8_t new_ship_count;             /* DS +0x48 */
+  uint8_t overflow_batches;           /* DS +0x49 */
+  int16_t overflow_goods;             /* DS +0x4A */
+  int8_t market_price[16];            /* DS +0x4C..+0x5B (Europe base commodity ask prices) */
+  int16_t price_pressure[16];         /* DS +0x5C..+0x7B (dynamic supply/demand pressure) */
+  int32_t trade_value[16];            /* DS +0x7C..+0xBB (cumulative net gold traded per commodity) */
+  int32_t trade_volume_total[16];     /* DS +0xBC..+0xFB (cumulative volume traded per commodity) */
+  int32_t trade_volume_recent[16];    /* DS +0xFC..+0x13B (recent volume traded per commodity) */
 };
+#pragma pack(pop)
+typedef char casm_chk_UnitTypeProps[(sizeof(struct UnitTypeProps) == 14) ? 1 : -1];
+typedef char casm_chk_Unit[(sizeof(struct Unit) == 28) ? 1 : -1];
+typedef char casm_chk_Colony[(sizeof(struct Colony) == 202) ? 1 : -1];
+typedef char casm_chk_Player[(sizeof(struct Player) == 52) ? 1 : -1];
+typedef char casm_chk_Tribe[(sizeof(struct Tribe) == 18) ? 1 : -1];
+typedef char casm_chk_NativeNation[(sizeof(struct NativeNation) == 78) ? 1 : -1];
+typedef char casm_chk_FoundingFatherRecord[(sizeof(struct FoundingFatherRecord) == 6) ? 1 : -1];
+typedef char casm_chk_Nation[(sizeof(struct Nation) == 316) ? 1 : -1];
 struct NationDisplayLookup {
   int16_t value_a;
   int16_t value_b;
@@ -447,6 +542,7 @@ struct Ovl10Item {
   struct Ovl10Item * next;
   struct Ovl10Item * prev;
 };
+#ifndef COLONIZE_OVL23_PRIVATE_TYPES
 struct Ovl23Choice {
   uint8_t flags;
   int16_t identifier;
@@ -537,6 +633,8 @@ struct Ovl23TextLine {
   uint32_t next;
 };
 
+#endif /* COLONIZE_OVL23_PRIVATE_TYPES */
+
 /* Shared DS/memory symbols */
 extern struct UnitTypeProps UnitTypeProps[];
 extern struct Unit Unit[];
@@ -551,10 +649,10 @@ extern uint8_t decimal_zero_padding[2];
 extern struct TimerCounter * timer_counter_ptr;
 extern struct LeaderSlot leader_slots[4];
 extern struct Colony colony_array[];
-extern int8_t x_offsets[8];
-extern int8_t y_offsets[8];
-extern int8_t colony_x_coords[20];
-extern int8_t colony_y_coords[20];
+extern int8_t x_offsets[9];
+extern int8_t y_offsets[9];
+extern int8_t colony_x_coords[21];
+extern int8_t colony_y_coords[21];
 extern uint8_t colony_work_slot_count_by_tier[5];
 extern int8_t occupation_building_chain_slot[9];
 extern int16_t worker_assignment_best_yield;
@@ -563,16 +661,16 @@ extern int8_t building_type_table[19];
 extern int8_t player_status_table[];
 extern int8_t player_status_table2[];
 extern int8_t signed_lookup_02ca[];
-extern uint8_t colony_owner_index[28];
-extern uint8_t unit_field_1[28];
-extern uint8_t unit_field_2[28];
-extern uint8_t unit_field_15[28];
-extern uint8_t sorted_list_count[28];
+#define colony_owner_index (((uint8_t *)(void *)Unit) + 0x02)      /* DS:0x3146 Unit.type */
+#define unit_field_1       (((uint8_t *)(void *)Unit) + 0x03)      /* DS:0x3147 Unit.owner */
+#define unit_field_2       (((uint8_t *)(void *)Unit) + 0x05)      /* DS:0x3149 Unit.moves_spent */
+#define unit_field_15      (((uint8_t *)(void *)Unit) + 0x17)      /* DS:0x315B Unit.profession */
+#define sorted_list_count  (((uint8_t *)(void *)Unit) + 0x0C)      /* DS:0x3150 Unit.holds_occupied */
 extern uint8_t nibble_data;
 extern uint8_t nibble_metadata;
 extern uint8_t pop_score_table[];
-extern uint8_t unit_x_coords[];
-extern uint8_t unit_y_coords[];
+#define unit_x_coords      (((uint8_t *)(void *)Colony) + 0x00)    /* DS:0x5D46 Colony.x */
+#define unit_y_coords      (((uint8_t *)(void *)Colony) + 0x01)    /* DS:0x5D47 Colony.y */
 extern uint8_t colony_ship_type[];
 extern uint8_t game_state_ptr;
 extern struct Colony * current_colony;
@@ -597,7 +695,13 @@ extern uint16_t colony_iteration_cursor;
 extern uint16_t census_threshold;
 extern int16_t nibble_table_base;
 extern uint8_t head_base[];
+#ifdef __CASM__
 extern uint16_t game_options;
+#else
+#define game_options      CASM_DS_U16(0x5382)
+#define game_options_low  CASM_DS_U8(0x5382)
+#define game_options_high CASM_DS_U8(0x5383)
+#endif
 extern int16_t nation_display_words[4];
 extern int16_t display_lookup_primary_index;
 extern int16_t display_lookup_secondary_index;
@@ -767,7 +871,7 @@ extern int16_t assign_colonist_inner_18F68(int16_t village, int16_t nation, int1
 extern int16_t assign_colonist_to_slot(uint8_t arg_0, uint8_t arg_1);
 extern void assign_colonist_to_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t assign_idle_units_to_work(uint8_t arg_0);
-extern int16_t assign_or_detach_unit(uint8_t arg_0);
+extern int16_t assign_or_detach_unit(int16_t arg_0);
 extern void assign_refresh_unit_budget(int16_t unit_index);
 extern int16_t assign_related(int16_t x, int16_t y, int16_t nation_filter, int16_t colony_filter);
 extern int16_t atexit_dispatch(void);
@@ -789,19 +893,19 @@ extern uint8_t * build_path_with_trailing_slash(uint8_t * filename, uint8_t * di
 extern int16_t build_tile_bonus_cache(void);
 extern int16_t buildable_tile_is_ocean(uint8_t arg_0, uint8_t arg_1);
 extern int16_t calc_ai_colony_resource_plan(void);
-extern int16_t calc_ai_combat_score(uint8_t arg_0, uint8_t arg_1);
+extern int16_t calc_ai_combat_score(int16_t arg_0, int16_t arg_1);
 extern int16_t calc_array_element_addr(void);
 extern int16_t calc_bonuses_inner_18BE0(int16_t x, int16_t y);
 extern int16_t calc_cargo_production_score(uint8_t arg_0, uint8_t arg_1);
 extern int16_t calc_colony_rebel_percent(void);
-extern int16_t calc_colony_slot_score(uint8_t arg_0, uint8_t arg_1, int16_t * out_score_ptr);
+extern int16_t calc_colony_slot_score(int16_t arg_0, uint8_t arg_1, int16_t * out_score_ptr);
 extern int32_t calc_related(int32_t dividend, int32_t divisor);
 extern int16_t calc_string_pixel_width(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4);
 extern int16_t calc_text_layout_spacing(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7, uint8_t arg_8, uint8_t arg_9);
 extern int16_t calc_tile_distance(uint8_t arg_0, uint8_t arg_1);
-extern int16_t calc_unit_explore_and_reveal(uint8_t arg_0);
+extern int16_t calc_unit_explore_and_reveal(int16_t arg_0);
 extern int16_t calc_unit_explore_radius(void);
-extern int16_t calc_unit_firepower(uint8_t arg_0, uint8_t arg_1);
+extern int16_t calc_unit_firepower(int16_t arg_0, uint8_t arg_1);
 extern int16_t calc_unit_movement_cost(uint8_t arg_0, uint8_t arg_1);
 extern int16_t calc_unit_visibility_range(void);
 extern int16_t calc_weighted_distance_a(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
@@ -815,7 +919,7 @@ extern void call_chain_63F4_01FC(uint8_t arg_0);
 extern int16_t call_draw_self_rect(uint8_t arg_0, uint8_t arg_1);
 extern void call_palette_update(uint16_t unused_seed);
 extern int16_t cargo_score_father_flag(uint8_t arg_0, uint8_t arg_1);
-extern int16_t chain_has_native_unit(uint8_t arg_0);
+extern int16_t chain_has_native_unit(int16_t arg_0);
 extern void check_autosave_inner_185C4(void);
 extern int16_t check_bounds_2d(uint8_t arg_0, uint8_t arg_1);
 extern int16_t check_bounds_viewport(uint8_t arg_0, uint8_t arg_1);
@@ -825,7 +929,7 @@ extern int16_t check_entity_at_or_adjacent(uint8_t arg_0, uint8_t arg_1, uint8_t
 extern int16_t check_file_exists(uint8_t * filename_ptr);
 extern int16_t check_key_pressed(void);
 extern int16_t check_nation_adjacent_to_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
-extern int16_t check_rect_contains_07E8(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
+extern int16_t check_rect_contains_07E8(int16_t x, int16_t y, int16_t w, int16_t h);
 extern int16_t check_related(int16_t slot);
 extern int16_t check_resource_over_limit(uint8_t arg_0);
 extern int16_t check_sound_mode(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
@@ -839,9 +943,10 @@ extern int16_t check_unit_is_attackable(void);
 extern int16_t check_unit_is_vulnerable(void);
 extern int16_t check_units_match_direction(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t check_viewport_scroll(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4);
-extern int16_t clamp_value(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
+/* Resident clamp and random bounds are 16-bit words, not bytes. */
+extern int16_t clamp_value(int16_t value, int16_t minimum, int16_t maximum);
 extern int16_t classify_unit_type(uint8_t arg_0, int16_t * out_index_ptr);
-extern int16_t clear_chain_field1_hi(uint8_t arg_0);
+extern int16_t clear_chain_field1_hi(int16_t arg_0);
 extern void clear_pen_color(void);
 extern int16_t clear_resource_inner_0D8E2(void);
 extern int16_t clear_resource_inner_17C83(void);
@@ -855,7 +960,7 @@ extern int16_t colony_field_set_negated(uint8_t arg_0, uint8_t arg_1, uint8_t ar
 extern int16_t colony_flag_and_clear(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern uint16_t colony_flag_byte_get(uint8_t arg_0, uint8_t arg_1);
 extern int16_t colony_flag_or_set(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
-extern int16_t colony_owner_is_alive(uint8_t arg_0);
+extern int16_t colony_owner_is_alive(int16_t arg_0);
 extern int16_t colony_set_current(uint8_t arg_0);
 extern int16_t colony_ship_type_get(uint8_t arg_0);
 extern int16_t combat_colony_at_coords(uint8_t arg_0, uint8_t arg_1);
@@ -882,7 +987,7 @@ extern int16_t count_colonists_by_occupation(uint8_t arg_0);
 extern int16_t count_colonists_by_profession(uint8_t arg_0);
 extern int16_t count_colony_flag_chain(uint8_t arg_0);
 extern int16_t count_type_variants(void);
-extern int16_t count_units_in_linked_list(uint8_t arg_0);
+extern int16_t count_units_in_linked_list(int16_t arg_0);
 extern int16_t count_workers_by_status(void);
 extern int16_t create_unit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
 extern int16_t crt_alloca_check(void);
@@ -982,14 +1087,14 @@ extern uint16_t crt_write_dos_handle(uint16_t handle, uint8_t * source, uint16_t
 extern uint16_t decode_packed_byte(uint8_t arg_0);
 extern int16_t decode_sound_flags(uint16_t probe_flags);
 extern void defense_helper_1896E(uint8_t * message, int16_t x, int16_t y, int16_t z);
-extern int16_t delete_unit_from_array(uint8_t arg_0);
-extern int16_t disband_excess_sea_units(uint8_t arg_0);
+extern int16_t delete_unit_from_array(int16_t arg_0);
+extern int16_t disband_excess_sea_units(int16_t arg_0);
 extern int16_t dispatch_flag_action(uint8_t arg_0);
 extern int16_t dispatch_key_code(uint8_t arg_0);
 extern int16_t dispatch_music_track(uint8_t arg_0);
 extern int16_t dispatch_table_2DBA(uint8_t arg_0);
 extern int16_t display_and_wait(uint8_t arg_0);
-extern int16_t distribute_cargo_to_unit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern int16_t distribute_cargo_to_unit(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t dos_caller_11E61(void);
 extern int16_t dos_complex_inner_16EA0(void);
 extern int16_t dos_complex_operation(void);
@@ -1020,8 +1125,8 @@ extern int16_t draw_display_viewport_inner_18612(uint8_t * filename, uint8_t * r
 extern uint16_t draw_display_viewport_inner_1863E(int16_t arg_06, int16_t arg_08, int16_t arg_0a, int16_t arg_0c, int16_t arg_0e, int16_t arg_10, int16_t arg_12, int16_t arg_14);
 extern int16_t draw_fill_offscreen(uint8_t color);
 extern void draw_filled_rect(uint16_t color, uint16_t height, uint16_t width, uint16_t y, uint16_t x);
-extern int16_t draw_hline_clipped(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7);
-extern int16_t draw_rect_outline(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7, uint8_t arg_8);
+extern int16_t draw_hline_clipped(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, uint16_t arg_4, uint16_t arg_5, uint16_t arg_6, uint16_t arg_7);
+extern int16_t draw_rect_outline(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, int16_t arg_4, uint16_t arg_5, uint16_t arg_6, uint16_t arg_7, uint16_t arg_8);
 extern void draw_related_18534(int16_t x, int16_t y, int16_t width, int16_t height);
 extern void draw_related_18628(uint16_t slot, uint16_t resource_index);
 extern int16_t draw_right_aligned_text(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4);
@@ -1032,7 +1137,7 @@ extern int16_t draw_sprite_scaled(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, u
 extern int16_t draw_sprite_to_offscreen(uint8_t arg_0, uint8_t arg_1);
 extern int16_t draw_text_and_wait(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern void draw_to_display_02632(void);
-extern int16_t draw_vline_clipped(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7);
+extern int16_t draw_vline_clipped(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, uint16_t arg_4, uint16_t arg_5, uint16_t arg_6, uint16_t arg_7);
 extern int16_t enable_mouse_capture(void);
 extern int16_t env_search_variable(void);
 extern int16_t evacuate_units_from_tile(int16_t start_unit, int16_t mode);
@@ -1067,21 +1172,21 @@ extern int16_t find_file_with_extension(uint16_t filename_offset, uint16_t argum
 extern int16_t find_free_save_slot_and_write(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4);
 extern int16_t find_nearest_colony(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
 extern int16_t find_nearest_unit_of_nation(void);
-extern int16_t find_next_visible_unit(uint8_t arg_0);
+extern int16_t find_next_visible_unit(int16_t arg_0);
 extern int16_t find_nth_active_colony(uint8_t arg_0);
 extern int16_t find_nth_alive_colony_owner(uint8_t arg_0);
-extern int16_t find_nth_cargo_unit_in_chain(uint8_t arg_0, uint8_t arg_1);
+extern int16_t find_nth_cargo_unit_in_chain(int16_t arg_0, uint8_t arg_1);
 extern int16_t find_nth_colonist_by_occupation(uint8_t arg_0, uint8_t arg_1);
 extern uint8_t * find_nth_string_in_buf(uint16_t count);
 extern int16_t find_nth_unit_at_colony(uint8_t arg_0);
 extern int16_t find_or_report_unit_at_tile(uint8_t arg_0, uint8_t arg_1);
-extern int16_t find_scored_unit_by_id(uint8_t arg_0, uint8_t arg_1);
+extern int16_t find_scored_unit_by_id(int16_t arg_0, uint8_t arg_1);
 extern int16_t find_tile_by_cargo_type(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t find_unit(int16_t unit_index);
 extern int16_t find_unit_at_tile(int16_t x, int16_t y);
-extern int16_t find_unit_chain_tail_a(uint8_t arg_0);
-extern int16_t find_unit_chain_tail_b(uint8_t arg_0);
-extern int16_t find_unit_list_tail(uint8_t arg_0);
+extern int16_t find_unit_chain_tail_a(int16_t arg_0);
+extern int16_t find_unit_chain_tail_b(int16_t arg_0);
+extern int16_t find_unit_list_tail(int16_t arg_0);
 extern int16_t flush_keyboard_buffer(void);
 extern uint32_t flush_overlay_inner_1822A(int16_t arg_06, int16_t arg_08);
 extern int16_t follow_chain_12stride(uint8_t arg_0);
@@ -1108,7 +1213,7 @@ extern int8_t get_colony_field_70(uint8_t arg_0, uint8_t arg_1);
 extern int16_t get_colony_flag_bit(uint8_t arg_0, uint8_t arg_1);
 extern int16_t get_colony_flag_bit_cur(uint8_t arg_0);
 extern int16_t get_colony_owner_at_tile(uint8_t arg_0, uint8_t arg_1);
-extern int16_t get_colony_owner_status(uint8_t arg_0);
+extern int16_t get_colony_owner_status(int16_t arg_0);
 extern int16_t get_colony_random_tile(void);
 extern int16_t get_colony_row_ptr(uint8_t arg_0);
 extern int16_t get_colony_slot_limits(int16_t * out_soft, int16_t * out_hard);
@@ -1125,14 +1230,14 @@ extern int16_t get_max_production_tier(void);
 extern int16_t get_mouse_state(void);
 extern int16_t get_nation_bit_flag(uint8_t arg_0, uint8_t arg_1);
 extern int16_t get_nation_diplomacy_target(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
-extern int16_t get_next_colony_index(uint8_t arg_0);
-extern uint16_t get_nibble(uint8_t arg_0, uint8_t arg_1);
+extern int16_t get_next_colony_index(int16_t arg_0);
+extern uint16_t get_nibble(int16_t arg_0, uint8_t arg_1);
 extern int16_t get_percent_tier(uint8_t arg_0);
 extern int16_t get_player_category(uint8_t arg_0, uint8_t arg_1);
 extern int16_t get_player_field_40(uint8_t arg_0);
 extern int16_t get_player_flag_bit(uint8_t arg_0);
 extern int16_t get_profession_surplus(uint8_t arg_0, uint8_t arg_1);
-extern int16_t get_sorted_pos(uint8_t arg_0, uint8_t arg_1);
+extern int16_t get_sorted_pos(int16_t arg_0, uint8_t arg_1);
 extern uint16_t get_sprite_display_index(uint16_t cargo_type);
 extern int16_t get_state_nibble(uint8_t arg_0);
 extern int16_t get_terrain_production_bonus(enum SpecialResource resource_type, enum FieldOccupation occupation);
@@ -1150,19 +1255,19 @@ extern int16_t get_type_value_a_cached(uint8_t arg_0);
 extern int16_t get_type_value_b(uint8_t arg_0);
 extern int16_t get_type_value_b_cached(uint8_t arg_0);
 extern int16_t get_unit_cargo_sprite(uint8_t arg_0);
-extern int16_t get_unit_combat_strength(uint8_t arg_0);
+extern int16_t get_unit_combat_strength(int16_t arg_0);
 extern int16_t get_unit_cost_and_moves(uint8_t arg_0, int16_t * out_tools);
-extern uint8_t get_unit_defense_rating(uint8_t arg_0);
-extern int16_t get_unit_field15_hi(uint8_t arg_0);
-extern int16_t get_unit_field15_lo(uint8_t arg_0);
+extern uint8_t get_unit_defense_rating(int16_t arg_0);
+extern int16_t get_unit_field15_hi(int16_t arg_0);
+extern int16_t get_unit_field15_lo(int16_t arg_0);
 extern int16_t get_unit_list_head(uint8_t arg_0);
 extern int16_t get_unit_name_ptr(uint8_t arg_0);
-extern int16_t get_unit_next_link(uint8_t arg_0);
+extern int16_t get_unit_next_link(int16_t arg_0);
 extern int16_t get_unit_prev_idx(uint8_t arg_0);
 extern int16_t get_unit_table_a(uint8_t arg_0);
 extern int16_t get_unit_table_b(uint8_t arg_0);
-extern int16_t get_unit_terrain_region(uint8_t arg_0);
-extern int16_t get_unit_type_capability(uint8_t arg_0, enum UnitChainQuery query);
+extern int16_t get_unit_terrain_region(int16_t arg_0);
+extern int16_t get_unit_type_capability(int16_t arg_0, enum UnitChainQuery query);
 extern uint32_t get_vsync_timer_count(void);
 extern void heap_free_block(uint8_t * user_pointer);
 extern int16_t heap_sub_0FE5E(uint16_t argument_vector, uint16_t environment_vector, uint16_t allocation_out, uint16_t environment_out, uint16_t command_tail_out, uint16_t program_name, uint16_t extra_argument);
@@ -1187,18 +1292,18 @@ extern int16_t keyboard_queue_ready(void);
 extern int16_t link_tile_has_rumor(int16_t x, int16_t y);
 extern int16_t link_tile_in_bounds(int16_t x, int16_t y);
 extern void link_tile_presence(int16_t x, int16_t y, int16_t mask, int16_t flag);
-extern int16_t link_unit_at_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern int16_t link_unit_at_tile(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t load_and_draw_image(uint16_t destination_x, uint16_t source_x, uint16_t source_row, uint16_t height, uint16_t width, uint16_t destination_y);
 extern int16_t load_and_set_font(uint8_t arg_0, uint8_t arg_1);
 extern int16_t load_executable(uint16_t filename_offset, uint16_t argument_2, uint16_t argument_3, uint16_t load_mode);
 extern int32_t load_related(int16_t saved_bx, int16_t saved_dx, int16_t saved_ax, int16_t arg_06, int16_t arg_08, int16_t arg_0a, int16_t arg_0c);
 extern int16_t load_string_pool_inner_18506(int16_t village, int16_t * score_out);
 extern void mark_unit_chain_flags(int16_t chain_head, int16_t shift_count);
-extern int16_t mark_unit_chain_for_directions(uint8_t arg_0);
+extern int16_t mark_unit_chain_for_directions(int16_t arg_0);
 extern int16_t maximum_absolute_component(uint8_t arg_0, uint8_t arg_1);
 extern int16_t mouse_event_handler(void);
-extern int16_t move_and_continue_unit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
-extern int16_t move_unit_to_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern int16_t move_and_continue_unit(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern int16_t move_unit_to_tile(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t music_acquire_lock(uint8_t arg_0);
 extern int16_t music_random_in_range(uint8_t arg_0, uint8_t arg_1);
 extern int16_t music_seed(uint8_t arg_0);
@@ -1226,7 +1331,7 @@ extern int16_t parse_command_line_args_body(void);
 extern uint16_t parse_hex_digits(uint8_t * text);
 extern int16_t parse_hex_string(uint16_t text_offset);
 extern uint16_t parse_numeric_string(void);
-extern int16_t place_unit_at_own_coords(uint8_t arg_0);
+extern int16_t place_unit_at_own_coords(int16_t arg_0);
 extern int16_t place_unit_on_tile(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t poll_mouse_button(void);
 extern void poll_mouse_input_state(void);
@@ -1241,7 +1346,7 @@ extern int16_t promote_unit_in_stack(int16_t start_unit, int16_t mode);
 extern void putenv_stack_check(uint16_t mode);
 extern int16_t putenv_worker(uint16_t first, uint16_t second, uint16_t environment);
 extern int16_t rand(void);
-extern int16_t random_in_range(uint8_t arg_0, uint8_t arg_1);
+extern int16_t random_in_range(int16_t min_val, int16_t max_val);
 extern int16_t read_and_dispatch_key(void);
 extern int16_t read_bios_shift_keys(void);
 extern int16_t read_key(void);
@@ -1252,16 +1357,16 @@ extern int16_t read_save_slot_records(uint8_t arg_0, uint8_t arg_1, uint8_t arg_
 extern int16_t read_string_inner_0D956(void);
 extern int8_t read_visitor_nibble_hi(uint8_t arg_0, uint8_t arg_1);
 extern int16_t reassign_colony_tiles(uint8_t arg_0, uint8_t arg_1);
-extern int16_t recall_unit_to_tile(uint8_t arg_0);
+extern int16_t recall_unit_to_tile(int16_t arg_0);
 extern void release_text_buffer(void);
-extern int16_t relink_unit_to_chain_head(uint8_t arg_0);
-extern int16_t remove_all_units_in_chain(uint8_t arg_0);
+extern int16_t relink_unit_to_chain_head(int16_t arg_0);
+extern int16_t remove_all_units_in_chain(int16_t arg_0);
 extern int16_t remove_unit(uint8_t arg_0);
 extern void render_colony_tile(int16_t tile_y, int16_t tile_x, int16_t colony_index, int16_t name_flag, int16_t population_flag, int16_t scale_pct, uint16_t surface_height, uint16_t surface_stride, uint16_t surface_offset, uint16_t surface_segment);
 extern int16_t render_cursor_to_buffer(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t render_font_string(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7);
 extern int16_t render_formatted_string(uint8_t arg_0, uint8_t arg_1);
-extern int16_t render_scrollbar_list(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
+extern int16_t render_scrollbar_list(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3);
 extern int16_t render_sprite_with_shadow(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
 extern int16_t render_text_at_pos(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5);
 extern int16_t render_text_dialog(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
@@ -1302,9 +1407,9 @@ extern void seed_random_tile(uint16_t seed);
 extern int16_t select_colony(uint8_t arg_0);
 extern int16_t select_music_for_state(void);
 extern void set_active_unit_inner_18BAA(int16_t x, int16_t y, int16_t width, int16_t height, int16_t present);
-extern void set_chain_field1_hi(uint8_t arg_0, uint8_t arg_1);
-extern int16_t set_chain_flag_bits(uint8_t arg_0, uint8_t arg_1);
-extern int16_t set_chain_movement_status(uint8_t arg_0, uint8_t arg_1);
+extern void set_chain_field1_hi(int16_t arg_0, uint8_t arg_1);
+extern int16_t set_chain_flag_bits(int16_t arg_0, uint8_t arg_1);
+extern int16_t set_chain_movement_status(int16_t arg_0, uint8_t arg_1);
 extern int16_t set_colony_by_route(uint8_t arg_0);
 extern int16_t set_colony_tile_terrain(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t set_colony_visibility_area(uint8_t arg_0, uint8_t arg_1);
@@ -1322,8 +1427,8 @@ extern int16_t set_map_layer_bit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, ui
 extern int16_t set_mouse_callback(uint8_t arg_0, uint8_t arg_1);
 extern void set_music_driver(void);
 extern int16_t set_music_track_with_notify(uint8_t arg_0);
-extern void set_nibble(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
-extern int16_t set_nibble_pair(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern void set_nibble(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern int16_t set_nibble_pair(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern uint32_t set_pen_color_sub(uint16_t size_high, uint16_t size_low);
 extern void set_pit_divisor(uint16_t divisor);
 extern int16_t set_player_field_40(uint8_t arg_0, uint8_t arg_1);
@@ -1333,10 +1438,10 @@ extern void set_random_seed(uint16_t key_code, uint16_t unused_high_word);
 extern void set_related_1900C(int16_t present);
 extern int16_t set_state_nibble(uint8_t arg_0, uint8_t arg_1);
 extern int16_t set_tile_visitor_nibble(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
-extern int16_t set_unit_field15_hi(uint8_t arg_0, uint8_t arg_1);
-extern int16_t set_unit_field15_lo(uint8_t arg_0, uint8_t arg_1);
-extern int16_t set_unit_field1_hi(uint8_t arg_0, uint8_t arg_1);
-extern int16_t set_unit_field1_lo(uint8_t arg_0, uint8_t arg_1);
+extern int16_t set_unit_field15_hi(int16_t arg_0, uint8_t arg_1);
+extern int16_t set_unit_field15_lo(int16_t arg_0, uint8_t arg_1);
+extern int16_t set_unit_field1_hi(int16_t arg_0, uint8_t arg_1);
+extern int16_t set_unit_field1_lo(int16_t arg_0, uint8_t arg_1);
 extern int16_t set_vga_palette_range(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
 extern int16_t set_vga_segment_0AC7D(void);
 extern int16_t set_video_mode(uint8_t arg_0, uint8_t arg_1);
@@ -1354,8 +1459,8 @@ extern int16_t show_unit_info_a(uint8_t arg_0);
 extern void show_unit_info_b(uint8_t arg_0);
 extern void show_unit_info_c(uint8_t arg_0);
 extern void sorted_insert_bytes(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4);
-extern void sorted_insert_words(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4);
-extern int16_t sorted_list_reindex(uint8_t arg_0, uint8_t arg_1);
+extern void sorted_insert_words(uint16_t item_count, uint16_t keys_offset, uint16_t keys_segment, uint16_t data_offset, uint16_t data_segment);
+extern int16_t sorted_list_reindex(int16_t arg_0, uint8_t arg_1);
 extern uint16_t sound_buffer_read(uint16_t count_offset, uint16_t count_segment, uint16_t destination_offset, uint16_t destination_segment);
 extern int16_t sound_buffer_write(uint16_t count_offset, uint16_t count_segment, uint16_t source_offset, uint16_t source_segment);
 extern void sound_driver_tick(void);
@@ -1366,7 +1471,7 @@ extern uint16_t stack_fill_zero(void);
 extern uint16_t stack_measure_usage(void);
 extern int16_t stack_unwind(uint16_t offset, uint16_t segment);
 extern void start_sound_playback(uint16_t mode, uint16_t delay_low, uint16_t delay_high);
-extern uint8_t * strcpy(uint8_t * destination, uint8_t * source);
+extern char *strcpy(char *destination, const char *source);
 extern uint32_t string_token_inner_1821C(int16_t saved_dx, int16_t saved_ax, int16_t arg_06, int16_t arg_08);
 extern void strip_leading_whitespace(uint8_t * text);
 extern int16_t stub_return_minus_one(void);
@@ -1384,7 +1489,7 @@ extern int16_t timer_callback_inner_105F7(void);
 extern void trade_overlay_apply_credit(int16_t resource, int16_t nation, int16_t credit, int16_t mode);
 extern int16_t trade_overlay_compute_amount(int16_t value, int16_t nation, int16_t x, int16_t y);
 extern void trade_overlay_update_tile_display(int16_t x, int16_t y, int16_t flags, int16_t colony);
-extern int16_t transfer_cargo_to_unit(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
+extern int16_t transfer_cargo_to_unit(int16_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t translate_key_code(uint8_t arg_0);
 extern int16_t translate_scancode_to_ascii(uint8_t arg_0);
 extern void trim_trailing_whitespace(uint8_t * text);
@@ -1412,11 +1517,11 @@ extern void turn_prepare_independence(int16_t mode);
 extern int16_t uninstall_timer_isr(void);
 extern int16_t unit_info_append_text(uint8_t arg_0);
 extern int16_t unit_info_display_wait(uint8_t arg_0);
-extern int16_t unit_type_check_a(uint8_t arg_0);
-extern int16_t unit_type_check_b(uint8_t arg_0);
+extern int16_t unit_type_check_a(int16_t arg_0);
+extern int16_t unit_type_check_b(int16_t arg_0);
 extern int16_t unit_type_check_c(uint8_t arg_0);
 extern int16_t unlink_unit_from_chain(void);
-extern int16_t unlink_unit_from_tile(uint8_t arg_0);
+extern int16_t unlink_unit_from_tile(int16_t arg_0);
 extern int16_t update_colony_tile_owners(void);
 extern int16_t update_cursor_sprite(void);
 extern int16_t update_nation_treasury(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
@@ -1424,7 +1529,7 @@ extern int16_t update_palette_inner(void);
 extern void update_recruited_unit_location(int16_t unit_index);
 extern uint8_t * update_related_0DE26(uint8_t * text, int16_t character);
 extern int16_t update_trade_tile_display(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3);
-extern int16_t update_unit_field_02(uint8_t arg_0);
+extern int16_t update_unit_field_02(int16_t arg_0);
 extern int16_t update_viewport_position(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2);
 extern int16_t upload_vga_palette(uint8_t arg_0, uint8_t arg_1);
 extern int16_t validate_range(uint8_t arg_0, uint8_t arg_1);
@@ -2688,5 +2793,42 @@ extern void ovl_31_thunk_2FAE(int16_t arg_06, int16_t arg_08);
 extern void ovl_31_thunk_2FAE__far_1A1F_0FAE(int16_t arg_06, int16_t arg_08);
 extern uint32_t ovl_31_thunk_2FC6(void);
 extern uint32_t ovl_31_thunk_2FC6__far_1A1F_0FC6(void);
+
+/* ── Unified Canonical Shared DS Globals (single source of truth across all overlays) ── */
+extern struct NativeNation NativeNation[8];           /* DS:0x5AD6 (8 tribes: owner - 4) */
+extern struct Nation *current_nation;                 /* DS:0x84FC */
+extern struct Tribe *current_tribe;                   /* DS:0x8D4A */
+extern struct NativeNation *current_native_nation;    /* DS:0x8D4E */
+extern int16_t current_native_id;                     /* DS:0x8D52 */
+extern uint8_t cargo_price_bytes[4][16];              /* DS:0x84BC (cached Europe sell prices) */
+extern uint8_t session_flags;                         /* DS:0x5381 */
+#ifdef __CASM__
+extern uint8_t game_options_low;                      /* DS:0x5382 */
+extern uint8_t game_options_high;                     /* DS:0x5383 */
+#endif
+extern uint8_t hint_flags;                            /* DS:0x5386 */
+extern uint16_t debug_reveal;                         /* DS:0x53A2 */
+extern int8_t father_first_nation[25];                /* DS:0x53A9 */
+extern int16_t nation_peace_timer[4];                 /* DS:0x53C8 */
+extern int16_t rebel_percent_global;                  /* DS:0x53D0 */
+#define royal_nation display_lookup_secondary_index   /* DS:0x53D2 (REF King nation slot 0..3, -1 pre-war) */
+extern int16_t independence_ally;                     /* DS:0x53D4 */
+extern int16_t mercenary_nation;                      /* DS:0x53D6 */
+extern int16_t rebel_sentiment_decade;                /* DS:0x53D8 */
+extern int16_t royal_force_counts[4];                 /* DS:0x53DA ([0]=Reg,[1]=Cav,[2]=MoW,[3]=Art) */
+extern int16_t foreign_force_counts[4];               /* DS:0x53E2 ([0]=Reg,[1]=Cav,[2]=MoW,[3]=Art) */
+extern int16_t mercenary_force_counts[4];             /* DS:0x9E46 ([0]=Reg,[1]=Cav,[2]=unused,[3]=Art) */
+extern struct FoundingFatherRecord founding_fathers[25]; /* DS:0x9652 */
+extern uint8_t census_unit_type_counts[4][19];        /* DS:0x924C */
+extern uint8_t census_owned_colonies[8];              /* DS:0x9298 */
+extern uint8_t census_royal_credit[4];                /* DS:0x9408 */
+extern uint8_t census_colony_population_clamped[8];   /* DS:0x940C */
+extern uint8_t census_colonist_count[8];              /* DS:0x9410 */
+extern uint8_t census_ship_capacity[4];               /* DS:0x9414 */
+extern uint8_t census_ship_count[4];                  /* DS:0x9418 */
+extern int16_t census_total_attack_words[4];          /* DS:0x941C */
+extern uint8_t census_armed_ship_count[4];            /* DS:0x9424 */
+extern uint8_t census_active_attack_strength[4];      /* DS:0x942C */
+extern uint8_t event_flag_bytes[4];                   /* DS:0x540A */
 
 #endif /* COLONIZE_OVERLAY_STUBS_H */

@@ -143,6 +143,8 @@ export class FuncContext {
   // Set only by the function emitter for a directly first C body node.
   // Consumed by that C handler; never inferred across raw instructions.
   entryC = false;
+  // Opt-in v2 compact codegen flags (`compact=v2`) for migrated resident routines.
+  compactV2 = false;
   // Raw register imports are available only at explicit direct C boundaries.
   rawRegisterEntryC = false;
   // Raw successor proves these caller-saved words are overwritten before
@@ -170,7 +172,7 @@ export class FuncContext {
   // Strict whole-body ownership: no other meaningful raw or tag node.
   completeCBody = false;
 
-  constructor(name: string, params: string[], locals: string[], localBytesOverride = 0, returns = "", framed = true, savedRegs: string[] = [], incomingRegs: string[] = [], spillArgs: string[] = [], registerLocals: string[] = [], returnType?: ReturnType, explicitCallLayout?: CallLayout, farPointerReturn?: FarPointerReturnDeclaration, rawRegisterLocals: string[] = [], structPairReturn?: StructPairReturnDeclaration) {
+  constructor(name: string, params: string[], locals: string[], localBytesOverride = 0, returns = "", framed = true, savedRegs: string[] = [], incomingRegs: string[] = [], spillArgs: string[] = [], registerLocals: string[] = [], returnType?: ReturnType, explicitCallLayout?: CallLayout, farPointerReturn?: FarPointerReturnDeclaration, rawRegisterLocals: string[] = [], structPairReturn?: StructPairReturnDeclaration, allowWideArrays = false) {
     this.name = name;
     for (const decl of [...params,...locals]) {
       const fp = parseFunctionPointerDeclaration(decl);
@@ -183,7 +185,7 @@ export class FuncContext {
     this._paramVectors=paramLayout.vectors;
     this._paramStructPointers = paramLayout.structPointers;
     this._paramScalars = paramLayout.scalars;
-    this._layout = localLayout(name, locals, this.params, savedRegs);
+    this._layout = localLayout(name, locals, this.params, savedRegs, allowWideArrays);
     this.locals = this._layout.names;
     this.returns = returns;
     if(returnType && farPointerReturn) throw new Error(`${name}: conflicting scalar and far-pointer return declarations`);
@@ -682,7 +684,7 @@ export class CompileCtx {
       if (entry.addressSpace !== "far") continue;
       // Byte-pointee far globals retain the same four-byte DS pair ABI,
       // but are only accepted by lowerers that explicitly support them.
-      if (entry.type === "uint8*" || entry.type === "int8*") continue;
+      if (entry.type === "uint8*" || entry.type === "int8*" || entry.type === "uint8_t*" || entry.type === "int8_t*") continue;
       const pointer = this.farStructPointer(name);
       if (!pointer || !this.structIndex.has(pointer.structName))
         throw new Error(`unknown far struct pointer type for '${name}'`);

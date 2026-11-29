@@ -818,10 +818,10 @@ static void seg004_sorted_insert_words_impl(int16_t item_count, uint16_t *keys, 
 }
 
 /* ABI entry matching overlay_stubs.h (0x0CF8A). */
-void sorted_insert_words(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4) {
-    uint16_t *keys = (uint16_t *)dos_make_far_ptr((uint16_t)arg_2, (uint16_t)arg_1);
-    uint8_t *data = dos_make_far_ptr((uint16_t)arg_4, (uint16_t)arg_3);
-    seg004_sorted_insert_words_impl((int16_t)arg_0, keys, data);
+void sorted_insert_words(uint16_t item_count, uint16_t keys_offset, uint16_t keys_segment, uint16_t data_offset, uint16_t data_segment) {
+    uint16_t *keys = (uint16_t *)dos_make_far_ptr(keys_segment, keys_offset);
+    uint8_t *data = dos_make_far_ptr(data_segment, data_offset);
+    seg004_sorted_insert_words_impl((int16_t)item_count, keys, data);
 }
 
 /* Portable typed implementation of sorted_insert_bytes (0x0D050).

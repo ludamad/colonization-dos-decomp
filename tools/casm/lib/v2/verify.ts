@@ -137,6 +137,9 @@ function verifyOperands(inst: MirInst): void {
   if (inst.byteCopyParent && (inst.op !== "mov" || inst.operands.length !== 2 ||
       d?.kind !== "reg16" || s?.kind !== "reg16" || !REG16_LOW8[d.reg] || !REG16_LOW8[s.reg]))
     fail("VERIFY_INVALID_ENCODING", "byte parent copy requires two byte-addressable word registers", inst);
+  if (inst.byteIncParent && (inst.op !== "inc" || d?.kind !== "reg16" ||
+      !REG16_LOW8[d.reg] || inst.operands.length !== 1))
+    fail("VERIFY_INVALID_ENCODING", "byte parent increment requires an increment of a byte-addressable word register", inst);
   if ((inst.callPushedCs || inst.callRegisterBytes || inst.callStackArgBytes || inst.callDeferredCleanup !== undefined) && (inst.op !== "call" || !inst.callLayout))
     fail("VERIFY_INVALID_ENCODING", "call transfer metadata requires a declared call ABI", inst);
   if (inst.callDeferredCleanup !== undefined && (inst.callDeferredCleanup !== true ||
@@ -244,7 +247,8 @@ function buildCfg(mir: MirFunction): CheckedBlock[] {
       if (!labels.has(target)) fail("VERIFY_UNKNOWN_LABEL", `unknown jump table target '${target}'`);
     tableLabels.add(table.label);
   }
-  return mir.blocks.map((block, index) => {
+  let trailingPadding = false;
+  const cfg = mir.blocks.map((block, index) => {
     const insts: CheckedInst[] = [];
     const successors: number[] = [];
     let terminator: MirInst | undefined;
@@ -344,12 +348,33 @@ function buildCfg(mir: MirFunction): CheckedBlock[] {
       terminator.op === "loopz" || terminator.op === "loopnz" || terminator.op === "jcxz");
     if (!terminator || condTerm) {
       if (index + 1 >= mir.blocks.length) {
-        fail("VERIFY_FALLOFF_END", `block '${block.label}' falls off the function`, terminator);
-      }
-      successors.push(index + 1);
+        // A terminal dispatch may be followed by alignment bytes before
+        // its table. Accept only a nonempty, unreachable NOP-only block.
+        const prior = mir.blocks[index - 1]?.insts.at(-1);
+        const tableOperand = prior?.operands[0];
+        trailingPadding = !terminator && insts.length > 0 &&
+          prior?.op === "jmp" && tableOperand?.kind === "mem" &&
+          tableOperand.seg === "cs" && tableOperand.dispLabel !== undefined &&
+          tableLabels.has(tableOperand.dispLabel) &&
+          insts.every(({ inst }) => inst.op === "nop" && inst.operands.length === 0);
+        if (!trailingPadding)
+          fail("VERIFY_FALLOFF_END", `block '${block.label}' falls off the function`, terminator);
+      } else successors.push(index + 1);
     }
     return { label: block.label, insts, successors: [...new Set(successors)] };
   });
+  if (trailingPadding) {
+    const pending = [0], visited = new Set<number>();
+    while (pending.length) {
+      const index = pending.pop()!;
+      if (visited.has(index)) continue;
+      if (index === cfg.length - 1)
+        fail("VERIFY_FALLOFF_END", `block '${cfg[index].label}' falls off the function`);
+      visited.add(index);
+      pending.push(...cfg[index].successors);
+    }
+  }
+  return cfg;
 }
 
 const calleeSaved = ["bp", "si", "di"] as const;
@@ -661,7 +686,11 @@ function transferDefinitions(state: State, { inst, eff }: CheckedInst): void {
     }
     return;
   }
-  if (inst.byteCopyParent && inst.operands[0]?.kind === "reg16") {
+  if (inst.byteIncParent) for (const flag of eff.writesFlags) {
+    state.definedFlags.delete(flag);
+    state.clobberedFlags.add(flag);
+  }
+  if ((inst.byteCopyParent || inst.byteIncParent) && inst.operands[0]?.kind === "reg16") {
     const [lo, hi] = lanesOfReg(inst.operands[0].reg);
     state.definedLanes.add(lo);
     state.definedLanes.delete(hi);
@@ -677,8 +706,9 @@ function transferDefinitions(state: State, { inst, eff }: CheckedInst): void {
 
 function verifyUses(mir: MirFunction, state: State, { inst, eff }: CheckedInst): void {
   const typedString = inst.typedIntrinsic === "repne-scasb" || inst.typedIntrinsic === "lodsb" ||
-      inst.typedIntrinsic === "stosb" || inst.typedIntrinsic === "stosw";
-  if (typedString && state.dfDirection === "unknown")
+      inst.typedIntrinsic === "stosb" || inst.typedIntrinsic === "stosw" ||
+      inst.typedIntrinsic === "outsb" || inst.typedIntrinsic === "rep-outsb" || inst.typedIntrinsic === "insb";
+  if (typedString && !inst.abiClearDf && state.dfDirection === "unknown")
     fail("VERIFY_UNDEFINED_FLAGS","typed string operation requires a definitely established DF direction",inst);
   if (typedString && state.partialArgWords.size)
     fail("VERIFY_STACK_IMBALANCE", "unverifiable string access while byte argument padding is live", inst);
@@ -711,7 +741,7 @@ function verifyUses(mir: MirFunction, state: State, { inst, eff }: CheckedInst):
     const low = inst.op === "and" && dst?.kind === "reg16" &&
       ["ax", "bx", "cx", "dx"].includes(dst.reg) && mask?.kind === "imm" &&
       (mask.value & 0x00ff) === 0 ? lanesOfReg(dst.reg)[0] : undefined;
-    const padding = inst.byteArgumentPush && dst?.kind === "reg16" ? lanesOfReg(dst.reg)[1]
+    const padding = (inst.byteArgumentPush || inst.byteIncParent) && dst?.kind === "reg16" ? lanesOfReg(dst.reg)[1]
       : inst.byteCopyParent && mask?.kind === "reg16" ? lanesOfReg(mask.reg)[1] : undefined;
     for (const lane of eff.readsRegs) {
       if (lane === high || lane === low || lane === padding) continue;
@@ -739,7 +769,8 @@ function verifyUses(mir: MirFunction, state: State, { inst, eff }: CheckedInst):
   }
   if (eff.stackDelta === "return" && state.dfMayBeSet && mir.blocks.some(b=>b.insts.some(i=>
       i.op === "std" || i.typedIntrinsic === "std" || i.typedIntrinsic === "repne-scasb" || i.typedIntrinsic === "lodsb" ||
-      i.typedIntrinsic === "stosb" || i.typedIntrinsic === "stosw")))
+      i.typedIntrinsic === "stosb" || i.typedIntrinsic === "stosw" ||
+      i.typedIntrinsic === "outsb" || i.typedIntrinsic === "rep-outsb" || i.typedIntrinsic === "insb")))
     fail("VERIFY_UNDEFINED_FLAGS", "direction operations must restore clear DF on return", inst);
 }
 

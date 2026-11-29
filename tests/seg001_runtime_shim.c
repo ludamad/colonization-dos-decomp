@@ -15,6 +15,8 @@ uint16_t autumn = 0;
 int16_t best_adjacent_x = 0;
 int16_t best_adjacent_y = 0;
 uint8_t colony_ship_type[16 * 78]; /* 78-byte stride tribe/nation table (DS:0x5970) */
+struct NativeNation NativeNation[8];
+struct NativeNation *current_native_nation = &NativeNation[0];
 uint16_t current_colony_flag_id = 0;
 uint16_t current_colony_id_plus4 = 0;
 uint16_t current_colony_id = 0;
@@ -27,7 +29,7 @@ int16_t display_lookup_b_primary = 0;
 int16_t display_lookup_b_secondary = 0;
 int16_t display_lookup_primary_index = 0;
 int16_t display_lookup_secondary_index = 0;
-uint16_t game_options = 0;
+/* game_options / game_options_low / game_options_high live in g_dos_ds[0x5382..0x5383] */
 int16_t nation_display_words[4];
 int16_t nearest_colony_distance = 0;
 int16_t ocean_event_flag = 0;
@@ -96,8 +98,7 @@ struct CombatTerrainCost seg001_combat_terrain_cost[29];
 uint8_t seg001_unit_type_raw[28][14];
 
 uint8_t seg001_turn_ai_render_flags = 0;
-uint8_t seg001_turn_game_options_low = 0;
-uint8_t seg001_turn_game_options_high = 0;
+/* game_options_low / game_options_high live in g_dos_ds[0x5382..0x5383] */
 int16_t seg001_turn_active_nation_word = 0;
 int16_t seg001_turn_view_nation_word = 0;
 uint16_t seg001_turn_show_all_nations_word = 0;
@@ -218,7 +219,7 @@ void swap_word_ptrs(int16_t *a, int16_t *b) {
   *b = t;
 }
 
-int16_t random_in_range(uint8_t lo, uint8_t hi) { (void)hi; return (int16_t)lo; }
+int16_t random_in_range(int16_t lo, int16_t hi) { (void)hi; return lo; }
 void append_unit_type_format(uint8_t *buf, uint16_t id) { (void)buf; (void)id; }
 int16_t check_viewport_scroll(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
 int16_t dispatch_flag_action(uint8_t a) { (void)a; return 0; }

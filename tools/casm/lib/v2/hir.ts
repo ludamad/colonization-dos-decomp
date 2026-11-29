@@ -6,7 +6,7 @@ import { analyzeRegisterFlow, type FlowNode } from "../definite-assignment.ts";
 import type { HintTable } from "./hints.ts";
 import { failV2, type NodeId, type SourceSpan } from "./diagnostics.ts";
 import {
-  INT16_TYPE, UINT8_TYPE, UINT16_TYPE, UINT32_TYPE, VOID_TYPE, formatType, makePtrType, isFarPtrType, typesEqual, typeWidthBytes,
+  INT8_TYPE, INT16_TYPE, UINT8_TYPE, UINT16_TYPE, UINT32_TYPE, VOID_TYPE, formatType, makePtrType, isFarPtrType, typesEqual, typeWidthBytes,
   type AstExpr, type AstFunction, type AstLValue, type AstStmt, type BlockId,
   type CmpOp, type HirBinOp, type HirBlock, type HirBranchCond, type HirFunction,
   type HirIfMeta, type HirInst, type HirLoopMeta, type HirTerm, type HirVar,
@@ -91,8 +91,20 @@ memoryIntrinsic("dos_es_load8", [UINT16_TYPE], UINT8_TYPE);
 memoryIntrinsic("dos_es_load16", [UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_es_store8", [UINT16_TYPE, UINT8_TYPE], VOID_TYPE);
 memoryIntrinsic("dos_es_store16", [UINT16_TYPE, UINT16_TYPE], VOID_TYPE);
+memoryIntrinsic("dos_ss_load8", [UINT16_TYPE], UINT8_TYPE);
+memoryIntrinsic("dos_ss_load16", [UINT16_TYPE], UINT16_TYPE);
+memoryIntrinsic("dos_ss_store8", [UINT16_TYPE, UINT8_TYPE], VOID_TYPE);
+memoryIntrinsic("dos_ss_store16", [UINT16_TYPE, UINT16_TYPE], VOID_TYPE);
 memoryIntrinsic("dos_set_es", [UINT16_TYPE], VOID_TYPE);
 memoryIntrinsic("dos_set_ds", [UINT16_TYPE], VOID_TYPE);
+memoryIntrinsic("dos_push_ds", [], VOID_TYPE);
+memoryIntrinsic("dos_pop_ds", [], VOID_TYPE);
+memoryIntrinsic("dos_stack_push16", [UINT16_TYPE], VOID_TYPE);
+memoryIntrinsic("dos_stack_pop16", [], UINT16_TYPE);
+memoryIntrinsic("dos_ds_from_es", [], VOID_TYPE);
+memoryIntrinsic("dos_lds_ptr", [makePtrType(VOID_TYPE, false, "far")], UINT16_TYPE);
+memoryIntrinsic("dos_lds_es", [UINT16_TYPE], UINT16_TYPE);
+memoryIntrinsic("dos_lds_ds", [UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_ds_load16", [UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_get_ds", [], UINT16_TYPE);
 memoryIntrinsic("dos_get_ss", [], UINT16_TYPE);
@@ -107,26 +119,39 @@ memoryIntrinsic("dos_set_direction_flag", [], VOID_TYPE);
 memoryIntrinsic("dos_clear_direction_flag", [], VOID_TYPE);
 memoryIntrinsic("casm_repne_scasb", [UINT16_TYPE, UINT16_TYPE, UINT8_TYPE], UINT32_TYPE);
 memoryIntrinsic("casm_lodsb", [UINT16_TYPE], UINT32_TYPE);
+memoryIntrinsic("casm_lodsb8", [UINT16_TYPE], UINT32_TYPE);
 memoryIntrinsic("casm_stosb", [UINT16_TYPE, UINT8_TYPE], UINT16_TYPE);
 memoryIntrinsic("casm_stosw", [UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
+memoryIntrinsic("casm_outsb", [UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
+memoryIntrinsic("casm_rep_outsb", [UINT16_TYPE, UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
+memoryIntrinsic("casm_insb", [UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
+// Round an unsigned byte right shift with the last bit shifted out.
+// Count must be in 1..8 (the range defining the carry bit on x86).
+memoryIntrinsic("casm_shr_round8", [UINT8_TYPE, UINT16_TYPE], UINT8_TYPE);
 memoryIntrinsic("casm_adc16", [UINT16_TYPE, UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("casm_sbb16", [UINT16_TYPE, UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("casm_rcl16", [UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("casm_rcr16", [UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("casm_xchg16", [makePtrType(UINT16_TYPE), UINT16_TYPE], UINT16_TYPE);
+memoryIntrinsic("casm_xchg_al_ah", [UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_int86_ax", [UINT8_TYPE, UINT16_TYPE, UINT16_TYPE, UINT16_TYPE, UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_int_ax", [UINT8_TYPE, UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_alloc_paragraphs", [UINT16_TYPE], UINT16_TYPE);
 memoryIntrinsic("dos_free_block", [makePtrType(VOID_TYPE, false, "far")], INT16_TYPE);
 memoryIntrinsic("dos_resize_block", [makePtrType(VOID_TYPE, false, "far"), UINT16_TYPE], INT16_TYPE);
 memoryIntrinsic("dos_query_max_conventional_bytes", [], UINT32_TYPE);
+memoryIntrinsic("casm_make16", [UINT8_TYPE, UINT8_TYPE], UINT16_TYPE);
 memoryIntrinsic("casm_make32", [UINT16_TYPE, UINT16_TYPE], UINT32_TYPE);
 const sprint9IntrinsicNames: ReadonlySet<string> = new Set([
   "dos_set_direction_flag", "dos_clear_direction_flag", "casm_repne_scasb",
-  "casm_lodsb", "casm_stosb", "casm_stosw", "casm_adc16", "casm_sbb16",
-  "casm_rcl16", "casm_rcr16", "casm_xchg16", "dos_int86_ax", "dos_int_ax",
+  "casm_lodsb", "casm_lodsb8", "casm_stosb", "casm_stosw",
+  "casm_outsb", "casm_rep_outsb", "casm_insb",
+  "casm_shr_round8", "casm_adc16", "casm_sbb16",
+  "casm_rcl16", "casm_rcr16", "casm_xchg16", "casm_xchg_al_ah", "dos_int86_ax", "dos_int_ax",
   "dos_alloc_paragraphs", "dos_free_block", "dos_resize_block", "dos_query_max_conventional_bytes",
-  "casm_make32",
+  "casm_make16", "casm_make32",
+  "dos_ss_load8", "dos_ss_load16", "dos_ss_store8", "dos_ss_store16",
+  "dos_push_ds", "dos_pop_ds", "dos_stack_push16", "dos_stack_pop16", "dos_ds_from_es", "dos_lds_ptr", "dos_lds_es", "dos_lds_ds",
 ]);
 function rejectIntrinsicShadow(node: SourceNode, name: string): void {
   if (sprint9IntrinsicNames.has(name))
@@ -432,8 +457,10 @@ class Builder {
     // operands the ordering is identical to unsigned byte comparison.
     // Opted-out legacy bodies retain their historical instruction shape.
     if (!this.options?.preserveLegacyBodyEncoding && isComparison(op) &&
-        op !== "==" && op !== "!=" && typesEqual(left.type, UINT8_TYPE) && typesEqual(right.type, UINT8_TYPE))
-      return { left, right, operandType: UINT8_TYPE };
+        op !== "==" && op !== "!=" &&
+        ((typesEqual(left.type, UINT8_TYPE) && typesEqual(right.type, UINT8_TYPE)) ||
+         (typesEqual(left.type, INT8_TYPE) && typesEqual(right.type, INT8_TYPE))))
+      return { left, right, operandType: left.type };
     const common = usualArithmeticType(left.type.intType, right.type.intType);
     const operandType: V2Type = { kind: "int", intType: common };
     return { left: this.convert(left, operandType, synth), right: this.convert(right, operandType, synth), operandType };
@@ -521,7 +548,7 @@ class Builder {
     const layout = external ? this.makeLayout(expr, external.name, external.unprototyped ? args : external.params,
       external.regArgs ?? [], external.convention) : this.layout;
     const result = decl.returnType.kind === "void" ? undefined : this.reg(decl.returnType);
-    this.emit({ kind: "call", dst: result?.reg, callee: expr.callee, asmTarget: external?.asmTarget ?? expr.callee, ...(external?.farTarget ? { farTarget: external.farTarget } : {}), ...(external?.sameSegmentFar ? { sameSegmentFar: true } : {}), args: args.map(a => a.reg), argTypes: args.map(a => a.type), argNodeIds: expr.args.map(a => a.id), returnType: decl.returnType, callLayout: layout, origin: origin(expr) });
+    this.emit({ kind: "call", dst: result?.reg, callee: expr.callee, asmTarget: external?.asmTarget ?? expr.callee, ...(external?.farTarget ? { farTarget: external.farTarget } : {}), ...((external?.sameSegmentFar || (self && this.layout.returnKind === "far")) ? { sameSegmentFar: true } : {}), args: args.map(a => a.reg), argTypes: args.map(a => a.type), argNodeIds: expr.args.map(a => a.id), returnType: decl.returnType, callLayout: layout, origin: origin(expr) });
     return result;
   }
   private value(expr: AstExpr): Value {
@@ -606,8 +633,11 @@ class Builder {
         left.type.provenance === "far" || right.type.provenance === "far" ? "far" : left.type.provenance);
     } else return error(expr, "HIR_TYPE_ERROR", "incompatible conditional expression operands");
     const temporary = this.local(this.temporary(expr, type));
-    this.current = leftEnd; this.write(temporary, left, expr); this.jump(merge, expr);
-    this.current = rightEnd; this.write(temporary, right, expr); this.jump(merge, expr);
+    const armHint = (arm: AstExpr): NodeId | undefined =>
+      !this.options?.preserveLegacyBodyEncoding &&
+      this.hints?.peek("select", arm.id, "form") === "sub-zero" ? arm.id : undefined;
+    this.current = leftEnd; this.write(temporary, left, expr, armHint(expr.thenExpr)); this.jump(merge, expr);
+    this.current = rightEnd; this.write(temporary, right, expr, armHint(expr.elseExpr)); this.jump(merge, expr);
     this.current = merge;
     return this.read(temporary, expr);
   }

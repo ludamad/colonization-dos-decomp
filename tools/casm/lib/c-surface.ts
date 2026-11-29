@@ -322,7 +322,7 @@ const FUNC_KEYS = new Set([
   "addr", "seg", "size", "cc", "call-convention", "reg-args", "spill-args",
   "save-regs", "locals", "returns", "return-abi", "no-prologue", "frame-prologue",
   "overlay", "thunk", "note", "reg-locals", "raw-reg-locals", "far-offset-cache",
-  "label", "pad-after", "raw",
+  "label", "pad-after", "raw", "compact",
 ]);
 const STRUCT_KEYS = new Set(["size", "base", "count", "note"]);
 const FIELD_KEYS = new Set(["offset", "size", "type", "note"]);
@@ -636,6 +636,7 @@ export function tryParseCSurface(
   if (attrs.has("reg-locals")) children.push(leafTag("reg-locals", attrs.get("reg-locals")!, lineNum, fileName));
   if (attrs.has("raw-reg-locals")) children.push(leafTag("raw-reg-locals", attrs.get("raw-reg-locals")!, lineNum, fileName));
   if (attrs.has("far-offset-cache")) children.push(leafTag("far-offset-cache", attrs.get("far-offset-cache")!, lineNum, fileName));
+  if (attrs.has("compact")) children.push(leafTag("compact", attrs.get("compact")!, lineNum, fileName));
   if (attrs.has("note")) children.push(leafTag("note", attrs.get("note")!, lineNum, fileName));
 
   if (attrs.has("raw")) {

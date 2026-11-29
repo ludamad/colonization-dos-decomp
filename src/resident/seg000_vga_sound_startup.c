@@ -1253,10 +1253,10 @@ static int16_t seg000_render_scrollbar_list_impl(
 }
 
 int16_t render_scrollbar_list(
-    uint8_t current_x, uint8_t row_y, uint8_t extent, uint8_t item_spacing
+    int16_t current_x, int16_t row_y, int16_t extent, int16_t item_spacing
 ) {
     return seg000_render_scrollbar_list_impl(
-        (int16_t)current_x, (int16_t)row_y, (int16_t)extent, (int16_t)item_spacing);
+        current_x, row_y, extent, item_spacing);
 }
 
 /* 0x00FEA: Reset the queued scrollbar display list count to zero. */
@@ -2265,9 +2265,8 @@ static int16_t seg000_clamp_value_impl(int16_t minimum, int16_t value, int16_t m
     return value;
 }
 
-int16_t clamp_value(uint8_t minimum, uint8_t value, uint8_t maximum) {
-    return seg000_clamp_value_impl(
-        (int16_t)(int8_t)minimum, (int16_t)(int8_t)value, (int16_t)(int8_t)maximum);
+int16_t clamp_value(int16_t minimum, int16_t value, int16_t maximum) {
+    return seg000_clamp_value_impl(minimum, value, maximum);
 }
 
 /* 0x024EA: Swap two 16-bit signed integers through their pointers. */
@@ -2421,9 +2420,8 @@ static int16_t seg000_check_rect_contains_07E8_impl(int16_t x, int16_t y, int16_
     return 0;
 }
 
-int16_t check_rect_contains_07E8(uint8_t x, uint8_t y, uint8_t w, uint8_t h) {
-    return seg000_check_rect_contains_07E8_impl(
-        (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h);
+int16_t check_rect_contains_07E8(int16_t x, int16_t y, int16_t w, int16_t h) {
+    return seg000_check_rect_contains_07E8_impl(x, y, w, h);
 }
 
 /* 0x02748: Wrap `value` into [0, limit - 1] (negative -> limit - 1, >= limit -> 0). */

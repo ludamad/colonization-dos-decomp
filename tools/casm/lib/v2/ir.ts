@@ -600,8 +600,20 @@ export type HirInst =
         | "dos_es_load16"
         | "dos_es_store8"
         | "dos_es_store16"
+        | "dos_ss_load8"
+        | "dos_ss_load16"
+        | "dos_ss_store8"
+        | "dos_ss_store16"
         | "dos_set_es"
         | "dos_set_ds"
+        | "dos_push_ds"
+        | "dos_pop_ds"
+        | "dos_stack_push16"
+        | "dos_stack_pop16"
+        | "dos_ds_from_es"
+        | "dos_lds_ptr"
+        | "dos_lds_es"
+        | "dos_lds_ds"
         | "dos_ds_load16"
         | "dos_get_ds"
         | "dos_get_ss"
@@ -614,19 +626,26 @@ export type HirInst =
         | "dos_set_direction_flag"
         | "casm_repne_scasb"
         | "casm_lodsb"
+        | "casm_lodsb8"
         | "casm_stosb"
         | "casm_stosw"
+        | "casm_outsb"
+        | "casm_rep_outsb"
+        | "casm_insb"
+        | "casm_shr_round8"
         | "casm_adc16"
         | "casm_sbb16"
         | "casm_rcl16"
         | "casm_rcr16"
         | "casm_xchg16"
+        | "casm_xchg_al_ah"
         | "dos_int86_ax"
         | "dos_int_ax"
         | "dos_alloc_paragraphs"
         | "dos_free_block"
         | "dos_resize_block"
         | "dos_query_max_conventional_bytes"
+        | "casm_make16"
         | "casm_make32";
       readonly dst?: VReg;
       readonly args: readonly VReg[];
@@ -845,8 +864,20 @@ export type LirInst =
         | "dos_es_load16"
         | "dos_es_store8"
         | "dos_es_store16"
+        | "dos_ss_load8"
+        | "dos_ss_load16"
+        | "dos_ss_store8"
+        | "dos_ss_store16"
         | "dos_set_es"
         | "dos_set_ds"
+        | "dos_push_ds"
+        | "dos_pop_ds"
+        | "dos_stack_push16"
+        | "dos_stack_pop16"
+        | "dos_ds_from_es"
+        | "dos_lds_ptr"
+        | "dos_lds_es"
+        | "dos_lds_ds"
         | "dos_ds_load16"
         | "dos_get_ds"
         | "dos_get_ss"
@@ -859,19 +890,26 @@ export type LirInst =
         | "dos_set_direction_flag"
         | "casm_repne_scasb"
         | "casm_lodsb"
+        | "casm_lodsb8"
         | "casm_stosb"
         | "casm_stosw"
+        | "casm_outsb"
+        | "casm_rep_outsb"
+        | "casm_insb"
+        | "casm_shr_round8"
         | "casm_adc16"
         | "casm_sbb16"
         | "casm_rcl16"
         | "casm_rcr16"
         | "casm_xchg16"
+        | "casm_xchg_al_ah"
         | "dos_int86_ax"
         | "dos_int_ax"
         | "dos_alloc_paragraphs"
         | "dos_free_block"
         | "dos_resize_block"
         | "dos_query_max_conventional_bytes"
+        | "casm_make16"
         | "casm_make32";
       readonly dst?: Exclude<LirVal, { kind: "imm" }>;
       readonly dstHi?: Exclude<LirVal, { kind: "imm" }>;
@@ -945,6 +983,7 @@ export type LirInst =
       readonly args: readonly LirVal[];
       readonly registerArgTypes?: readonly V2Type[];
       readonly registerArgNodeIds?: readonly NodeId[];
+      readonly argNodeIds?: readonly (NodeId | undefined)[];
       readonly stackArgBytes?: readonly (1 | 2 | 4)[];
       readonly callLayout: CallLayout;
       readonly origin: Origin;
@@ -1061,7 +1100,8 @@ export interface LirFunction {
   readonly callLayout: CallLayout;
   readonly vars: readonly HirVar[];
   /** Maps any 4-byte HIR variable (32-bit int or far pointer) to its legalized 16-bit (lo, hi) pair. */
-  readonly wideVars?: ReadonlyMap<HirVarId, { readonly loVarId: HirVarId; readonly hiVarId: HirVarId; readonly declNodeId: NodeId }>;
+  readonly wideVars?: ReadonlyMap<HirVarId, { readonly loVarId: HirVarId; readonly hiVarId: HirVarId;
+    readonly declNodeId: NodeId; readonly farPointer?: boolean }>;
   /** Physical emission order of basic blocks (already reflects loop= and polarity= hints). */
   readonly blockOrder: readonly BlockId[];
   readonly blocks: ReadonlyMap<BlockId, LirBlock>;
@@ -1192,6 +1232,8 @@ export type MirOpcode =
   | "cmpsw"
   | "outsb"
   | "outsw"
+  | "insb"
+  | "insw"
   | "in"
   | "out"
   | "int"
@@ -1242,14 +1284,20 @@ export interface MirInst {
   readonly byteArgumentPush?: true;
   /** A word MOV between byte-addressable registers copying only the low byte; high byte is padding. */
   readonly byteCopyParent?: true;
+  /** A word INC used for a byte result; the high byte and arithmetic flags are not C values. */
+  readonly byteIncParent?: true;
   /** String op explicitly emitted without `cld` under DOS C ABI (`DF=0` invariant). */
   readonly abiClearDf?: true;
+  /** Link-time segment literal whose immediate word receives the DOS loader fixup. */
+  readonly relocatedSegment?: number;
+  /** Memory access explicitly emitted by `dos_ds_load16(imm)` inside a borrowed DS scope. */
+  readonly explicitDsAccess?: true;
   /** Declared return value byte width for `call` instructions (0=void, 1=AL, 2=AX, 4=DX:AX). */
   readonly callReturnBytes?: 0 | 1 | 2 | 4;
   /** Verified service-specific interrupt contract, never a generic INT escape. */
   readonly dosService?: "get-version" | "alloc-paragraphs" | "free-block" | "resize-block" | "query-max-paragraphs" | "int21" | "int10" | "int16" | "int1a" | "int33" | "int21-ax" | "int10-ax" | "int16-ax" | "int1a-ax" | "int33-ax";
   /** Exact physical instruction implementing a typed C primitive. */
-  readonly typedIntrinsic?: "repne-scasb" | "lodsb" | "stosb" | "stosw" | "adc16" | "sbb16" | "rcl16" | "rcr16" | "xchg16" | "std";
+  readonly typedIntrinsic?: "repne-scasb" | "lodsb" | "stosb" | "stosw" | "outsb" | "rep-outsb" | "insb" | "shr-round8" | "adc16" | "sbb16" | "rcl16" | "rcr16" | "xchg16" | "std";
   readonly origin?: Origin;
 }
 

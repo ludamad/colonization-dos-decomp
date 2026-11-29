@@ -21,7 +21,7 @@ function expectV2Error(fn: () => unknown, expectedPass: string, expectedCode: st
 }
 
 // 1. Schema sanity: compact orthogonal vocabulary, every key has one owning pass.
-assert(ALL_HINT_KEYS.length <= 16, `hint vocabulary should stay small, got ${ALL_HINT_KEYS.length}`);
+assert(ALL_HINT_KEYS.length <= 17, `hint vocabulary should stay small, got ${ALL_HINT_KEYS.length}`);
 for (const key of ALL_HINT_KEYS) {
   assert(HINT_SCHEMA[key].owner.length > 0);
   assert(HINT_SCHEMA[key].targets.length > 0);
