@@ -6657,7 +6657,14 @@ roll_profession:
   nation = (uint8_t *)europe_nation_record;
   ax_val = (uint8_t)nation[68];
   profession = ax_val;
+#ifdef __CASM__
   ax_val = /* @casm order=rtl */ ovl_04_thunk_1EDA__far_191F_0EDA((int16_t)(uintptr_t)&profession, 20);
+#else
+  {
+    uint16_t profession_u16 = (uint16_t)profession;
+    ax_val = shift_word_with_feedback(&profession_u16, 20);
+  }
+#endif
   nation = (uint8_t *)europe_nation_record;
   nation[68] = (uint8_t)ax_val;
   nation = (uint8_t *)europe_nation_record;

@@ -8458,9 +8458,15 @@ set_unit_index:
     unit_purchase_blocked = 1;
   }
   /* @casm form=imul */ record_offset = unit_index * 28;
+#ifdef __CASM__
   if ((ai_unit_flags_by_offset[(uint16_t)record_offset] & 32) != 0) {
     unit_purchase_blocked = 1;
   }
+#else
+  if (unit_index >= 0 && (ai_unit_flags_by_offset[(uint16_t)record_offset] & 32) != 0) {
+    unit_purchase_blocked = 1;
+  }
+#endif
   record_offset = nation;
   if (ai_nation_owned_colonies[record_offset] == 0) {
     unit_purchase_blocked = 0;

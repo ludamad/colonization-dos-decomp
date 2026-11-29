@@ -295,7 +295,7 @@ uint16_t seg001_turn_show_all_nations_word = 0;
 int16_t seg001_turn_forced_view_nation = -1;
 uint16_t seg001_turn_game_active_word = 1;
 uint16_t seg001_turn_display_word = 0;
-uint8_t seg001_colony_flag_high_table[8 * 78];
+uint8_t seg001_colony_flag_high_table[12 * 78];
 uint16_t seg001_table_2d_words[16 * 39];
 uint8_t seg001_cargo_price_accum[4][16];
 static uint8_t seg001_nation_price_state_buf[64];

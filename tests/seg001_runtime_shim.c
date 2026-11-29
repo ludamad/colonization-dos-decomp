@@ -106,7 +106,7 @@ int16_t seg001_turn_forced_view_nation = -1;
 uint16_t seg001_turn_game_active_word = 1;
 uint16_t seg001_turn_display_word = 0;
 
-uint8_t seg001_colony_flag_high_table[8 * 78];
+uint8_t seg001_colony_flag_high_table[12 * 78];
 uint16_t seg001_table_2d_words[16 * 39];
 uint8_t seg001_cargo_price_accum[4][16];
 static uint8_t seg001_nation_price_state_buf[64];
@@ -189,7 +189,7 @@ void seg001_bind_snapshot(DosSnapshot *snap) {
   seg001_turn_active_nation_word = (int16_t)active_nation;
   seg001_turn_view_nation_word   = (int16_t)view_nation;
   for (i = 0; i < 4 * 316; ++i) seg001_colony_flag_low_table[i] = ds[0x883CU + i];
-  for (i = 0; i < 8 * 78; ++i)  seg001_colony_flag_high_table[i] = ds[0x59D8U + i];
+  for (i = 0; i < 12 * 78; ++i) seg001_colony_flag_high_table[i] = ds[0x59D8U + i];
   for (i = 0; i < 29; ++i)      terrain_resource_table[i] = rd_i16_s(ds, 0x035AU + (uint32_t)i * 2UL);
 }
 
