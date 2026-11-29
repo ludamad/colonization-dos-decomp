@@ -56,7 +56,7 @@ AUTOPLAYER_SRCS := $(AUTOPLAYER_EXTRA_SRCS) $(CORE_GAME_SRCS)
 CORE_GAME_OBJS := $(patsubst %.c,out/test_obj/$(TEST_PROFILE)/%.o,$(CORE_GAME_SRCS))
 AUTOPLAYER_OBJS := $(patsubst %.c,out/test_obj/$(TEST_PROFILE)/%.o,$(AUTOPLAYER_SRCS))
 
-.PHONY: all compile-all autoplayer test test-release check-portable casm-test clean
+.PHONY: all compile-all autoplayer sdl test test-release check-portable casm-test clean
 
 all: check-portable compile-all autoplayer test casm-test
 
@@ -75,6 +75,22 @@ compile-all: $(ALL_OBJS)
 # Static portability audit (zero raw ptr casts, zero XML/CASM-GAP leftovers, clang compile check)
 check-portable:
 	@$(PYTHON) tools/check_portable_overlays.py $(ALL_C_MODULES)
+
+# Build interactive SDL2 DOS-recreation frontend (VGA Mode 13h, MADSPACK assets, GSOUND/COLDIG audio)
+SDL_CFLAGS ?= $(shell sdl2-config --cflags 2>/dev/null || pkg-config --cflags sdl2 2>/dev/null)
+SDL_LIBS   ?= $(shell sdl2-config --libs 2>/dev/null || pkg-config --libs sdl2 2>/dev/null)
+SDL_SRCS := \
+  src/platform/dos_sdl/dos_sdl_hw.c \
+  src/platform/dos_sdl/dos_sdl_assets.c \
+  src/platform/dos_sdl/dos_sdl_audio.c \
+  src/platform/dos_sdl/dos_sdl_main.c
+
+sdl:
+	@mkdir -p out
+	@$(CC) $(COMMON_CFLAGS) -O2 $(SDL_CFLAGS) -Isrc/platform/dos_sdl \
+	  $(SDL_SRCS) $(AUTOPLAYER_SRCS) \
+	  $(SDL_LIBS) -lm -o out/colonize_sdl
+	@echo "Built out/colonize_sdl (run: ./out/colonize_sdl --data-dir /path/to/COLONIZE)"
 
 # Build dual-mode autoplayer/fuzzer CLI (native C engine + DOSBox-X pipe mode)
 autoplayer: $(AUTOPLAYER_OBJS)
