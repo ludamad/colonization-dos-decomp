@@ -1501,7 +1501,10 @@ route_body:
 #ifdef __CASM__
     /* @casm seg=reuse form=no-cld */ casm_memcpy_words((uint16_t *)dst_off, (uint16_t *)saved_value, 37);
 #else
-    casm_memcpy_words(casm_ds_u16_ptr((uint16_t)(dst_off)), casm_ds_u16_ptr((uint16_t)(saved_value)), 37);
+    casm_memcpy_words(
+        (uint16_t *)(void *)dos_make_far_ptr(secondary_value, (uint16_t)dst_off),
+        (uint16_t *)(void *)dos_make_far_ptr(secondary_value, (uint16_t)saved_value),
+        37);
 #endif
     dos_pop_ds();
   }

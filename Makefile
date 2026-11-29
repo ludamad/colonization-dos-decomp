@@ -9,7 +9,7 @@ else
   COMP_WARN_FLAGS := -Wno-builtin-declaration-mismatch -Wno-implicit-function-declaration
 endif
 
-COMMON_CFLAGS := -std=c99 -O1 -g -Wall -Wextra \
+COMMON_CFLAGS := -std=c99 -O1 -g -fno-common -Wall -Wextra \
   -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable \
   -Wno-unused-but-set-variable -Wno-unused-label -Wno-sign-compare \
   $(COMP_WARN_FLAGS) \

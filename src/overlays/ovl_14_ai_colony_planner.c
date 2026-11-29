@@ -3338,7 +3338,11 @@ boost_valuable_output:
       score_weight += 4;
       if ((int16_t)turn < 50) goto calculate_weighted_output_score;
       int16_t loaded_record_offset = colony_nation;
+#ifdef __CASM__
       uint8_t table_byte = (uint8_t)nation_rebel_metric_bytes[loaded_record_offset];
+#else
+      uint8_t table_byte = (loaded_record_offset >= 0 && loaded_record_offset < 4) ? (uint8_t)nation_rebel_metric_bytes[loaded_record_offset] : 0;
+#endif
       loaded_record_offset = display_lookup_primary_index;
       if ((uint8_t)nation_rebel_metric_bytes[loaded_record_offset] > table_byte) goto calculate_weighted_output_score;
   }
@@ -3498,7 +3502,11 @@ calculate_production_score:
 compare_rebel_metric_low:
   {
       int16_t loaded_record_offset = colony_nation;
+#ifdef __CASM__
       uint8_t table_byte = (uint8_t)nation_rebel_metric_bytes[loaded_record_offset];
+#else
+      uint8_t table_byte = (loaded_record_offset >= 0 && loaded_record_offset < 4) ? (uint8_t)nation_rebel_metric_bytes[loaded_record_offset] : 0;
+#endif
       loaded_record_offset = display_lookup_primary_index;
       if ((uint8_t)nation_rebel_metric_bytes[loaded_record_offset] >= table_byte) goto compare_rebel_metric_high;
   }
@@ -3508,7 +3516,11 @@ compare_rebel_metric_low:
 compare_rebel_metric_high:
   {
       int16_t loaded_record_offset = colony_nation;
+#ifdef __CASM__
       uint8_t table_byte = (uint8_t)nation_rebel_metric_bytes[loaded_record_offset];
+#else
+      uint8_t table_byte = (loaded_record_offset >= 0 && loaded_record_offset < 4) ? (uint8_t)nation_rebel_metric_bytes[loaded_record_offset] : 0;
+#endif
       loaded_record_offset = display_lookup_primary_index;
       if ((uint8_t)nation_rebel_metric_bytes[loaded_record_offset] <= table_byte) goto check_nation_tax_rate;
   }
@@ -3786,7 +3798,11 @@ check_storage_construction:
         /* @casm form=dec */ --table_value;
         /* @casm form=dec */ --table_value;
         loaded_source_offset = colony_nation;
+#ifdef __CASM__
         /* @casm loc=cx init=uninit */ int16_t related_value = (uint8_t)nation_armed_ship_count_bytes[loaded_source_offset];
+#else
+        int16_t related_value = (loaded_source_offset >= 0 && loaded_source_offset < 4) ? (uint8_t)nation_armed_ship_count_bytes[loaded_source_offset] : 0;
+#endif
         if (table_value > related_value) goto try_storage_construction;
       }
       if ((int8_t)colony->population < 12) goto check_early_construction;
@@ -3835,10 +3851,11 @@ check_nation_ship_count:
       int16_t loaded_record_offset = colony_nation;
 #ifdef __CASM__
       loaded_record_offset <<= 4;
+      uint16_t a = (uint8_t)muskets_price_bytes[loaded_record_offset];
 #else
       loaded_record_offset = (int16_t)((uint16_t)loaded_record_offset << 4);
+      uint16_t a = (colony_nation >= 0 && colony_nation < 4) ? (uint8_t)muskets_price_bytes[loaded_record_offset] : 0;
 #endif
-      uint16_t a = (uint8_t)muskets_price_bytes[loaded_record_offset];
       {
         /* @casm loc=cl init=uninit */ uint8_t d = (uint8_t)difficulty;
         /* @casm loc=cx init=uninit */ uint16_t dw;
@@ -3886,10 +3903,11 @@ check_transport_construction:
       int16_t loaded_record_offset = colony_nation;
 #ifdef __CASM__
       loaded_record_offset <<= 4;
+      if (muskets_price_bytes[loaded_record_offset] < 4) goto check_storage_upgrade;
 #else
       loaded_record_offset = (int16_t)((uint16_t)loaded_record_offset << 4);
+      if (colony_nation < 0 || colony_nation >= 4 || muskets_price_bytes[loaded_record_offset] < 4) goto check_storage_upgrade;
 #endif
-      if (muskets_price_bytes[loaded_record_offset] < 4) goto check_storage_upgrade;
       struct Colony *colony = current_colony;
       if ((int8_t)colony->population < 4) goto check_storage_upgrade;
       if (colony->stock[CARGO_ORE] >= 40) goto try_colonial_transport_construction;
@@ -3993,15 +4011,25 @@ check_shipyard_construction:
   {
       int16_t nb = colony_nation;
       {
+#ifdef __CASM__
         uint8_t tb = nation_colonist_count_bytes[nb];
+#else
+        uint8_t tb = (nb >= 0 && nb < 4) ? nation_colonist_count_bytes[nb] : 0;
+#endif
         tb >>= 1;
         acc = tb;
       }
       {
         /* @casm loc=cx init=uninit */ uint16_t c;
+#ifdef __CASM__
         /* @casm form=sub-zero */ c = nation_owned_colony_count_bytes[nb];
         acc += c;
         c = nation_ship_capacity_bytes[nb];
+#else
+        c = (nb >= 0 && nb < 4) ? nation_owned_colony_count_bytes[nb] : 0;
+        acc += c;
+        c = (nb >= 0 && nb < 4) ? nation_ship_capacity_bytes[nb] : 0;
+#endif
         if (acc < (int16_t)c) goto check_warship_count;
       }
     order_transport_ship:
@@ -4013,12 +4041,21 @@ check_shipyard_construction:
   /* @casm branch=near */ goto begin_school_training;
     check_warship_count:
       nb = nb * 19;
+#ifdef __CASM__
       if (nation_warship_count_bytes[nb] != 0) goto check_ship_metric;
       nb = colony_nation;
       if (nation_armed_ship_count_bytes[nb] != 0) goto check_required_warship_count;
     check_ship_metric:
       nb = colony_nation;
       if (nation_armed_ship_count_bytes[nb] >= 4) goto check_required_warship_count;
+#else
+      if (nb >= 0 && nb < 4 * 19 && nation_warship_count_bytes[nb] != 0) goto check_ship_metric;
+      nb = colony_nation;
+      if (nb >= 0 && nb < 4 && nation_armed_ship_count_bytes[nb] != 0) goto check_required_warship_count;
+    check_ship_metric:
+      nb = colony_nation;
+      if (nb >= 0 && nb < 4 && nation_armed_ship_count_bytes[nb] >= 4) goto check_required_warship_count;
+#endif
   {
       uint8_t code = (/* @casm form=shared-call order=rtl */ encode_colony_order_veneer(16));
       cbx = current_colony;
@@ -4027,7 +4064,11 @@ check_shipyard_construction:
   /* @casm branch=near pad=nop */ goto begin_school_training;
     check_required_warship_count:
       nb = nb * 19;
+#ifdef __CASM__
       if (nation_warship_count_bytes[nb] >= 1) goto begin_artillery_census;
+#else
+      if (nb >= 0 && nb < 4 * 19 && nation_warship_count_bytes[nb] >= 1) goto begin_artillery_census;
+#endif
     order_warship:
   {
       uint8_t code = (/* @casm form=shared-call order=rtl */ encode_colony_order_veneer(17));
@@ -4100,19 +4141,31 @@ next_production_expansion:
   }
   {
       int16_t nb = colony_nation;
+#ifdef __CASM__
       uint8_t t = nation_armed_ship_count_bytes[nb];
+#else
+      uint8_t t = (nb >= 0 && nb < 4) ? nation_armed_ship_count_bytes[nb] : 0;
+#endif
       /* @casm loc=cl init=uninit */ uint8_t m = (uint8_t)-(int16_t)(t < 8);
       t -= 8;
       t &= m;
       t += 8;
       nb = nb * 19;
+#ifdef __CASM__
       if (/* @casm form=dir-rm */ nation_transport_count_bytes[nb] >= t) goto check_additional_ship_need;
+#else
+      if (nb >= 0 && nb < 4 * 19 && nation_transport_count_bytes[nb] >= t) goto check_additional_ship_need;
+#endif
   }
   /* @casm branch=near */ goto order_transport_ship;
 check_additional_ship_need:
   {
       int16_t loaded_record_offset = colony_nation;
+#ifdef __CASM__
       if (nation_armed_ship_count_bytes[loaded_record_offset] >= 8) goto check_population_bonus;
+#else
+      if (loaded_record_offset >= 0 && loaded_record_offset < 4 && nation_armed_ship_count_bytes[loaded_record_offset] >= 8) goto check_population_bonus;
+#endif
       /* @casm branch=near */ goto order_warship;
   }
 check_population_bonus:
@@ -4397,6 +4450,9 @@ check_final_horse_reserve:
   if ((int16_t)turn < 40) goto finish_colony_turn;
   acc = find_or_report_unit_at_tile(cbx->x, cbx->y);
   unit_index = acc;
+#ifndef __CASM__
+  if (acc < 0) goto finish_colony_turn;
+#endif
   {
       int16_t bx_value = acc * UNIT_STRIDE;
       /* @casm form=sub-zero */ bx_value = unit_type_bytes[bx_value];

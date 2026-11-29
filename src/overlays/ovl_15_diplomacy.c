@@ -1305,7 +1305,11 @@ check_origin_tile:
   if (unit_owner >= EUROPEAN_NATION_COUNT) goto native_wagon;
   {
     int16_t uoff = ax_val * UNIT_STRIDE;
+#ifdef __CASM__
     if (ovl15_unit_type_by_offset[uoff] == UNIT_TYPE_WAGON_TRAIN) goto european_wagon;
+#else
+    if (ax_val >= 0 && ovl15_unit_type_by_offset[uoff] == UNIT_TYPE_WAGON_TRAIN) goto european_wagon;
+#endif
   }
   /* @casm branch=near */ goto finish_visit;
 european_wagon:

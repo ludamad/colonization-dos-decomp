@@ -16,17 +16,17 @@ static const void *g_ptr_handles[MAX_NATIVE_PTR_HANDLES];
 static uint16_t g_ptr_handle_next = 0;
 
 uint8_t *casm_native_ds_ptr(uint16_t off) {
-  if (off >= 0x3144u && off < 0x5230u)
+  if (off >= 0x3144u && off < 0x5230u && (size_t)(off - 0x3144u) < sizeof(struct Unit) * DOS_MAX_UNITS)
     return ((uint8_t *)(void *)Unit) + (off - 0x3144u);
   if (off >= 0x5230u && off < 0x5230u + sizeof(struct UnitTypeProps) * 23u)
     return ((uint8_t *)(void *)UnitTypeProps) + (off - 0x5230u);
-  if (off >= 0x540Eu && off < 0x54ECu && off < 0x540Eu + sizeof(struct Player) * 4u)
+  if (off >= 0x540Eu && off < 0x54ECu && (size_t)(off - 0x540Eu) < sizeof(struct Player) * DOS_MAX_PLAYERS)
     return ((uint8_t *)(void *)Player) + (off - 0x540Eu);
-  if (off >= 0x54ECu && off < 0x5AD6u)
+  if (off >= 0x54ECu && off < 0x5AD6u && (size_t)(off - 0x54ECu) < sizeof(struct Tribe) * DOS_MAX_TRIBES)
     return ((uint8_t *)(void *)Tribe) + (off - 0x54ECu);
   if (off >= 0x5AD6u && off < 0x5D46u)
     return ((uint8_t *)(void *)NativeNation) + (off - 0x5AD6u);
-  if (off >= 0x5D46u && off < 0x8808u)
+  if (off >= 0x5D46u && off < 0x8808u && (size_t)(off - 0x5D46u) < sizeof(struct Colony) * DOS_MAX_COLONIES)
     return ((uint8_t *)(void *)Colony) + (off - 0x5D46u);
   if (off >= 0x8808u && off < 0x8808u + sizeof(struct Nation) * 4u)
     return ((uint8_t *)(void *)Nation) + (off - 0x8808u);
@@ -415,7 +415,10 @@ extern int16_t delete_unit_from_array(int16_t arg_0);
 int16_t remove_unit(int16_t unit_index) { return delete_unit_from_array(unit_index); }
 int16_t route_region_at(int16_t x, int16_t y) { return (int16_t)(screen_read_c(x, y) & 0x0Fu); }
 uint16_t route_name_count(uint8_t *s) { return s ? (uint16_t)strlen((const char *)s) : 0; }
-int16_t ov16_create_unit_kind(int16_t type, int16_t nation, int16_t x, int16_t y) { return create_unit(type, nation, x, y); }
+extern int16_t ovl_07_thunk_1A20__far_191F_0A20(uint16_t creation_kind, int16_t x, int16_t y, uint16_t owner, uint16_t creation_owner);
+int16_t ov16_create_unit_kind(uint8_t creation_kind, int16_t x, int16_t y, int16_t owner, uint16_t creation_owner) {
+  return ovl_07_thunk_1A20__far_191F_0A20((uint16_t)creation_kind, x, y, (uint16_t)owner, creation_owner);
+}
 int16_t euC_cp_create_unit(int16_t type, int16_t nation, int16_t x, int16_t y) { return create_unit(type, nation, x, y); }
 int16_t euD_assign_or_detach_unit(int16_t u, int16_t x, int16_t y) { (void)u; (void)x; (void)y; return 0; }
 int16_t euD_move_and_continue_unit(int16_t u, int16_t x, int16_t y) { return move_unit_to_tile(u, x, y); }

@@ -188,8 +188,8 @@ const uint8_t seg002_colony_lookup_error_msg[] = "COLONY LOOKUP ERR";
 uint16_t seg002_recruitment_gate_flag = 0;
 uint16_t seg002_assignment_food_gate = 0;
 uint16_t seg002_default_construction_name_id = 0;
-uint8_t seg002_terrain_penalty_table[29 * 16];
-uint8_t seg002_terrain_prod_table[29 * 16];
+uint8_t seg002_terrain_penalty_table[32 * 16];
+uint8_t seg002_terrain_prod_table[32 * 16];
 struct Seg002UnitTypeRecord seg002_unit_type_records[28];
 int16_t seg002_trade_active_nation_word = 0;
 uint8_t seg002_ai_cargo_weights[4 * 16];
@@ -198,11 +198,11 @@ static struct Seg002ColonyRow seg002_colony_row_storage;
 struct Seg002ColonyRow *seg002_current_colony_row = &seg002_colony_row_storage;
 uint32_t seg002_map_random_base = 0;
 uint16_t seg002_colony_tile_seed = 0;
-uint8_t seg002_nation_power_rank[4];
-uint8_t seg002_nation_aggression_a[4];
-uint8_t seg002_nation_aggression_b[4];
-uint8_t seg002_nation_diplomacy_a[64];
-uint8_t seg002_nation_diplomacy_b[128];
+uint8_t seg002_nation_power_rank[16];
+uint8_t seg002_nation_aggression_a[16];
+uint8_t seg002_nation_aggression_b[16];
+uint8_t seg002_nation_diplomacy_a[16 * 16];
+uint8_t seg002_nation_diplomacy_b[16 * 16];
 uint8_t seg002_wagon_train_count_by_nation[4 * 19];
 
 int16_t active_unit = -1;
@@ -1261,7 +1261,13 @@ void seg001_append_formatted_text_id(uint8_t *b, uint16_t id) { (void)b; (void)i
 void seg001_check_game_time(void) {}
 void seg001_display_wrapped_text(uint8_t *t) { (void)t; }
 void seg001_fill_display_surface(uint16_t a, uint16_t b, uint16_t c, uint16_t d, uint8_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
-int16_t seg001_lookup_native_context(int16_t x, int16_t y) { (void)x; (void)y; return -1; }
+int16_t seg001_lookup_native_context(int16_t x, int16_t y) {
+  int16_t i;
+  for (i = 0; i < (int16_t)tribe_count && i < DOS_MAX_TRIBES; ++i) {
+    if (Tribe[i].x == (uint8_t)x && Tribe[i].y == (uint8_t)y) return i;
+  }
+  return -1;
+}
 void seg001_present_display_rect(int16_t a, int16_t b, int16_t c, int16_t d, int16_t e, int16_t f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void seg001_tile_visitor_event_position(uint16_t a, uint16_t b, uint16_t c, int32_t d, int32_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 int16_t select_music_for_state(void) { return 0; }

@@ -243,7 +243,13 @@ void seg001_append_formatted_text_id(uint8_t *buf, uint16_t id) { (void)buf; (vo
 void seg001_check_game_time(void) {}
 void seg001_display_wrapped_text(uint8_t *text) { (void)text; }
 void seg001_fill_display_surface(uint16_t s0, uint16_t s1, uint16_t s2, uint16_t s3, uint8_t c) { (void)s0; (void)s1; (void)s2; (void)s3; (void)c; }
-int16_t seg001_lookup_native_context(int16_t x, int16_t y) { (void)x; (void)y; return -1; }
+int16_t seg001_lookup_native_context(int16_t x, int16_t y) {
+  int16_t i;
+  for (i = 0; i < (int16_t)tribe_count && i < DOS_MAX_TRIBES; ++i) {
+    if (Tribe[i].x == (uint8_t)x && Tribe[i].y == (uint8_t)y) return i;
+  }
+  return -1;
+}
 void seg001_present_display_rect(int16_t a, int16_t b, int16_t c, int16_t d, int16_t e, int16_t f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void seg001_tile_visitor_event_position(uint16_t a, uint16_t b, uint16_t c, int32_t d, int32_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 int16_t turn_overlay_dialog(uint8_t *d) { (void)d; return 0; }
