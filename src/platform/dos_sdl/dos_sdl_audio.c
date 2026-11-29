@@ -225,7 +225,7 @@ static int parse_gsound(const char *data_dir) {
       if (len == 0 || off + len > g_coldig_size) break;
       g_sfx[g_sfx_count].offset = off;
       g_sfx[g_sfx_count].length = len;
-      g_sfx[g_sfx_count].rate_hz = (i < 5) ? 19050u : 11025u;
+      g_sfx[g_sfx_count].rate_hz = 11025u;
       ++g_sfx_count;
     }
   }

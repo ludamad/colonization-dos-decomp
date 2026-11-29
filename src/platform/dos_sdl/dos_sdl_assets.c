@@ -247,8 +247,8 @@ void dos_ss_free(DosSpriteSheet *ss) {
   memset(ss, 0, sizeof(*ss));
 }
 
-void dos_ss_blit_clipped(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y,
-                         int clip_x0, int clip_y0, int clip_x1, int clip_y1) {
+static void ss_blit_internal(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y,
+                             int clip_x0, int clip_y0, int clip_x1, int clip_y1, int mask_zero_only) {
   int idx;
   const DosSpriteEntry *ent;
   const uint8_t *src;
@@ -280,7 +280,6 @@ void dos_ss_blit_clipped(const DosSpriteSheet *ss, int sprite_id_1based, int x, 
     if (cmd == 0xFFu) {
       continue;
     } else if (cmd == 0xFDu) {
-      /* Pure RLE row mode (matches seg004_blit_sprite_clipped_impl) */
       while (src < src_end) {
         uint8_t run_len = *src++;
         uint8_t pixel;
@@ -290,13 +289,13 @@ void dos_ss_blit_clipped(const DosSpriteSheet *ss, int sprite_id_1based, int x, 
         while (run_len--) {
           int px = x + col;
           if (pixel != 0xFDu && py >= clip_y0 && py < clip_y1 && px >= clip_x0 && px < clip_x1) {
-            dos_vga_ram[py * DOS_VGA_W + px] = pixel;
+            uint8_t *dst = &dos_vga_ram[py * DOS_VGA_W + px];
+            if (!mask_zero_only || *dst == 0u) *dst = pixel;
           }
           ++col;
         }
       }
     } else {
-      /* Mixed literal + 0xFE RLE row mode */
       while (src < src_end) {
         uint8_t tok = *src++;
         if (tok == 0xFFu) break;
@@ -308,20 +307,32 @@ void dos_ss_blit_clipped(const DosSpriteSheet *ss, int sprite_id_1based, int x, 
           while (run_len--) {
             int px = x + col;
             if (pixel != 0xFDu && py >= clip_y0 && py < clip_y1 && px >= clip_x0 && px < clip_x1) {
-              dos_vga_ram[py * DOS_VGA_W + px] = pixel;
+              uint8_t *dst = &dos_vga_ram[py * DOS_VGA_W + px];
+              if (!mask_zero_only || *dst == 0u) *dst = pixel;
             }
             ++col;
           }
         } else {
           int px = x + col;
           if (tok != 0xFDu && py >= clip_y0 && py < clip_y1 && px >= clip_x0 && px < clip_x1) {
-            dos_vga_ram[py * DOS_VGA_W + px] = tok;
+            uint8_t *dst = &dos_vga_ram[py * DOS_VGA_W + px];
+            if (!mask_zero_only || *dst == 0u) *dst = tok;
           }
           ++col;
         }
       }
     }
   }
+}
+
+void dos_ss_blit_clipped(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y,
+                         int clip_x0, int clip_y0, int clip_x1, int clip_y1) {
+  ss_blit_internal(ss, sprite_id_1based, x, y, clip_x0, clip_y0, clip_x1, clip_y1, 0);
+}
+
+void dos_ss_blit_masked_zero(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y,
+                             int clip_x0, int clip_y0, int clip_x1, int clip_y1) {
+  ss_blit_internal(ss, sprite_id_1based, x, y, clip_x0, clip_y0, clip_x1, clip_y1, 1);
 }
 
 void dos_ss_blit(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y) {
@@ -380,6 +391,75 @@ void dos_pik_blit(const DosPikImage *img, int dst_x, int dst_y) {
     if (dx0 + cw > DOS_VGA_W) cw = DOS_VGA_W - dx0;
     if (cw <= 0) continue;
     memcpy(dos_vga_ram + py * DOS_VGA_W + dx0, img->pixels + r * img->width + sx0, (size_t)cw);
+  }
+}
+
+void dos_pik_blit_sub(const DosPikImage *img, int dst_x, int dst_y,
+                      int src_x, int src_y, int w, int h) {
+  int r;
+  if (!img || !img->loaded || !img->pixels || w <= 0 || h <= 0) return;
+  for (r = 0; r < h; ++r) {
+    int py = dst_y + r;
+    int sy = src_y + r;
+    int c;
+    if (py < 0 || py >= DOS_VGA_H) continue;
+    if (sy < 0) sy = ((sy % img->height) + img->height) % img->height;
+    else if (sy >= img->height) sy %= img->height;
+    for (c = 0; c < w; ++c) {
+      int px = dst_x + c;
+      int sx = src_x + c;
+      if (px < 0 || px >= DOS_VGA_W) continue;
+      if (sx < 0) sx = ((sx % img->width) + img->width) % img->width;
+      else if (sx >= img->width) sx %= img->width;
+      dos_vga_ram[py * DOS_VGA_W + px] = img->pixels[sy * img->width + sx];
+    }
+  }
+}
+
+void dos_pik_tile_rect(const DosPikImage *img, int dst_x, int dst_y, int w, int h) {
+  dos_pik_blit_sub(img, dst_x, dst_y, dst_x, dst_y, w, h);
+}
+
+void dos_vga_shade_rect(int x, int y, int w, int h, uint8_t target_color, int mix_pct) {
+  int r, c;
+  uint32_t tc = dos_vga_argb[target_color];
+  int tr = (int)((tc >> 16) & 0xFFu);
+  int tg = (int)((tc >> 8) & 0xFFu);
+  int tb = (int)(tc & 0xFFu);
+  uint8_t lut[256];
+  int i;
+  if (mix_pct <= 0) return;
+  if (mix_pct >= 100) {
+    dos_vga_fill_rect(x, y, w, h, target_color);
+    return;
+  }
+  for (i = 0; i < 256; ++i) {
+    uint32_t sc = dos_vga_argb[i];
+    int sr = (int)((sc >> 16) & 0xFFu);
+    int sg = (int)((sc >> 8) & 0xFFu);
+    int sb = (int)(sc & 0xFFu);
+    int nr = (sr * (100 - mix_pct) + tr * mix_pct) / 100;
+    int ng = (sg * (100 - mix_pct) + tg * mix_pct) / 100;
+    int nb = (sb * (100 - mix_pct) + tb * mix_pct) / 100;
+    int best = i, best_d = 1 << 30, j;
+    for (j = 0; j < 256; ++j) {
+      uint32_t pc = dos_vga_argb[j];
+      int dr = (int)((pc >> 16) & 0xFFu) - nr;
+      int dg = (int)((pc >> 8) & 0xFFu) - ng;
+      int db = (int)(pc & 0xFFu) - nb;
+      int d = dr * dr + dg * dg + db * db;
+      if (d < best_d) { best_d = d; best = j; }
+    }
+    lut[i] = (uint8_t)best;
+  }
+  for (r = 0; r < h; ++r) {
+    int py = y + r;
+    if (py < 0 || py >= DOS_VGA_H) continue;
+    for (c = 0; c < w; ++c) {
+      int px = x + c;
+      if (px < 0 || px >= DOS_VGA_W) continue;
+      dos_vga_ram[py * DOS_VGA_W + px] = lut[dos_vga_ram[py * DOS_VGA_W + px]];
+    }
   }
 }
 
@@ -472,6 +552,16 @@ void dos_font_draw(const DosFont *font, int x, int y, const char *text,
     }
     cx += w;
   }
+}
+
+void dos_font_draw_outlined(const DosFont *font, int x, int y, const char *text,
+                            uint8_t fg, uint8_t outline) {
+  if (!text) return;
+  dos_font_draw(font, x - 1, y,     text, outline, outline, outline);
+  dos_font_draw(font, x + 1, y,     text, outline, outline, outline);
+  dos_font_draw(font, x,     y - 1, text, outline, outline, outline);
+  dos_font_draw(font, x,     y + 1, text, outline, outline, outline);
+  dos_font_draw(font, x,     y,     text, fg,      fg,      fg);
 }
 
 /* ── Compact Built-in 5x7 Fallback Font (used when no .FF data files are loaded) ── */

@@ -64,7 +64,7 @@ out/obj/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	@$(CC) $(OBJ_CFLAGS) -c $< -o $@
 
-out/test_obj/$(TEST_PROFILE)/%.o: %.c
+out/test_obj/$(TEST_PROFILE)/%.o: %.c tests/trade_route_harness.h
 	@mkdir -p $(dir $@)
 	@$(CC) $(TEST_CFLAGS) -c $< -o $@
 
@@ -168,3 +168,16 @@ casm-test:
 
 clean:
 	@rm -rf out
+
+# Unsanitized FFI library and debugger-friendly native differential executable.
+DIFF_BRIDGE := tools/diff_check/viceroy_diff_bridge.c
+DIFF_EXT := $(if $(filter Darwin,$(shell uname -s)),dylib,so)
+.PHONY: diff-lib diff-step
+diff-lib: out/libviceroy_diff.$(DIFF_EXT)
+diff-step: out/diff_step
+out/libviceroy_diff.$(DIFF_EXT): $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/viceroy_diff_bridge.h tests/trade_route_harness.h
+	@mkdir -p out
+	$(CC) $(COMMON_CFLAGS) -fPIC -shared $(CORE_GAME_SRCS) $(DIFF_BRIDGE) -o $@
+out/diff_step: $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/diff_step_main.c tools/diff_check/viceroy_diff_bridge.h tests/trade_route_harness.h
+	@mkdir -p out
+	$(CC) $(COMMON_CFLAGS) -O0 $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/diff_step_main.c -o $@

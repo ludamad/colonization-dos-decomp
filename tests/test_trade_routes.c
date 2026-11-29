@@ -493,7 +493,7 @@ static int test_ocean_travel_duration_and_magellan_flag(void) {
   ASSERT_EQ(choose_ocean_travel_duration(ship, 55, 30), 2, "high roll with >=3 ships gives duration 2");
 
   /* With Ferdinand Magellan (nation bit flag 5), storm delay is suppressed! */
-  tr_spies.nation_bit_flags[3] = (1U << 5);
+  Nation[3].father_flag_bytes[0] = (1U << 5);
   ASSERT_EQ(choose_ocean_travel_duration(ship, 55, 30), 1, "Magellan suppresses crossing delay to 1");
   return 0;
 }

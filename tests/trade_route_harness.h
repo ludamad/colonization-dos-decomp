@@ -122,7 +122,6 @@ typedef struct TradeRouteSpies {
   int boycott_override_response; /* 1 = allow override, 0 = deny */
   int force_goto_dir;            /* -2 = automatic pathfinder, 0..8 = forced dir */
   int force_random_roll;         /* <0 = deterministic default, >=0 = forced value */
-  uint16_t nation_bit_flags[4];  /* e.g. bit 5 = Ferdinand Magellan */
 } TradeRouteSpies;
 
 extern TradeRouteSpies tr_spies;

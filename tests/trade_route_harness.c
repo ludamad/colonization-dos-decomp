@@ -667,11 +667,11 @@ static void tr_sync_route_ptrs(void) {
 /* Real seg002.c external callback bridges */
 int16_t buildable_tile_is_ocean(uint8_t x, uint8_t y) { return check_tile_is_ocean(x, y); }
 int16_t cargo_score_father_flag(uint8_t nation, uint8_t bit_idx) { return get_nation_bit_flag(nation, bit_idx); }
-int16_t get_tile_data(uint8_t x, uint8_t y) { return get_terrain_type_ex(x, y); }
+int16_t get_tile_data(uint8_t x, uint8_t y) { return screen_read_a(x, y); }
 uint8_t get_tile_flags(uint8_t x, uint8_t y) { return screen_read_b(x, y); }
 int16_t init_colony_iteration(uint8_t x, uint8_t y) { return find_unit_at_tile((int16_t)x, (int16_t)y); }
 int16_t get_next_colony_index(int16_t u) { return get_unit_next_link(u); }
-uint16_t get_terrain_type_index(uint8_t t) { return (uint16_t)t; }
+uint16_t get_terrain_type_index(uint8_t t) { return decode_packed_byte(t); }
 int16_t get_nation_unit_type_simple(int16_t occ) {
   return (occ >= 0 && occ < 25) ? (int16_t)player_status_table[occ] : 0;
 }
@@ -1015,14 +1015,13 @@ int16_t random_in_range(int16_t lo, int16_t hi) {
 }
 
 int16_t get_nation_bit_flag(uint8_t nation, uint8_t bit_idx) {
-  if (nation >= 4U || bit_idx >= 40U) return 0;
-  if ((Nation[nation].father_flag_bytes[bit_idx >> 3] & (uint8_t)(1U << (bit_idx & 7U))) != 0U) {
-    return 1;
-  }
-  if (bit_idx < 16U) {
-    return (int16_t)((tr_spies.nation_bit_flags[nation] >> bit_idx) & 1U);
-  }
-  return 0;
+  /* DOS checks the signed byte before nation validation and returns the mask,
+   * not a normalized boolean. Index the packed record as bytes, as DOS does. */
+  if ((int8_t)bit_idx < 0) return 1;
+  if (nation >= 4U) return 0;
+  const uint8_t *record = (const uint8_t *)&Nation[nation];
+  return record[offsetof(struct Nation, father_flag_bytes) + (bit_idx >> 3)] &
+         (1U << (bit_idx & 7U));
 }
 
 int16_t seg001_calc_tile_distance(int16_t dx, int16_t dy) {
@@ -1090,7 +1089,11 @@ int16_t call_chain_0062_020E(uint8_t id) { (void)id; return 0; }
 void call_palette_update(uint16_t a) { (void)a; }
 int16_t check_viewport_scroll(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
 void copy_screen_to_vga(uint8_t a) { (void)a; }
-int16_t decode_sound_flags(uint16_t a) { (void)a; return 0; }
+void (*g_dos_sound_hook)(uint16_t sound_id) = NULL;
+int16_t decode_sound_flags(uint16_t a) {
+  if (g_dos_sound_hook) g_dos_sound_hook(a);
+  return 0;
+}
 int16_t dispatch_flag_action(uint8_t a) { (void)a; return 0; }
 int16_t dispatch_table_2DBA(uint8_t a) { (void)a; return 0; }
 int16_t display_and_wait(uint8_t a) { (void)a; return 0; }
@@ -1457,6 +1460,9 @@ static void tr_bind_live_snap(void) {
   for (i = 0; i < 29; ++i) {
     terrain_resource_table[i] = rd_i16_t(ds, 0x035AU + (uint32_t)i * 2UL);
     seg001_combat_terrain_cost[i].cost = ds[0x2F77UL + (uint32_t)i * 16UL];
+  }
+  for (i = 0; i < 8 * 78; ++i) {
+    colony_ship_type[i] = ds[0x5AD8UL + (uint32_t)i];
   }
 
   tr_zero(ovl18_trade_routes, sizeof(ovl18_trade_routes));

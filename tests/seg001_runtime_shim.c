@@ -179,6 +179,9 @@ void seg001_bind_snapshot(DosSnapshot *snap) {
     seg001_combat_terrain_cost[i].cost = ds[base + 0x00U];
   }
 
+  /* Hydrate the packed nation records used by the DS bitmap helper. */
+  for (i = 0; i < 4 * 316; ++i) g_dos_ds[0x8808U + i] = ds[0x8808U + i];
+
   /* Hydrate scalars & tables */
   resource_seed = rd_i16_s(ds, 0x0190U);
   year          = rd_u16_s(ds, 0x5376U);
@@ -227,7 +230,12 @@ void drain_AE7_queue(void) {}
 int16_t draw_fill_offscreen(uint8_t color) { (void)color; return 0; }
 int16_t find_colony_at_coords_validated(uint8_t x, uint8_t y) { (void)x; (void)y; return -1; }
 int16_t get_cursor_position(int16_t *ox, int16_t *oy) { if (ox) *ox = 0; if (oy) *oy = 0; return 0; }
-int16_t get_nation_bit_flag(uint8_t a, uint8_t b) { (void)a; (void)b; return 0; }
+int16_t get_nation_bit_flag(uint8_t nation, uint8_t bit_idx) {
+  if ((int8_t)bit_idx < 0) return 1;
+  if (nation >= 4U) return 0;
+  return g_dos_ds[0x880F + 316U * nation + (bit_idx >> 3)] &
+         (1U << (bit_idx & 7U));
+}
 uint32_t get_timer_count_indirect(void) { return 0; }
 int16_t init_display_and_redraw(void) { return 0; }
 void notify_flag_mirror(uint16_t c, int16_t a, int16_t b, int16_t m) { (void)c; (void)a; (void)b; (void)m; }

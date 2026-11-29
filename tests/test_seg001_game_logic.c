@@ -25,7 +25,13 @@ int main(int argc, char **argv) {
   int forest_tiles = 0;
 
   int from_file = dos_snapshot_load_or_synthetic(dump_path, &snap);
+  /* Exercise raw mask semantics using known bits from the bound snapshot. */
+  snap.ds[0x880F + 1] = 0x80;
   seg001_bind_snapshot(&snap);
+  CHECK(get_nation_bit_flag(0, 15) == 128, "nation bit returns raw mask");
+  CHECK(get_nation_bit_flag(0, 14) == 0, "unset nation bit returns zero");
+  CHECK(get_nation_bit_flag(4, 15) == 0, "out-of-range nation returns zero");
+  CHECK(get_nation_bit_flag(4, 255) == 1, "negative bit precedes nation validation");
   printf("Running seg001 game-logic tests on %s\n", from_file ? dump_path : "<synthetic>");
 
   /* 1. Bounds check (real seg001 check_bounds_2d) */

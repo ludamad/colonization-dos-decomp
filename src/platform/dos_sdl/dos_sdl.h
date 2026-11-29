@@ -132,6 +132,8 @@ void dos_ss_free(DosSpriteSheet *ss);
 void dos_ss_blit(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y);
 void dos_ss_blit_clipped(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y,
                          int clip_x0, int clip_y0, int clip_x1, int clip_y1);
+void dos_ss_blit_masked_zero(const DosSpriteSheet *ss, int sprite_id_1based, int x, int y,
+                             int clip_x0, int clip_y0, int clip_x1, int clip_y1);
 
 /* ── PIK Image (*.PIK) ── */
 typedef struct {
@@ -146,6 +148,10 @@ typedef struct {
 int  dos_pik_load(const char *data_dir, const char *filename, DosPikImage *out);
 void dos_pik_free(DosPikImage *img);
 void dos_pik_blit(const DosPikImage *img, int dst_x, int dst_y);
+void dos_pik_blit_sub(const DosPikImage *img, int dst_x, int dst_y,
+                      int src_x, int src_y, int w, int h);
+void dos_pik_tile_rect(const DosPikImage *img, int dst_x, int dst_y, int w, int h);
+void dos_vga_shade_rect(int x, int y, int w, int h, uint8_t target_color, int mix_pct);
 
 /* ── MicroProse 2bpp Bitmap Font (*.FF) + Built-in 5x7 Fallback ── */
 typedef struct {
@@ -163,6 +169,8 @@ void dos_font_free(DosFont *font);
 int  dos_font_measure(const DosFont *font, const char *text);
 void dos_font_draw(const DosFont *font, int x, int y, const char *text,
                    uint8_t fg, uint8_t shadow, uint8_t hi);
+void dos_font_draw_outlined(const DosFont *font, int x, int y, const char *text,
+                            uint8_t fg, uint8_t outline);
 void dos_draw_text_5x7(int x, int y, const char *text, uint8_t fg, int shadow_color);
 
 /* ── Audio & Music Engine (GSOUND.COL 32-track GM synth + COLDIG.BIN PCM SFX) ── */

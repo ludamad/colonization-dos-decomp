@@ -310,7 +310,9 @@ int16_t get_nation_bit_flag(uint8_t nation_id, uint8_t bit_index) {
     if (nation_id >= 4) {
         return 0;
     }
-    uint8_t byte_value = Nation[nation_id].father_flag_bytes[signed_bit >> 3];
+    /* DOS indexes the packed record, including bytes following the bitmap. */
+    const uint8_t *record = (const uint8_t *)&Nation[nation_id];
+    uint8_t byte_value = record[offsetof(struct Nation, father_flag_bytes) + (signed_bit >> 3)];
     uint8_t mask = (uint8_t)(1u << (signed_bit & 7));
     return (int16_t)(byte_value & mask);
 }
