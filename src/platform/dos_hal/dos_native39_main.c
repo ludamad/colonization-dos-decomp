@@ -43,12 +43,46 @@ extern void redraw_entire_map(int16_t present);
 extern void draw_minimap(int16_t present, int16_t nation);
 extern void copy_map_to_display(void);
 
+static int dir_has_viceroy(const char *dir) {
+    char p[512];
+    FILE *fp;
+    if (!dir || !dir[0]) return 0;
+    snprintf(p, sizeof(p), "%s/VICEROY.EXE", dir);
+    fp = fopen(p, "rb");
+    if (fp) { fclose(fp); return 1; }
+    snprintf(p, sizeof(p), "%s/viceroy.exe", dir);
+    fp = fopen(p, "rb");
+    if (fp) { fclose(fp); return 1; }
+    return 0;
+}
+
+static const char *auto_discover_data_dir(char *buf, size_t bufsz) {
+    const char *env = getenv("COLONIZE_DATA_DIR");
+    const char *home = getenv("HOME");
+    const char *cands[4];
+    int i;
+    if (env && dir_has_viceroy(env)) return env;
+    cands[0] = ".";
+    cands[1] = "../colonize/var/live-game";
+    cands[2] = "data";
+    cands[3] = NULL;
+    for (i = 0; cands[i]; ++i) {
+        if (dir_has_viceroy(cands[i])) return cands[i];
+    }
+    if (home && home[0]) {
+        snprintf(buf, bufsz, "%s/sources/colonize/var/live-game", home);
+        if (dir_has_viceroy(buf)) return buf;
+    }
+    return ".";
+}
+
 int main(int argc, char **argv) {
-    const char *data_dir = ".";
+    const char *data_dir = NULL;
     const char *memdump = NULL;
     const char *screenshot = NULL;
     const char *keys_csv = NULL;
-    const char *mode = "map";
+    const char *mode = NULL;
+    char auto_dir_buf[512];
     int timeout_sec = 0;
     DosSdlConfig cfg;
     int i;
@@ -72,6 +106,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--headless") == 0) cfg.headless = 1;
         else if (strcmp(argv[i], "--no-audio") == 0) cfg.no_audio = 1;
     }
+    if (!mode) mode = memdump ? "map" : "boot";
+    if (!data_dir) data_dir = auto_discover_data_dir(auto_dir_buf, sizeof(auto_dir_buf));
     s_alarm_screenshot = screenshot;
     if (timeout_sec > 0) alarm((unsigned int)timeout_sec);
     if (keys_csv) dos_hal_set_scripted_keys(keys_csv, screenshot);

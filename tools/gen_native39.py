@@ -67,6 +67,12 @@ KNOWN_DS_OFFSETS = {
     "Ovl01UnitRow": 0x3144,
     "Ovl01UnitTypeDesc": 0x5230,
     "Ovl01ProfessionName": 0x8EA2,
+    # Authoritative DS offsets where portable upper-half comments in seg003 drifted:
+    "seg003_turn_display_word": 0x53C6,
+    "seg003_unit_render_show_all": 0x53A2,
+    "seg003_unit_render_view_nation": 0x5396,
+    "seg003_save_write_mode": 0x2176,
+    "seg003_save_read_mode": 0x2186,
 }
 
 # Explicit manual overrides for seg000/seg001/seg003 named external wrappers
@@ -103,10 +109,15 @@ EXPLICIT_FUNC_MAP = {
     "seg001_append_formatted_text_id": "call_chain_0062_11B4",
     "seg001_display_wrapped_text": "display_wrapped_text",
     "ov25_option_delimiter": "ov25_scan_option_delimiter",
+    "seg002_indoor_production_code": "cargo_type_jump_dispatch",
+    "seg002_map_tile_lookup": "dispatch_key_code",
+    "seg002_report_error": "run_game_dialog",
     "ov25_validate_area_local": "ov25_validate_map_area",
+    "ov25_slot_type_from_word": "seg005_runtime_lookup_slot_type",
 }
 
 HOST_ONLY_DATA = {
+    "g_dos_ram",
     "seg001_map_layer_a",
     "seg001_map_layer_b",
     "seg001_map_layer_c",
@@ -201,6 +212,15 @@ HAL_OVERRIDE_FUNCS = {
     "ovl20_puts",
     "seg000_print_prompt_ext",
     "ovl30_open_stream",
+    "ovl30_open_stream_words",
+    "ov06_load_father_sprite",
+    "ov22_load_woodcut_sprite",
+    "portrait_load_cached_resource",
+    "report_load_score_sprite",
+    "royal_load_sprite",
+    "parse_binary_digits",
+    "ov25_open_map_file",
+    "ovl20_open_cache",
     "ovl24_open_formatted_filename",
     "ovl29_open_diagnostic_stream",
     "crt_dos_open",
@@ -218,6 +238,7 @@ HAL_OVERRIDE_FUNCS = {
     "allocate_terrain_sprite_sheet",
     "ovl27_load_named_resource_local",
     "ovl27_resource_loader_local",
+    "seg000_copy_vga_blit_ext",
     "ovl27_load_from_arena_entry",
     "format_copy_string_words",
     "format_join_path_words",
@@ -623,12 +644,144 @@ def emit_packed_viceroy_types():
         "#pragma pack(push, 1)\nstruct OverlayMemoryCursor {",
     ).replace(
         "#endif",
-        "#pragma pack(pop)\n#endif",
+        "#pragma pack(pop)\n"
+        "extern void *dos_hal_read_far_slot(uint16_t ds_off);\n"
+        "extern void *dos_hal_read_near_slot(uint16_t ds_off);\n"
+        "extern uint8_t *casm_native_ds_ptr(uint16_t off);\n"
+        "#endif",
     )
     out_p = os.path.join(OUT_DIR, "viceroy_types_packed.h")
     with open(out_p, "w") as f:
         f.write(src)
     return out_p
+
+
+# Read-only DS-aliased pointer globals that must read live from g_dos_ds
+# (because other modules write their 16-bit/32-bit offset/segment words in DGROUP).
+LIVE_DS_FAR_SLOTS = {
+    "ov25_terrain_storage": 0x015C,
+    "ov25_feature_storage": 0x0160,
+    "ov25_auxiliary_storage": 0x0164,
+    "seg001_map_layer_a": 0x015C,
+    "seg001_map_layer_b": 0x0160,
+    "seg001_map_layer_c": 0x0164,
+    "seg001_map_layer_d": 0x0168,
+    "seg003_palette_anim_data": 0x036E,
+    "ovl02_sprite_sheet_083e": 0x083E,
+    "ovl05_sprite_table": 0x083E,
+    "panel_sprite_bytes": 0x083E,
+    "panel_sprite_metrics": 0x083E,
+    "seg000_sprite_entries": (0x083E, 54),
+    "sprite_resource": 0x083E,
+    "debug_dialog_ptr": 0x0896,
+    "menu_dialog": 0x0896,
+    "europe_font_metrics_89e": 0x089E,
+    "font_height_ptr": 0x089E,
+    "ov25_normal_font": 0x089E,
+    "ovl02_font_metrics_89e": 0x089E,
+    "ovl05_font_89e": 0x089E,
+    "panel_font": 0x089E,
+    "pedia_font": 0x089E,
+    "seg000_normal_font_data": 0x089E,
+    "europe_font_metrics_268a": 0x268A,
+    "ov25_dialog_font": 0x268A,
+    "ovl05_font_268a": 0x268A,
+    "seg000_text_buffer_base": 0x2D42,
+}
+
+LIVE_DS_NEAR_SLOTS = {
+    "minimap_texture": 0x082C,
+    "panel_pattern": 0x082C,
+    "seg000_tile_overlay_b": 0x082C,
+    "seg000_tile_overlay_a": 0x082E,
+    "ovl10_pattern": 0x14BA,
+    "seg000_dialog_pattern_surface": 0x14BA,
+    "dialog_background_tile": 0x1F6C,
+    "ovl01_selected_colony": 0x8542,
+    "panel_current_colony_detail": 0x8542,
+    "report_colony": 0x8542,
+    "current_colony_row_ptr_u8": 0x8D4E,
+    "current_native_nation": 0x8D4E,
+    "ovl05_native_row": 0x8D4E,
+    "ovl17_current_tribe_row": 0x8D4E,
+}
+
+
+def rewrite_live_ds_ptr_slots(txt):
+    """Replace extern declarations of read-only DS-backed pointer globals with
+    macros that read the live seg:off (far) or DS:off (near) value from g_dos_ds."""
+    changed = False
+
+    def _repl(m):
+        nonlocal changed
+        ty, sym = m.group(1).strip(), m.group(2)
+        bias = 0
+        if sym in LIVE_DS_FAR_SLOTS:
+            spec = LIVE_DS_FAR_SLOTS[sym]
+            off, bias = spec if isinstance(spec, tuple) else (spec, 0)
+            reader = "dos_hal_read_far_slot"
+        elif sym in LIVE_DS_NEAR_SLOTS:
+            spec = LIVE_DS_NEAR_SLOTS[sym]
+            off, bias = spec if isinstance(spec, tuple) else (spec, 0)
+            reader = "dos_hal_read_near_slot"
+        else:
+            return m.group(0)
+        clean_ty = re.sub(r'\b(?:__far|far|__near|near)\b', '', ty).strip()
+        clean_ty = re.sub(r'\s+', ' ', clean_ty)
+        changed = True
+        if bias:
+            return f"#define {sym} (({clean_ty})((uint8_t *){reader}(0x{off:04X}u) + {bias}u))"
+        return f"#define {sym} (({clean_ty}){reader}(0x{off:04X}u))"
+
+    new_txt = re.sub(
+        r'^extern\s+([^;{}=()]+?\*)\s*([A-Za-z_][A-Za-z0-9_]*)\s*;',
+        _repl,
+        txt,
+        flags=re.M,
+    )
+    return new_txt, changed
+
+
+def rewrite_raw_ds_casts(txt):
+    """Rewrite 16-bit DS-offset integer-to-pointer casts
+    `(T *)(uintptr_t)(uint16_t)EXPR` into `(T *)casm_native_ds_ptr((uint16_t)(EXPR))`."""
+    pat = re.compile(r'\(([^()]*?\*)\)\s*\(uintptr_t\)\s*\(uint16_t\)\s*')
+    if not pat.search(txt):
+        return txt, False
+    out = []
+    i = 0
+    n = len(txt)
+    changed = False
+    while i < n:
+        m = pat.search(txt, i)
+        if not m:
+            out.append(txt[i:])
+            break
+        j = m.end()
+        if txt[j:].startswith("(far_uintptr_t)"):
+            out.append(txt[i:j])
+            i = j
+            continue
+        out.append(txt[i:m.start()])
+        pty = m.group(1)
+        if j < n and txt[j] == '(':
+            depth = 1
+            k = j + 1
+            while k < n and depth > 0:
+                if txt[k] == '(':
+                    depth += 1
+                elif txt[k] == ')':
+                    depth -= 1
+                k += 1
+            expr = txt[j:k]
+        else:
+            km = re.match(r'[A-Za-z_0-9]+(?:(?:->|\.)[A-Za-z_0-9]+)*', txt[j:])
+            k = j + (km.end() if km else 0)
+            expr = txt[j:k]
+        out.append(f"({pty})casm_native_ds_ptr((uint16_t)({expr}))")
+        changed = True
+        i = k
+    return "".join(out), changed
 
 
 def rewrite_far_uintptr_ops(txt):
@@ -705,6 +858,33 @@ def rewrite_far_uintptr_ops(txt):
     return txt, True
 
 
+def find_ds_symbol_collisions(srcs):
+    """Find extern data symbols declared at different @casm-mem DS addresses in different modules."""
+    sym_addrs = {}
+    for fn in srcs:
+        base = os.path.basename(fn)[:-2]
+        txt = open(fn, errors="replace").read()
+        for m in re.finditer(
+            r'/\*\s*@casm-mem\s+addr=0x([0-9a-fA-F]+)[^*]*\*/\s*extern\s+[^;]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[[^\]]*\])*\s*;',
+            txt,
+            re.S,
+        ):
+            addr = int(m.group(1), 16)
+            sym = m.group(2)
+            sym_addrs.setdefault(sym, {}).setdefault(addr, set()).add(base)
+    # Map (module_base, sym) -> disambiguated_name for any symbol with >1 distinct DS address
+    remap = {}
+    extra_ds = {}
+    for sym, amap in sym_addrs.items():
+        if len(amap) > 1:
+            for addr, mods in amap.items():
+                mangled = f"{sym}__ds_{addr:04X}"
+                extra_ds[mangled] = addr
+                for mod in mods:
+                    remap[(mod, sym)] = mangled
+    return remap, extra_ds
+
+
 def compile_37_modules(obj_dir):
     from concurrent.futures import ThreadPoolExecutor
     os.makedirs(obj_dir, exist_ok=True)
@@ -714,6 +894,7 @@ def compile_37_modules(obj_dir):
         + glob.glob(os.path.join(DECOMP_ROOT, "src/overlays/*.c"))
     )
     srcs = [s for s in srcs if "seg006_" not in s and "seg007_" not in s]
+    ds_collision_remap, _ = find_ds_symbol_collisions(srcs)
 
     def build(s):
         base = os.path.basename(s)[:-2]
@@ -721,7 +902,350 @@ def compile_37_modules(obj_dir):
         src_to_compile = s
         txt = open(s, errors="replace").read()
         modified = False
+        # Disambiguate any @casm-mem symbol whose name collides with a different DS offset in another module.
+        for (mod, sym), mangled in ds_collision_remap.items():
+            if mod == base:
+                txt = re.sub(rf'\b{re.escape(sym)}\b', mangled, txt)
+                modified = True
+        if base == "seg000_vga_sound_startup":
+            # Honor the caller's gfx_struct surface descriptor (e.g. sample_sprite_color stack buffer).
+            txt = (
+                txt.replace(
+                    "    struct Seg000SurfaceDesc surf = seg000_back_surface;\n"
+                    "    (void)gfx_struct;\n"
+                    "    seg000_copy_tile_16x16_impl(\n"
+                    "        dos_make_far_ptr(src_seg, src_off), (int16_t)(int8_t)tile_index,\n"
+                    "        &surf, (int16_t)gfx_x, (int16_t)gfx_y);",
+                    "    const struct Seg000SurfaceDesc *surf = (gfx_struct != 0)\n"
+                    "        ? (const struct Seg000SurfaceDesc *)casm_native_ds_ptr((uint16_t)gfx_struct)\n"
+                    "        : &seg000_back_surface;\n"
+                    "    seg000_copy_tile_16x16_impl(\n"
+                    "        dos_make_far_ptr(src_seg, src_off), (int16_t)(int8_t)tile_index,\n"
+                    "        surf, (int16_t)gfx_x, (int16_t)gfx_y);",
+                )
+                .replace(
+                    "    struct Seg000SurfaceDesc surf = seg000_back_surface;\n"
+                    "    (void)gfx_struct;\n"
+                    "    seg000_copy_tile_16x16_masked_impl(\n"
+                    "        dos_make_far_ptr(src_seg, src_off), (int16_t)(int8_t)tile_index,\n"
+                    "        &surf, (int16_t)gfx_x, (int16_t)gfx_y);",
+                    "    const struct Seg000SurfaceDesc *surf = (gfx_struct != 0)\n"
+                    "        ? (const struct Seg000SurfaceDesc *)casm_native_ds_ptr((uint16_t)gfx_struct)\n"
+                    "        : &seg000_back_surface;\n"
+                    "    seg000_copy_tile_16x16_masked_impl(\n"
+                    "        dos_make_far_ptr(src_seg, src_off), (int16_t)(int8_t)tile_index,\n"
+                    "        surf, (int16_t)gfx_x, (int16_t)gfx_y);",
+                )
+            )
+            modified = True
+        if base == "seg003_ui_input_sprites":
+            txt = (
+                "extern void dos_hal_pump_vsync_timer(void);\n"
+                "extern uint8_t g_dos_ram[];\n"
+                + txt.replace(
+                    "extern uint8_t seg003_vga_scratch_a[96];",
+                    "#define seg003_vga_scratch_a (g_dos_ram + 0xAFF00u)",
+                )
+                .replace(
+                    "extern uint8_t seg003_vga_scratch_b[96];",
+                    "#define seg003_vga_scratch_b (g_dos_ram + 0xAFD50u)",
+                )
+                .replace(
+                    "uint32_t get_vsync_timer_count(void) {\n",
+                    "uint32_t get_vsync_timer_count(void) {\n    dos_hal_pump_vsync_timer();\n",
+                )
+                .replace(
+                    "uint32_t get_game_timer_count(void) {\n",
+                    "uint32_t get_game_timer_count(void) {\n    dos_hal_pump_vsync_timer();\n",
+                )
+            )
+            modified = True
+        if base == "ovl_26_save_load_setup":
+            txt = (
+                txt.replace(
+                    "working_value = (uint16_t)(uintptr_t)&palette;",
+                    "working_value = casm_native_ptr_to_ds16(&palette);",
+                )
+                .replace(
+                    "dos_make_far_ptr(dos_get_ss(), (uint16_t)(uintptr_t)palette_ptr)",
+                    "dos_make_far_ptr(dos_get_ss(), casm_native_ptr_to_ds16(palette_ptr))",
+                )
+                .replace(
+                    "save_stream_offset, 1, 0,",
+                    "casm_native_ptr_to_ds16((void *)save_stream_offset), 1, 0,",
+                )
+                .replace(
+                    "load_stream_offset, 1, 0,",
+                    "casm_native_ptr_to_ds16((void *)load_stream_offset), 1, 0,",
+                )
+                .replace(
+                    "write_save_signature(startup_save_signature_text, save_stream_offset)",
+                    "write_save_signature(startup_save_signature_text, casm_native_ptr_to_ds16((void *)save_stream_offset))",
+                )
+            )
+            modified = True
+        if "dos_make_far_ptr(dos_get_ss(), (uint16_t)(uintptr_t)" in txt:
+            txt = txt.replace(
+                "dos_make_far_ptr(dos_get_ss(), (uint16_t)(uintptr_t)",
+                "dos_make_far_ptr(dos_get_ss(), casm_native_ptr_to_ds16(",
+            )
+            # Close the added parenthesis before the matching ')' of dos_make_far_ptr
+            out_s = []
+            idx_s = 0
+            needle = "dos_make_far_ptr(dos_get_ss(), casm_native_ptr_to_ds16("
+            while True:
+                pos = txt.find(needle, idx_s)
+                if pos < 0:
+                    out_s.append(txt[idx_s:])
+                    break
+                out_s.append(txt[idx_s:pos + len(needle)])
+                k = pos + len(needle)
+                depth = 2  # outer dos_make_far_ptr + inner casm_native_ptr_to_ds16
+                while k < len(txt) and depth > 1:
+                    if txt[k] == "(":
+                        depth += 1
+                    elif txt[k] == ")":
+                        depth -= 1
+                    k += 1
+                # k now points just past the ')' that originally closed dos_make_far_ptr
+                out_s.append(txt[pos + len(needle):k - 1] + "))")
+                idx_s = k
+            txt = "".join(out_s)
+            modified = True
+        if base == "ovl_01_main_loop":
+            # Forward register-passed unit argument in AX to seg001 host wrappers.
+            txt = (
+                "extern int16_t seg001_reg_ax;\n"
+                + txt.replace(
+                    "    int16_t unit = active_unit;\n"
+                    "    if (/* @casm form=or */ check_unit_is_attackable() == 0) goto advance_unit;",
+                    "    int16_t unit = active_unit;\n"
+                    "    seg001_reg_ax = unit;\n"
+                    "    if (/* @casm form=or */ check_unit_is_attackable() == 0) goto advance_unit;",
+                )
+                .replace(
+                    "    int16_t unit = active_unit;\n"
+                    "    if (/* @casm form=or */ check_unit_is_attackable() != 0) goto process_selection;",
+                    "    int16_t unit = active_unit;\n"
+                    "    seg001_reg_ax = unit;\n"
+                    "    if (/* @casm form=or */ check_unit_is_attackable() != 0) goto process_selection;",
+                )
+                .replace(
+                    "  if (/* @casm form=or */ check_unit_can_be_damaged() != 0) goto activate_single;",
+                    "  seg001_reg_ax = top_unit;\n"
+                    "  if (/* @casm form=or */ check_unit_can_be_damaged() != 0) goto activate_single;",
+                )
+            )
+            modified = True
+        if base == "ovl_02_colony_screen":
+            txt = (
+                "extern int16_t seg001_reg_ax;\n"
+                + txt.replace(
+                    "  if (/* @casm form=or */ check_unit_can_be_damaged() != 0) {\n"
+                    "    active_unit = unit;\n"
+                    "  }",
+                    "  seg001_reg_ax = unit;\n"
+                    "  if (/* @casm form=or */ check_unit_can_be_damaged() != 0) {\n"
+                    "    active_unit = unit;\n"
+                    "  }",
+                )
+            )
+            modified = True
+        if base == "ovl_07_unit_movement":
+            txt = (
+                "extern int16_t seg001_reg_ax;\n"
+                + txt.replace(
+                    "        working_value = destination_chain;\n"
+                    "        if (/* @casm form=or */ check_unit_can_be_damaged() != 0) {",
+                    "        working_value = destination_chain;\n"
+                    "        seg001_reg_ax = destination_chain;\n"
+                    "        if (/* @casm form=or */ check_unit_can_be_damaged() != 0) {",
+                )
+            )
+            modified = True
+        if base == "ovl_12_native_ai_trade":
+            txt = (
+                "extern int16_t seg001_reg_ax, seg001_reg_dx;\n"
+                + txt.replace(
+                    "    /* @casm loc=ax */ int16_t loaded_value = idx;\n"
+                    "    value = check_unit_is_vulnerable();",
+                    "    /* @casm loc=ax */ int16_t loaded_value = idx;\n"
+                    "    seg001_reg_ax = loaded_value;\n"
+                    "    value = check_unit_is_vulnerable();",
+                )
+                .replace(
+                    "    a = unit_index;\n"
+                    "    radius = 6;\n"
+                    "    explore_unit_visibility();",
+                    "    a = unit_index;\n"
+                    "    radius = 6;\n"
+                    "    seg001_reg_ax = a;\n"
+                    "    seg001_reg_dx = radius;\n"
+                    "    explore_unit_visibility();",
+                )
+            )
+            modified = True
+        if base == "ovl_10_menu_bar":
+            # In ovl10_find_group / ovl10_hit_test_menu / ovl10_mouse_select_group, `grp`
+            # holds a 16-bit DS-relative offset loaded by dos_lds_es/dos_lds_ds; read fields
+            # via dos_ds_load{8,16}. Also restore DS to dos_get_ss() (DOS_HAL_DS_SEG=0x237E),
+            # never the hardcoded 1994 EXE DGROUP segment 0x1b5a!
+            txt = (
+                txt.replace(
+                    "MENU_RESIDENT_DATA_SEGMENT = 0x1b5a",
+                    "MENU_RESIDENT_DATA_SEGMENT = 0x237e",
+                )
+                .replace(
+                    "first_off = (uint8_t *)(uintptr_t)(uint16_t)(far_uintptr_t)first;",
+                    "first_off = first;",
+                )
+                .replace(
+                    "if (/* @casm form=dir-rm */ grp->id == (uint16_t)work) {",
+                    "if (dos_ds_load16((uint16_t)((uint16_t)(uintptr_t)grp + 10)) == (uint16_t)work) {",
+                )
+                .replace(
+                    "  work = grp->left;\n  work += grp->label_width;",
+                    "  work = (int16_t)dos_ds_load16((uint16_t)((uint16_t)(uintptr_t)grp + 2));\n"
+                    "  work += (int16_t)dos_ds_load16((uint16_t)((uint16_t)(uintptr_t)grp + 4));",
+                )
+                .replace(
+                    "if ((((uint8_t *)grp)[12] & MENU_GROUP_DISABLED) != 0) goto advance;",
+                    "if ((dos_ds_load8((uint16_t)((uint16_t)(uintptr_t)grp + 12)) & MENU_GROUP_DISABLED) != 0) goto advance;",
+                )
+                .replace(
+                    "*(uint8_t *)(uintptr_t)ptr &= MENU_ENABLE_MASK;",
+                    "dos_ds_store8(ptr, (uint8_t)(dos_ds_load8(ptr) & MENU_ENABLE_MASK));",
+                )
+                .replace(
+                    "*(uint8_t *)(uintptr_t)ptr &= MENU_ITEM_SHOW_MASK;",
+                    "dos_ds_store8(ptr, (uint8_t)(dos_ds_load8(ptr) & MENU_ITEM_SHOW_MASK));",
+                )
+                .replace(
+                    "if ((*(uint8_t *)(uintptr_t)ptr & MENU_ITEM_HIDDEN) == 0) {",
+                    "if ((dos_ds_load8(ptr) & MENU_ITEM_HIDDEN) == 0) {",
+                )
+                .replace(
+                    "ovl10_copy_split((uint16_t)(uintptr_t)separator, dos_get_ds(), (uint16_t)(uintptr_t)suffix, dos_get_ds())",
+                    "ovl10_copy_split(dos_ptr_to_off(separator), dos_ptr_to_seg(separator), dos_ptr_to_off(suffix), dos_ptr_to_seg(suffix))",
+                )
+                .replace(
+                    "    (/* @casm order=rtl stage=after-push */ crt_far_strcpy(\n"
+                    "      (saved_grp->label =\n"
+                    "        (/* @casm order=rtl form=sub-zero stage=after-push */ ovl10_pool_alloc_wide(\n"
+                    "          (/* @casm form=inc */ (crt_far_strlen_and_helpers(label) + 1)),\n"
+                    "          0,\n"
+                    "          (uint8_t far *)(far_uintptr_t)(((uint32_t)p_seg << 16) | p_off)))),\n"
+                    "      label));",
+                    "    { uint8_t *_lbl = ovl10_pool_alloc_wide((uint16_t)(crt_far_strlen_and_helpers(label) + 1), 0, dos_far_ptr_from_u32(((uint32_t)p_seg << 16) | p_off));\n"
+                    "      uint32_t _f = dos_ptr_to_far32(_lbl);\n"
+                    "      ((uint16_t *)saved_grp)[7] = (uint16_t)_f; ((uint16_t *)saved_grp)[8] = (uint16_t)(_f >> 16);\n"
+                    "      crt_far_strcpy(_lbl, label); }",
+                )
+                .replace(
+                    "  (/* @casm order=rtl stage=after-push */ crt_far_strcpy(\n"
+                    "    (((struct Ovl10Item far *)(far_uintptr_t)(((uint32_t)prev << 16) | item))->label =\n"
+                    "      (/* @casm order=rtl form=sub-zero stage=after-push */ ovl10_pool_alloc_wide((/* @casm form=inc */ (crt_far_strlen_and_helpers(label) + 1)), 0, (uint8_t far *)dialog + MENU_DIALOG_POOL_OFFSET))),\n"
+                    "    label));",
+                    "  { uint8_t *_lbl = ovl10_pool_alloc_wide((uint16_t)(crt_far_strlen_and_helpers(label) + 1), 0, (uint8_t *)dialog + MENU_DIALOG_POOL_OFFSET);\n"
+                    "    uint32_t _f = dos_ptr_to_far32(_lbl);\n"
+                    "    uint8_t *_it = dos_far_ptr_from_u32(((uint32_t)prev << 16) | item);\n"
+                    "    ((uint16_t *)_it)[3] = (uint16_t)_f; ((uint16_t *)_it)[4] = (uint16_t)(_f >> 16);\n"
+                    "    crt_far_strcpy(_lbl, label); }",
+                )
+            )
+            modified = True
+        if base == "ovl_23_dialog_engine":
+            # Keep struct Ovl23Dialog exact 16-bit DOS 0x96-byte layout (4-byte seg:off fields,
+            # not 8-byte host pointers) so OVL23_DIALOG_* byte offsets match struct fields.
+            txt = (
+                txt.replace(
+                    "  struct Ovl23Portrait far *portrait;\n"
+                    "  uint8_t far *portrait_key;\n",
+                    "  uint32_t portrait;\n"
+                    "  uint32_t portrait_key;\n",
+                )
+                .replace(
+                    "  uint8_t far *surface;\n",
+                    "  uint32_t surface;\n",
+                )
+                .replace(
+                    "dialog->portrait_key = copy;",
+                    "dialog->portrait_key = dos_ptr_to_far32(copy);",
+                )
+                .replace(
+                    "dialog_effective_font(dialog->surface)",
+                    "dialog_effective_font(dos_far_ptr_from_u32(dialog->surface))",
+                )
+                .replace(
+                    "dialog_ptr->surface = (uint8_t far *)(far_uintptr_t)dialog_surface_handle;",
+                    "dialog_ptr->surface = dialog_surface_handle;",
+                )
+            )
+            modified = True
         if base == "ovl_21_map_renderer":
+            # Fix sample_sprite_color and sample_tile_color: pack their 4 stack locals
+            # into a real contiguous 8-byte DOS surface descriptor {h, s, off, seg}.
+            txt = (
+                txt.replace(
+                    "uint8_t sample_sprite_color(int16_t sprite) {\n"
+                    "  uint16_t surface_segment;\n"
+                    "  uint8_t *surface_offset;\n"
+                    "  int16_t surface_height, surface_stride;\n"
+                    "  uint8_t pixels[256];\n"
+                    "  int16_t dimension = 16;\n"
+                    "  surface_height = dimension;\n"
+                    "  surface_stride = dimension;\n"
+                    "  surface_offset = &pixels[0];\n"
+                    "  surface_segment = dos_get_ss();\n"
+                    "  {\n"
+                    "    int16_t selected_sprite = sprite;\n"
+                    "    int16_t *descriptor = &surface_height;\n"
+                    "    ovl21_draw_sprite_sample(selected_sprite, descriptor, 0, 0, sprite_sheet_offset, sprite_sheet_segment);\n"
+                    "  }\n"
+                    "  return pixels[136];\n"
+                    "}",
+                    "uint8_t sample_sprite_color(int16_t sprite) {\n"
+                    "  uint8_t pixels[256] = {0};\n"
+                    "  struct { int16_t h; int16_t s; uint16_t off; uint16_t seg; } desc;\n"
+                    "  desc.h = 16; desc.s = 16;\n"
+                    "  desc.off = casm_native_ptr_to_ds16(&pixels[0]);\n"
+                    "  desc.seg = dos_get_ss();\n"
+                    "  ovl21_draw_sprite_sample(sprite, (int16_t *)&desc, 0, 0, sprite_sheet_offset, sprite_sheet_segment);\n"
+                    "  return pixels[136];\n"
+                    "}",
+                )
+                .replace(
+                    "uint8_t sample_tile_color(int16_t tile) {\n"
+                    "  uint16_t surface_segment, surface_offset;\n"
+                    "  int16_t surface_height, surface_stride;\n"
+                    "  uint8_t pixels[256];\n"
+                    "  int16_t dimension = 16;\n"
+                    "  surface_height = dimension;\n"
+                    "  surface_stride = dimension;\n"
+                    "  surface_offset = (uint16_t)(uintptr_t)&pixels[0];\n"
+                    "  surface_segment = dos_get_ss();\n"
+                    "  (/* @casm order=rtl */ copy_tile_sample(tile_sheet_offset, tile_sheet_segment, tile, (uint16_t)(uintptr_t)&surface_height, 0, 0));\n"
+                    "  return pixels[136];\n"
+                    "}",
+                    "uint8_t sample_tile_color(int16_t tile) {\n"
+                    "  uint8_t pixels[256] = {0};\n"
+                    "  struct { int16_t h; int16_t s; uint16_t off; uint16_t seg; } desc;\n"
+                    "  desc.h = 16; desc.s = 16;\n"
+                    "  desc.off = casm_native_ptr_to_ds16(&pixels[0]);\n"
+                    "  desc.seg = dos_get_ss();\n"
+                    "  copy_tile_sample(tile_sheet_offset, tile_sheet_segment, tile, casm_native_ptr_to_ds16(&desc), 0, 0);\n"
+                    "  return pixels[136];\n"
+                    "}",
+                )
+                .replace(
+                    "struct NationMapView *view = (struct NationMapView *)(uintptr_t)(slot + (uint16_t)(uintptr_t)&nation_view_records[0]);",
+                    "struct NationMapView *view = (struct NationMapView *)((uint8_t *)&nation_view_records[0] + slot);",
+                )
+                .replace(
+                    "view = (struct NationMapView *)(uintptr_t)(slot + (uint16_t)(uintptr_t)&nation_view_records[0]);",
+                    "view = (struct NationMapView *)((uint8_t *)&nation_view_records[0] + slot);",
+                )
+            )
             # Bind the 3 split-word far cursors in a generated build copy
             # without modifying src/overlays/ovl_21_map_renderer.c.
             txt = txt.replace(
@@ -735,17 +1259,364 @@ def compile_37_modules(obj_dir):
                 "#define visibility_cursor (dos_make_far_ptr(visibility_cursor_segment, visibility_cursor_offset))",
             )
             modified = True
+        if base == "ovl_05_advisors_score":
+            # Avoid 16-bit pointer truncation of DS/stack pointers in advisor reports & HOF.
+            txt = (
+                txt.replace(
+                    "    int16_t player_offset = nation_index * PLAYER_STRIDE;\n"
+                    "    player_offset += (int16_t)(uintptr_t)player_array;\n"
+                    "    crt_strcat(text_buffer, (uint8_t *)(uintptr_t)player_offset);",
+                    "    crt_strcat(text_buffer, (uint8_t *)player_array + (nation_index * PLAYER_STRIDE));",
+                )
+                .replace(
+                    "tribe_bx = (int16_t)(uintptr_t)ovl05_native_row;",
+                    "tribe_bx = (int16_t)casm_native_ptr_to_ds16(ovl05_native_row);",
+                )
+                .replace(
+                    "active_palette_offset = (int16_t)(uintptr_t)palette_buffer;",
+                    "active_palette_offset = (int16_t)casm_native_ptr_to_ds16(palette_buffer);",
+                )
+                .replace(
+                    "    /* @casm loc=di */ uint16_t dst_off = (uint16_t)(uintptr_t)(records + off);\n"
+                    "    /* @casm loc=si */ uint16_t src_off = (uint16_t)(uintptr_t)(line_buffer_tail + off);\n"
+                    "    uint16_t stack_seg = dos_get_ss();\n"
+                    "    dos_set_es(stack_seg);\n"
+                    "    /* @casm seg=reuse form=no-cld */ casm_memcpy_words((uint16_t *)(uintptr_t)dst_off, (uint16_t *)(uintptr_t)src_off, 21);",
+                    "    crt_memcpy(records + off, records + off - 0x2a, 42);",
+                )
+                .replace(
+                    "      uint16_t src_ptr = (uint16_t)(uintptr_t)new_record;\n"
+                    "      /* @casm loc=di */ uint16_t dst_off = (uint16_t)(uintptr_t)(records + off);\n"
+                    "      /* @casm loc=si */ uint16_t src_off = src_ptr;\n"
+                    "      dos_set_es(dos_get_ss());\n"
+                    "      /* @casm seg=reuse form=no-cld */ casm_memcpy_words((uint16_t *)(uintptr_t)dst_off, (uint16_t *)(uintptr_t)src_off, 21);",
+                    "      crt_memcpy(records + off, new_record, 42);",
+                )
+                .replace(
+                    "record_offset = *(uint8_t *)(uintptr_t)record_offset;",
+                    "record_offset = *casm_ds_u8_ptr((uint16_t)record_offset);",
+                )
+                .replace(
+                    "type_ptr = (uint8_t *)(uintptr_t)type_addr;",
+                    "type_ptr = casm_ds_u8_ptr((uint16_t)type_addr);",
+                )
+                .replace(
+                    "crt_strcpy(text_buffer, (uint8_t *)(uintptr_t)name_offset)",
+                    "crt_strcpy(text_buffer, casm_ds_u8_ptr((uint16_t)name_offset))",
+                )
+            )
+            modified = True
+        if base == "seg002_colony_economy":
+            # Wire real seg000 treasury formatters instead of portable (void)0 stubs.
+            txt = (
+                "extern uint16_t dos_ptr_to_off(const void *);\n"
+                "extern uint16_t dos_ptr_to_seg(const void *);\n"
+                "extern void format_and_render_text(uint16_t, uint16_t, uint16_t, uint16_t);\n"
+                "extern void format_and_print_str(uint16_t, uint16_t);\n"
+                + txt.replace(
+                    "#define append_treasury_value(a, b) (void)0",
+                    "#define append_treasury_value(a, b) format_and_render_text(dos_ptr_to_off((a)), dos_ptr_to_seg((a)), (uint16_t)(b), (uint16_t)((uint32_t)(b) >> 16))",
+                ).replace(
+                    "#define print_treasury_value(a) (void)0",
+                    "#define print_treasury_value(a) format_and_print_str((uint16_t)(a), (uint16_t)((uint32_t)(a) >> 16))",
+                )
+            )
+            modified = True
+        if base == "ovl_04_europe_market":
+            # Avoid 16-bit truncation of stack addresses passed as DS-relative out-ptrs,
+            # and bind the 3 sprite-sheet static-NULL stubs to live DS:0x083E.
+            txt = (
+                txt.replace(
+                    "static struct euQ_SpriteSheet far * euQ_sprite_sheet = 0;",
+                    "#define euQ_sprite_sheet ((struct euQ_SpriteSheet *)dos_hal_read_far_slot(0x083Eu))",
+                )
+                .replace(
+                    "static uint8_t far * euQ_sheet = 0;",
+                    "#define euQ_sheet ((uint8_t *)dos_hal_read_far_slot(0x083Eu))",
+                )
+                .replace(
+                    "static struct euR_SpriteSheet far * euR_sheet = 0;",
+                    "#define euR_sheet ((struct euR_SpriteSheet *)dos_hal_read_far_slot(0x083Eu))",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&slot_counter",
+                    "(int16_t)casm_native_ptr_to_ds16(&slot_counter)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&row_layout",
+                    "(int16_t)casm_native_ptr_to_ds16(&row_layout)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&hit_x",
+                    "(int16_t)casm_native_ptr_to_ds16(&hit_x)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&hit_y",
+                    "(int16_t)casm_native_ptr_to_ds16(&hit_y)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&hit_width",
+                    "(int16_t)casm_native_ptr_to_ds16(&hit_width)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&hit_height",
+                    "(int16_t)casm_native_ptr_to_ds16(&hit_height)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&profession",
+                    "(int16_t)casm_native_ptr_to_ds16(&profession)",
+                )
+            )
+            modified = True
+        if base == "ovl_02_colony_screen":
+            # Avoid 16-bit truncation of stack/DS pointers and bridge 16-bit DS-offset casts.
+            txt = (
+                txt.replace(
+                    "(int16_t)(uintptr_t)&ovl02_word_2da8",
+                    "(int16_t)casm_native_ptr_to_ds16(&ovl02_word_2da8)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&field_x",
+                    "(int16_t)casm_native_ptr_to_ds16(&field_x)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&field_y",
+                    "(int16_t)casm_native_ptr_to_ds16(&field_y)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&tile_x",
+                    "(int16_t)casm_native_ptr_to_ds16(&tile_x)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)&tile_y",
+                    "(int16_t)casm_native_ptr_to_ds16(&tile_y)",
+                )
+                .replace(
+                    "(int16_t)(uintptr_t)((uint8_t *)cargo_yields + saved_offset)",
+                    "(int16_t)casm_native_ptr_to_ds16((uint8_t *)cargo_yields + saved_offset)",
+                )
+                .replace(
+                    "(uint8_t *)(uintptr_t)(text_ptr = (int16_t)(uintptr_t)ovl02_uo_read_option_line())",
+                    "ovl02_uo_read_option_line()",
+                )
+                .replace(
+                    "*(uint16_t *)(uintptr_t)(record_offset + 0x5230)",
+                    "*(uint16_t *)casm_ds_u8_ptr((uint16_t)(record_offset + 0x5230))",
+                )
+                .replace(
+                    "*(uint8_t *)(uintptr_t)(type_off + 0x5232)",
+                    "*casm_ds_u8_ptr((uint16_t)(type_off + 0x5232))",
+                )
+                .replace(
+                    "++*((uint8_t *)(uintptr_t)record_offset + 5);",
+                    "++*(casm_ds_u8_ptr((uint16_t)record_offset) + 5);",
+                )
+                .replace(
+                    "(uint8_t far *)(far_uintptr_t)dos_make_far_ptr(dos_get_ss(), (uintptr_t)(buffer = text))",
+                    "(buffer = text)",
+                )
+                .replace(
+                    "(uint8_t far *)(far_uintptr_t)dos_make_far_ptr(dos_get_ss(), (uintptr_t)text)",
+                    "text",
+                )
+                .replace(
+                    "(uint8_t far *)dos_far_ptr_from_u32((uint32_t)(dos_make_far_ptr(dos_get_ss(), (uintptr_t)(buffer = text))))",
+                    "(buffer = text)",
+                )
+                .replace(
+                    "((struct Colony *)((uintptr_t)record + saved))",
+                    "((struct Colony *)casm_ds_u8_ptr((uint16_t)(record + saved)))",
+                )
+                .replace(
+                    "((uint8_t *)(uintptr_t)((uint16_t)record_offset + 0x40))",
+                    "casm_ds_u8_ptr((uint16_t)((uint16_t)record_offset + 0x40))",
+                )
+                .replace(
+                    "((uint8_t *)(uintptr_t)((uint16_t)record_offset + 0x20))",
+                    "casm_ds_u8_ptr((uint16_t)((uint16_t)record_offset + 0x20))",
+                )
+                .replace(
+                    "((uint8_t *)(uintptr_t)((uint16_t)record_offset + 0x70))",
+                    "casm_ds_u8_ptr((uint16_t)((uint16_t)record_offset + 0x70))",
+                )
+                .replace(
+                    "((uint8_t *)(uintptr_t)((uint16_t)record_offset + (uint16_t)0x8d62))",
+                    "casm_ds_u8_ptr((uint16_t)((uint16_t)record_offset + (uint16_t)0x8d62))",
+                )
+                .replace(
+                    "((uint8_t *)(uintptr_t)(record_offset + 0x84))",
+                    "casm_ds_u8_ptr((uint16_t)(record_offset + 0x84))",
+                )
+                .replace(
+                    "(uint8_t *)(uintptr_t)(/* @casm form=inc */ (ovl02_selected_colony_offset + 2))",
+                    "casm_ds_u8_ptr((uint16_t)(ovl02_selected_colony_offset + 2))",
+                )
+                .replace(
+                    "uint16_t name_off = (uint16_t)(uintptr_t)colony + 2;",
+                    "uint16_t name_off = casm_native_ptr_to_ds16(colony + 2);",
+                )
+            )
+            # Rewrite all remaining (T *)(uintptr_t)<ds_offset_var> casts in ovl_02.
+            txt = re.sub(
+                r"\((struct Colony|uint8_t|int8_t|int16_t)\s*\*\)\(uintptr_t\)"
+                r"(ovl02_selected_colony_offset|record_offset|saved_offset|record|saved_ptr|current_ptr|colony_dst|colony_name|sprite)\b",
+                r"((\1 *)casm_ds_u8_ptr((uint16_t)\2))",
+                txt,
+            )
+            modified = True
+        if base == "ovl_09_status_panel":
+            # Pass full 16-bit VGA_SCREEN_WIDTH (320), not truncated (uint8_t)320 == 64!
+            txt = txt.replace(
+                "draw_rect_outline(240, 49, (uint8_t)VGA_SCREEN_WIDTH, 0, VGA_SCREEN_HEIGHT,",
+                "draw_rect_outline(240, 49, VGA_SCREEN_WIDTH, 0, VGA_SCREEN_HEIGHT,",
+            )
+            modified = True
+        if base == "ovl_18_trade_route_editor":
+            txt = txt.replace(
+                "static struct RouteFontHeader * route_font = 0;",
+                "#define route_font ((struct RouteFontHeader *)dos_hal_read_far_slot(0x089Eu))",
+            )
+            modified = True
+        if base == "ovl_22_colonizopedia":
+            # Avoid 32-bit truncation of far string pointers in pedia_format_entry & pedia sort,
+            # and place pedia_show_woodcut's palette[768] in free upper DGROUP (SS:0xF000).
+            txt = (
+                "extern uint8_t g_dos_ds[65536];\n"
+                + txt.replace(
+                    "    uint32_t text = (uint32_t)(uintptr_t)find_nth_string_in_buf(dos_es_load16((uint16_t)(index_offset + array_offset)));\n"
+                    "#endif\n"
+                    "#ifdef __CASM__\n"
+                    "    (/* @casm order=rtl */ pedia_copy_far_string((uint16_t)destination, dos_get_ds(), (uint16_t)text, (uint16_t)(text >> 16)));\n"
+                    "#else\n"
+                    "    pedia_copy_far_string((uint16_t)(uintptr_t)destination, dos_get_ds(), (uint16_t)text, (uint16_t)(text >> 16));",
+                    "    uint8_t *text = find_nth_string_in_buf(dos_es_load16((uint16_t)(index_offset + array_offset)));\n"
+                    "#endif\n"
+                    "#ifdef __CASM__\n"
+                    "    (/* @casm order=rtl */ pedia_copy_far_string((uint16_t)destination, dos_get_ds(), (uint16_t)text, (uint16_t)(text >> 16)));\n"
+                    "#else\n"
+                    "    crt_far_strcpy(destination, text);",
+                )
+                .replace(
+                    "uint32_t rhs = (uint32_t)(uintptr_t)(find_nth_string_in_buf(dos_es_load16((uint16_t)(index_offset + 2))));",
+                    "uint8_t *rhs = find_nth_string_in_buf(dos_es_load16((uint16_t)(index_offset + 2)));",
+                )
+                .replace(
+                    "if ((pedia_far_stricmp(find_nth_string_in_buf(*(uint16_t far *)(uintptr_t)casm_make32(pair_segment, pair_offset)), (uint8_t far *)(uintptr_t)rhs)) <= 0) goto next_entry;",
+                    "if ((pedia_far_stricmp(find_nth_string_in_buf(*(uint16_t *)dos_make_far_ptr(pair_segment, pair_offset)), rhs)) <= 0) goto next_entry;",
+                )
+                .replace(
+                    "pedia_copy_far_string((uint16_t)(uintptr_t)destination, dos_get_ds(),",
+                    "pedia_copy_far_string(casm_native_ptr_to_ds16(destination), dos_get_ds(),",
+                )
+                .replace(
+                    "pedia_load_wood_panel((uint16_t)(uintptr_t)pedia_wood_panel_name,",
+                    "pedia_load_wood_panel(casm_native_ptr_to_ds16(pedia_wood_panel_name),",
+                )
+                .replace(
+                    "ov22_save_palette((uint8_t far *)palette);",
+                    "ov22_save_palette(g_dos_ds + 0xF000u);",
+                )
+                .replace(
+                    "ov22_fade_palette(1, (uint8_t far *)palette);",
+                    "ov22_fade_palette(1, g_dos_ds + 0xF000u);",
+                )
+                .replace(
+                    "woodcut_palette_offset = (uint16_t)(uintptr_t)palette;",
+                    "woodcut_palette_offset = 0xF000u;",
+                )
+                .replace(
+                    "ov22_upload_vga_palette_ptr((uint8_t far *)palette);",
+                    "ov22_upload_vga_palette_ptr(g_dos_ds + 0xF000u);",
+                )
+            )
+            modified = True
+        if base == "ovl_27_resource_arena":
+            # Fix 16-bit stack-contiguous &max_rows descriptor trick + 16-bit calc_array_element_addr truncation
+            # when bottom-aligning .PIK images (e.g. COLONY.PIK at y=128..200!).
+            txt = txt.replace(
+                "    uint32_t addr = (/* @casm form=sub-zero */ ovl27_calc_array_elem_addr(0, row, (uint16_t *)&max_rows));\n"
+                "    dst_off = (uint16_t)addr;\n"
+                "    dst_seg = (int16_t)(addr >> 16);",
+                "    uint32_t byte_off = (uint32_t)(uint16_t)dst_off_arg + (uint32_t)(uint16_t)array_descriptor_word * (uint32_t)(uint16_t)row;\n"
+                "    dst_off = (uint16_t)(byte_off & 0xFu);\n"
+                "    dst_seg = (int16_t)((uint16_t)dst_seg_arg + (uint16_t)(byte_off >> 4));",
+            )
+            modified = True
         if base == "ovl_26_save_load_setup":
             # Place local palette[768] in free upper DGROUP (SS:0xF000) so SS:16-bit stack-offset
             # far pointers passed to ovl27_load_resource_table_and_palette & upload_vga_palette match.
+            # Also preserve DS-relative offsets for @ORDERS hotkeys (fixes ship badge '!' / 'A'!),
+            # menu separators, and save/load filename pointers.
             txt = (
                 "extern uint8_t g_dos_ds[65536];\n"
                 + txt.replace(
                     "working_value = (uint16_t)(uintptr_t)&palette;",
                     "working_value = 0xF000u;",
-                ).replace(
+                )
+                .replace(
                     "dos_make_far_ptr(dos_get_ss(), (uint16_t)(uintptr_t)palette_ptr)",
                     "dos_make_far_ptr(dos_get_ss(), 0xF000u)",
+                )
+                .replace(
+                    "working_value = (uint16_t)(uintptr_t)ovl_24_thunk_1FC4__far_191F_0FC4();",
+                    "working_value = casm_native_ptr_to_ds16(ovl_24_thunk_1FC4__far_191F_0FC4());",
+                )
+                .replace(
+                    "(uint16_t)(uintptr_t)menu_separator_a2",
+                    "casm_native_ptr_to_ds16(menu_separator_a2)",
+                )
+                .replace(
+                    "(uint16_t)(uintptr_t)menu_separator_a3",
+                    "casm_native_ptr_to_ds16(menu_separator_a3)",
+                )
+                .replace(
+                    "write_save_game_far((int16_t)(uintptr_t)filename)",
+                    "write_save_game_far((int16_t)casm_native_ptr_to_ds16(filename))",
+                )
+                .replace(
+                    "read_save_game_far((int16_t)(uintptr_t)filename)",
+                    "read_save_game_far((int16_t)casm_native_ptr_to_ds16(filename))",
+                )
+                .replace(
+                    "read_save_signature(signature, (int16_t)(uintptr_t)stream)",
+                    "read_save_signature(signature, (int16_t)casm_native_ptr_to_ds16(stream))",
+                )
+                .replace(
+                    "format_save_filename_far((uint16_t)(uintptr_t)filename,",
+                    "format_save_filename_far(casm_native_ptr_to_ds16(filename),",
+                )
+                .replace(
+                    "working_value = (uint16_t)(uintptr_t)&filename;",
+                    "working_value = casm_native_ptr_to_ds16(&filename);",
+                )
+                .replace(
+                    "working_value = (uint16_t)(uintptr_t)&entry_text;",
+                    "working_value = casm_native_ptr_to_ds16(&entry_text);",
+                )
+                .replace(
+                    "find_first_matching_file((uint16_t)(uintptr_t)file_pattern,",
+                    "find_first_matching_file(casm_native_ptr_to_ds16(file_pattern),",
+                )
+            )
+            modified = True
+        if base == "seg003_ui_input_sprites":
+            # Honor array_descriptor parameter in find_free_save_slot_and_write & read_save_slot_records.
+            txt = (
+                txt.replace(
+                    "    (void)array_descriptor;\n\n    while (found == 0) {",
+                    "    const int16_t *_desc = (array_descriptor != 0) ? (const int16_t *)casm_native_ds_ptr((uint16_t)array_descriptor) : seg003_reg_descriptor;\n\n    while (found == 0) {",
+                )
+                .replace(
+                    "                seg003_reg_descriptor\n            );\n            int32_t written =",
+                    "                _desc\n            );\n            int32_t written =",
+                )
+                .replace(
+                    "    (void)array_descriptor;\n\n    crt_strcpy(filename, seg003_save_filename_template);",
+                    "    const int16_t *_desc = (array_descriptor != 0) ? (const int16_t *)casm_native_ds_ptr((uint16_t)array_descriptor) : seg003_reg_descriptor;\n\n    crt_strcpy(filename, seg003_save_filename_template);",
+                )
+                .replace(
+                    "            seg003_reg_descriptor\n        );\n        int32_t read_ok =",
+                    "            _desc\n        );\n        int32_t read_ok =",
                 )
             )
             modified = True
@@ -766,14 +1637,33 @@ def compile_37_modules(obj_dir):
                 _fix_crt_ptr_fn,
                 txt,
                 flags=re.M,
+            ).replace(
+                "while (seg004_bios_motor_flag == 1u) {}",
+                "seg004_bios_motor_flag = 0u;",
             )
             modified = True
         new_txt = re.sub(r'\((uint8_t \*)\)0x([0-9a-fA-F]{4})\b', r'(\1)(g_dos_ds + 0x\2u)', txt)
         if new_txt != txt:
             txt = new_txt
             modified = True
+        txt, did_live_slots = rewrite_live_ds_ptr_slots(txt)
+        if did_live_slots:
+            modified = True
+        txt, did_raw_ds = rewrite_raw_ds_casts(txt)
+        if did_raw_ds:
+            modified = True
         txt, did_far = rewrite_far_uintptr_ops(txt)
         if did_far:
+            modified = True
+        # Pack all module-local DOS structs to 1-byte alignment (matching 16-bit Borland C)
+        # AFTER all #include lines so standard headers and CrtStream stay naturally aligned.
+        if "struct " in txt:
+            inc_matches = list(re.finditer(r'^[ \t]*#[ \t]*include[^\n]*\n', txt, flags=re.M))
+            if inc_matches:
+                pos = inc_matches[-1].end()
+                txt = txt[:pos] + "#pragma pack(push, 1)\n" + txt[pos:] + "\n#pragma pack(pop)\n"
+            else:
+                txt = "#pragma pack(push, 1)\n" + txt + "\n#pragma pack(pop)\n"
             modified = True
         if modified:
             src_to_compile = os.path.join(OUT_DIR, base + "_bound.c")
@@ -824,16 +1714,43 @@ def main():
     ext_sigs = {}        # name -> (ret, params)
     def_sigs = {}        # name -> (ret, params)
     stub_reg_args = {}   # name -> list of reg names e.g. ['bx', 'ax']
-    def_reg_args = {     # Known resident reg-args where @casm-func comment is absent
+    def_reg_args = {     # Known resident reg-args where @casm-func comment is absent in portable #else
         "blit_rect_between_buffers": ["bx", "dx", "ax"],
+        "copy_huge_memory_block": ["bx", "dx", "ax"],
+        "write_to_file_handle": ["bx", "dx", "ax"],
+        "render_unit_tile_parts": ["bx", "dx", "ax"],
+        "render_unit_tile": ["bx", "dx", "ax"],
+        "render_tribe_tile": ["bx", "dx", "ax"],
+        "render_colony_tile": ["bx", "dx", "ax"],
+        "load_and_draw_image": ["bx", "ax", "dx"],
         "draw_sprite_clipped": ["ax", "dx", "bx"],
         "draw_sprite_scaled": ["ax", "dx", "bx"],
+        "blit_sprite_clipped": ["ax", "dx", "bx"],
+        "blit_sprite_scaled": ["ax", "dx", "bx"],
         "render_font_string": ["ax", "dx", "bx"],
         "fill_rect_solid": ["ax", "dx", "bx"],
+        "draw_scrollbar": ["ax", "dx", "bx"],
+        "scrollbar_hit_test": ["ax", "dx", "bx"],
+        "calc_text_layout_spacing": ["ax", "dx", "bx"],
+        "clip_rect_to_viewport": ["ax", "dx", "bx"],
+        "draw_hline_clipped": ["ax", "dx", "bx"],
+        "draw_vline_clipped": ["ax", "dx", "bx"],
+        "draw_rect_outline": ["ax", "dx", "bx"],
+        "replace_color_in_sprite": ["ax", "dx", "bx"],
+        "find_free_save_slot_and_write": ["ax", "dx", "bx"],
+        "read_save_slot_records": ["ax", "dx", "bx"],
+        "set_font_colors": ["ax", "dx", "bx"],
+        "set_tile_flag_and_assign_unit": ["ax", "dx", "bx"],
+        "explore_tiles_around_unit": ["ax", "dx", "bx"],
+        "set_vga_palette_range": ["ax", "dx"],
         "write_pixel_at_coords": ["bx"],
+        "format_number_to_buf": ["dx", "ax"],
     }
     data_decl = {}       # name -> (type_str, dims_str, is_ptr, struct_name)
     ds_addr = dict(KNOWN_DS_OFFSETS)
+    c_only_srcs = [s for s in all_c_and_h if s.endswith(".c") and "seg006_" not in s and "seg007_" not in s]
+    _, extra_collision_ds = find_ds_symbol_collisions(c_only_srcs)
+    ds_addr.update(extra_collision_ds)
     stub_lin = {}        # name -> linear_addr (seg*16 + off)
     ovl_stub_local = {}  # name -> (ovl_num, off)
     cfunc_by_label = {}
@@ -1134,8 +2051,9 @@ def main():
         "extern int16_t *seg003_reg_descriptor;",
         "extern void *seg003_reg_stream;",
         "",
+        "extern uint8_t *casm_native_ds_ptr(uint16_t off);",
         "static inline void *dos_near_ptr(uint16_t off) {",
-        "    return off ? (void *)(g_dos_ds + off) : NULL;",
+        "    return off ? (void *)casm_native_ds_ptr(off) : NULL;",
         "}",
         "",
     ]

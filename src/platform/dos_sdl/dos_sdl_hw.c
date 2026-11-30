@@ -173,7 +173,7 @@ int dos_sdl_init(const DosSdlConfig *cfg) {
     return -1;
   }
 
-  SDL_ShowCursor(SDL_DISABLE); /* We render the real CURSOR.SS VGA mouse cursor! */
+  SDL_ShowCursor(SDL_ENABLE);
   return 0;
 }
 
@@ -241,6 +241,12 @@ int dos_sdl_poll_events(void) {
       else if (sym == SDLK_F2)                          push_key(DOS_KEY_F2, mods);
       else if (sym == SDLK_F3)                          push_key(DOS_KEY_F3, mods);
       else if (sym == SDLK_F4)                          push_key(DOS_KEY_F4, mods);
+      else if (sym == SDLK_F5)                          push_key(DOS_KEY_F5, mods);
+      else if (sym == SDLK_F6)                          push_key(DOS_KEY_F6, mods);
+      else if (sym == SDLK_F7)                          push_key(DOS_KEY_F7, mods);
+      else if (sym == SDLK_F8)                          push_key(DOS_KEY_F8, mods);
+      else if (sym == SDLK_F9)                          push_key(DOS_KEY_F9, mods);
+      else if (sym == SDLK_F10)                         push_key(DOS_KEY_F10, mods);
       else if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) push_key('\r', mods);
       else if (sym == SDLK_ESCAPE)                      push_key(27, mods);
       else if (sym == SDLK_TAB)                         push_key('\t', mods);

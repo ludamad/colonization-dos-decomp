@@ -41,6 +41,12 @@ typedef enum {
   DOS_KEY_F2,
   DOS_KEY_F3,
   DOS_KEY_F4,
+  DOS_KEY_F5,
+  DOS_KEY_F6,
+  DOS_KEY_F7,
+  DOS_KEY_F8,
+  DOS_KEY_F9,
+  DOS_KEY_F10,
   DOS_KEY_F11
 } DosSpecialKey;
 
@@ -181,6 +187,7 @@ int  dos_audio_init(const char *data_dir, int headless);
 void dos_audio_shutdown(void);
 void dos_audio_play_music(int track_idx);  /* 0..31 (original GSOUND.COL 0x20..0x3F) */
 void dos_audio_stop_music(void);
+int  dos_audio_is_music_playing(void);     /* 1 if any music voice is active (GSOUND.COL cmd 8) */
 void dos_audio_play_sfx(int sfx_idx);      /* 0..34 (original COLDIG.BIN PCM sample) */
 void dos_audio_toggle_mute(void);
 int  dos_audio_is_muted(void);

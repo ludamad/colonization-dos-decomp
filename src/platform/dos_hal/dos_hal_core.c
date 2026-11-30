@@ -2,6 +2,7 @@
  * and seg003/seg004/seg005 HAL implementations backed by SDL2.
  */
 #include "dos_hal.h"
+#include <execinfo.h>
 #include "portable_casm.h"
 #include "viceroy_types.h"
 struct CrtBufferInfo {
@@ -91,6 +92,27 @@ static inline uint32_t seg_off_lin(uint16_t seg, uint16_t off) {
 static uint8_t *s_host_far_ptrs[HOST_FAR_SLOTS];
 static uint32_t s_host_far_next = 0;
 
+/* Synthetic Near-Pointer Registry for 64-bit host stack/heap buffers passed
+ * through 16-bit DS-offset APIs (e.g. draw_terrain_sprite stack descriptors,
+ * call_chain_0062_11B4 text buffers). Uses free upper DGROUP 0xFE00..0xFFFF. */
+#define HOST_NEAR_OFF_BASE 0xFE00u
+#define HOST_NEAR_SLOTS    512u
+static uint8_t *s_host_near_ptrs[HOST_NEAR_SLOTS];
+static uint32_t s_host_near_next = 0;
+
+static uint16_t register_host_near_ptr(const void *p) {
+    uint32_t i, slot;
+    for (i = 1; i <= 64u; ++i) {
+        uint32_t idx = (s_host_near_next - i) & (HOST_NEAR_SLOTS - 1u);
+        if (s_host_near_ptrs[idx] == (const uint8_t *)p) {
+            return (uint16_t)(HOST_NEAR_OFF_BASE + idx);
+        }
+    }
+    slot = (s_host_near_next++) & (HOST_NEAR_SLOTS - 1u);
+    s_host_near_ptrs[slot] = (uint8_t *)(uintptr_t)p;
+    return (uint16_t)(HOST_NEAR_OFF_BASE + slot);
+}
+
 static uint16_t register_host_far_ptr(const void *p) {
     uint32_t i, slot;
     for (i = 1; i <= 64u; ++i) {
@@ -108,6 +130,10 @@ static inline uint8_t *dos_resolve_segoff(uint16_t seg, uint16_t off) {
     if (seg >= HOST_FAR_SEG_BASE && seg < HOST_FAR_SEG_BASE + HOST_FAR_SLOTS) {
         uint8_t *base = s_host_far_ptrs[seg - HOST_FAR_SEG_BASE];
         if (base) return base + off;
+    }
+    if ((seg == DOS_HAL_DS_SEG || seg == 0x1B5Au) && off >= HOST_NEAR_OFF_BASE) {
+        uint8_t *base = s_host_near_ptrs[off - HOST_NEAR_OFF_BASE];
+        if (base) return base;
     }
     return g_dos_ram + seg_off_lin(seg, off);
 }
@@ -207,18 +233,27 @@ int dos_hal_load_viceroy_dgroup(const char *data_dir) {
     }
     hdr_paras = rd16(exe + 8);
     hdr_bytes = (size_t)hdr_paras * 16u;
-    /* DGROUP link-time segment is 0x1B5A relative to MZ image start */
-    dgroup_off = hdr_bytes + (size_t)0x1B5Au * 16u;
-    if (dgroup_off >= sz) {
-        free(exe);
-        return -2;
+    /* Compute exact MZ load-image end (before appended VROOMM overlays);
+     * DGROUP bytes beyond mz_end are zero-initialized DOS BSS! */
+    {
+        uint16_t e_cblp = rd16(exe + 2);
+        uint16_t e_cp = rd16(exe + 4);
+        size_t mz_end = (size_t)e_cp * 512u - (e_cblp ? (512u - (size_t)e_cblp) : 0u);
+        if (mz_end > sz) mz_end = sz;
+        /* DGROUP link-time segment is 0x1B5A relative to MZ image start */
+        dgroup_off = hdr_bytes + (size_t)0x1B5Au * 16u;
+        if (dgroup_off >= mz_end) {
+            free(exe);
+            return -2;
+        }
+        copy_len = mz_end - dgroup_off;
     }
-    copy_len = sz - dgroup_off;
     if (copy_len > 0x10000u) copy_len = 0x10000u;
     memset(g_dos_ds, 0, 0x10000u);
     memcpy(g_dos_ds, exe + dgroup_off, copy_len);
     free(exe);
     dos_hal_hydrate_host_structs();
+    dos_hal_sync_ptr_slots_from_ds();
     return 0;
 }
 
@@ -273,28 +308,10 @@ int dos_hal_save_ppm(const char *path) {
     return dos_vga_save_ppm(path);
 }
 
-/* External shared pointer slots emitted by gen_ds_layout.S */
-extern void *g_dos_ptr_slot_015C __attribute__((weak));
-extern void *g_dos_ptr_slot_0160 __attribute__((weak));
-extern void *g_dos_ptr_slot_0164 __attribute__((weak));
-extern void *g_dos_ptr_slot_082C __attribute__((weak));
-extern void *g_dos_ptr_slot_083E __attribute__((weak));
-extern void *g_dos_ptr_slot_089E __attribute__((weak));
-extern void *g_dos_ptr_slot_268A __attribute__((weak));
+/* External writable pointer slots emitted by gen_ds_layout.S */
 extern void *g_dos_ptr_slot_84FC __attribute__((weak));
 extern void *g_dos_ptr_slot_8542 __attribute__((weak));
 extern void *g_dos_ptr_slot_8D4A __attribute__((weak));
-extern void *g_dos_ptr_slot_8D4E __attribute__((weak));
-
-static void sync_far_slot(void **slot, uint16_t ds_off) {
-    uint16_t off, seg;
-    uint32_t lin;
-    if (!slot) return;
-    off = rd16(g_dos_ds + ds_off);
-    seg = rd16(g_dos_ds + ds_off + 2u);
-    lin = seg_off_lin(seg, off);
-    *slot = (seg || off) ? (void *)(g_dos_ram + lin) : NULL;
-}
 
 static void sync_near_slot(void **slot, uint16_t ds_off) {
     uint16_t off;
@@ -304,17 +321,22 @@ static void sync_near_slot(void **slot, uint16_t ds_off) {
 }
 
 void dos_hal_sync_ptr_slots_from_ds(void) {
-    sync_far_slot(&g_dos_ptr_slot_015C, 0x015Cu);
-    sync_far_slot(&g_dos_ptr_slot_0160, 0x0160u);
-    sync_far_slot(&g_dos_ptr_slot_0164, 0x0164u);
-    sync_near_slot(&g_dos_ptr_slot_082C, 0x082Cu);
-    sync_far_slot(&g_dos_ptr_slot_083E, 0x083Eu);
-    sync_far_slot(&g_dos_ptr_slot_089E, 0x089Eu);
-    sync_far_slot(&g_dos_ptr_slot_268A, 0x268Au);
     sync_near_slot(&g_dos_ptr_slot_84FC, 0x84FCu);
     sync_near_slot(&g_dos_ptr_slot_8542, 0x8542u);
     sync_near_slot(&g_dos_ptr_slot_8D4A, 0x8D4Au);
-    sync_near_slot(&g_dos_ptr_slot_8D4E, 0x8D4Eu);
+}
+
+void *dos_hal_read_far_slot(uint16_t ds_off) {
+    uint16_t off = rd16(g_dos_ds + ds_off);
+    uint16_t seg = rd16(g_dos_ds + ds_off + 2u);
+    if (!seg && !off) return NULL;
+    return (void *)dos_resolve_segoff(seg, off);
+}
+
+void *dos_hal_read_near_slot(uint16_t ds_off) {
+    uint16_t off = rd16(g_dos_ds + ds_off);
+    if (!off) return NULL;
+    return (void *)(g_dos_ds + off);
 }
 
 /* ── 16-bit Real-Mode Memory & Segment Primitives (dos_* / casm_*) ──────── */
@@ -328,6 +350,10 @@ uint8_t *dos_far_ptr_from_u32(uint32_t v) {
 }
 
 uint8_t *casm_native_ds_ptr(uint16_t off) {
+    if (off >= HOST_NEAR_OFF_BASE) {
+        uint8_t *base = s_host_near_ptrs[off - HOST_NEAR_OFF_BASE];
+        if (base) return base;
+    }
     return g_dos_ds + off;
 }
 
@@ -336,7 +362,7 @@ uint16_t casm_native_ptr_to_ds16(const void *p) {
     uintptr_t ds_b = (uintptr_t)g_dos_ds;
     if (!p) return 0;
     if (a >= ds_b && a < ds_b + 0x10000u) return (uint16_t)(a - ds_b);
-    return (uint16_t)(a & 0xFFFFu);
+    return register_host_near_ptr(p);
 }
 
 uint16_t dos_load_es_offset(const void *p) {
@@ -370,10 +396,10 @@ uint16_t dos_lds_ds(uint16_t off) {
 }
 
 uint16_t dos_lds_es(uint16_t off) {
-    const uint8_t *p = dos_resolve_segoff(s_ds_seg, off);
+    const uint8_t *p = dos_resolve_segoff(s_es_seg, off);
     uint16_t new_off = rd16(p);
     uint16_t new_seg = rd16(p + 2u);
-    s_es_seg = new_seg;
+    s_ds_seg = new_seg;
     return new_off;
 }
 
@@ -641,6 +667,10 @@ uint16_t dos_get_version(void) { return 0x0005u; /* MS-DOS 5.0 */ }
 
 /* ── Keyboard Scan/ASCII Translation ────────────────────────────────────── */
 static uint16_t key_event_to_bios16(const DosKeyEvent *ev) {
+    static const uint8_t alt_sc[26] = {
+        0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,
+        0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,0x15,0x2C
+    };
     switch (ev->key) {
         case DOS_KEY_UP:    return 0x4800u;
         case DOS_KEY_DOWN:  return 0x5000u;
@@ -654,20 +684,35 @@ static uint16_t key_event_to_bios16(const DosKeyEvent *ev) {
         case DOS_KEY_F2:    return 0x3C00u;
         case DOS_KEY_F3:    return 0x3D00u;
         case DOS_KEY_F4:    return 0x3E00u;
+        case DOS_KEY_F5:    return 0x3F00u;
+        case DOS_KEY_F6:    return 0x4000u;
+        case DOS_KEY_F7:    return 0x4100u;
+        case DOS_KEY_F8:    return 0x4200u;
+        case DOS_KEY_F9:    return 0x4300u;
+        case DOS_KEY_F10:   return 0x4400u;
         case 13:            return 0x1C0Du;
         case 27:            return 0x011Bu;
         case 8:             return 0x0E08u;
         case 9:             return 0x0F09u;
         case ' ':           return 0x3920u;
         default:
-            if (ev->key > 0 && ev->key < 128) return (uint16_t)(ev->key & 0xFF);
+            if (ev->key > 0 && ev->key < 128) {
+                int lo = tolower(ev->key);
+                if ((ev->mods & 4u) && lo >= 'a' && lo <= 'z') {
+                    return (uint16_t)((uint16_t)alt_sc[lo - 'a'] << 8);
+                }
+                if ((ev->mods & 2u) && lo >= 'a' && lo <= 'z') {
+                    return (uint16_t)(lo - 'a' + 1);
+                }
+                return (uint16_t)(ev->key & 0xFF);
+            }
             return 0;
     }
 }
 
 static int s_peeked_valid = 0;
 static DosKeyEvent s_peeked_key;
-static uint16_t s_script_keys[256];
+static uint16_t s_script_keys[1024];
 static int s_script_count = 0;
 static int s_script_pos = 0;
 static int s_script_enabled = 0;
@@ -681,8 +726,33 @@ static uint16_t parse_script_key_token(const char *tok) {
     if (strcmp(tok, "down") == 0) return 0x5000u;
     if (strcmp(tok, "left") == 0) return 0x4B00u;
     if (strcmp(tok, "right") == 0) return 0x4D00u;
+    if (strcmp(tok, "home") == 0) return 0x4700u;
+    if (strcmp(tok, "end") == 0) return 0x4F00u;
+    if (strcmp(tok, "pgup") == 0) return 0x4900u;
+    if (strcmp(tok, "pgdn") == 0) return 0x5100u;
     if (strcmp(tok, "tab") == 0) return 0x0F09u;
     if (strcmp(tok, "bs") == 0) return 0x0E08u;
+    if (strcmp(tok, "f1") == 0) return 0x3B00u;
+    if (strcmp(tok, "f2") == 0) return 0x3C00u;
+    if (strcmp(tok, "f3") == 0) return 0x3D00u;
+    if (strcmp(tok, "f4") == 0) return 0x3E00u;
+    if (strcmp(tok, "f5") == 0) return 0x3F00u;
+    if (strcmp(tok, "f6") == 0) return 0x4000u;
+    if (strcmp(tok, "f7") == 0) return 0x4100u;
+    if (strcmp(tok, "f8") == 0) return 0x4200u;
+    if (strcmp(tok, "f9") == 0) return 0x4300u;
+    if (strcmp(tok, "f10") == 0) return 0x4400u;
+    if (strncmp(tok, "ctrl-", 5) == 0 && tok[5] >= 'a' && tok[5] <= 'z' && !tok[6]) {
+        return (uint16_t)(tok[5] - 'a' + 1);
+    }
+    if (strncmp(tok, "alt-", 4) == 0 && tok[4] >= 'a' && tok[4] <= 'z' && !tok[5]) {
+        static const uint8_t alt_sc[26] = {
+            0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,
+            0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,0x15,0x2C
+        };
+        return (uint16_t)((uint16_t)alt_sc[tok[4] - 'a'] << 8);
+    }
+    if (strncmp(tok, "0x", 2) == 0) return (uint16_t)strtoul(tok + 2, NULL, 16);
     if (tok[0] && !tok[1]) return (uint16_t)(uint8_t)tok[0];
     return 0;
 }
@@ -696,7 +766,7 @@ void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot
     }
     if (!keys_csv || !keys_csv[0]) return;
     const char *p = keys_csv;
-    while (*p && s_script_count < 256) {
+    while (*p && s_script_count < 1024) {
         char tok[32];
         size_t n = 0;
         while (*p && *p != ',' && n + 1 < sizeof(tok)) {
@@ -710,16 +780,21 @@ void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot
 }
 
 static int s_script_idle_polls = 0;
+static int s_script_cooldown = 0;
 
 static int hal_key_ready(void) {
     if (s_script_enabled) {
         if (s_script_pos < s_script_count) {
+            if (s_script_cooldown > 0) {
+                s_script_cooldown--;
+                return 0;
+            }
             s_script_idle_polls = 0;
             return 1;
         }
         if (s_headless) {
-            /* Wait until the 1994 UI finishes rendering and polls for input */
-            if (++s_script_idle_polls >= 80) {
+            /* Wait until mapgen/UI finishes and polls for input */
+            if (++s_script_idle_polls >= 8000) {
                 int nz = 0, i;
                 for (i = 0; i < DOS_VGA_SIZE; ++i) {
                     if (g_dos_ram[DOS_HAL_VGA_BASE + i] != 0) nz++;
@@ -729,16 +804,33 @@ static int hal_key_ready(void) {
                 }
                 fprintf(stderr, "[native39] Idle after %d keys (VGA non-zero=%d/64000); saved %s\n",
                         s_script_pos, nz, s_script_shot[0] ? s_script_shot : "(none)");
+                if (getenv("NATIVE39_TRACE_IDLE")) {
+                    void *frames[16];
+                    int nf = backtrace(frames, 16);
+                    backtrace_symbols_fd(frames, nf, 2);
+                }
                 exit(0);
             }
             return 0;
         }
     }
     if (s_peeked_valid) return 1;
-    dos_sdl_poll_events();
+    if (!dos_sdl_poll_events()) {
+        dos_hal_shutdown();
+        exit(0);
+    }
     if (dos_sdl_pop_key(&s_peeked_key)) {
         s_peeked_valid = 1;
         return 1;
+    }
+    if (!s_headless) {
+        static uint32_t s_last_idle_present = 0;
+        uint32_t now = dos_sdl_ms();
+        if (now - s_last_idle_present >= 16u) {
+            dos_hal_present_vga();
+            s_last_idle_present = now;
+        }
+        dos_sdl_delay(2);
     }
     return 0;
 }
@@ -748,7 +840,13 @@ static uint16_t hal_read_key(void) {
     if (s_script_enabled) {
         if (s_script_pos < s_script_count) {
             uint16_t k = s_script_keys[s_script_pos++];
+            s_script_cooldown = 2000;
             fprintf(stderr, "[native39] Injecting key #%d: 0x%04X\n", s_script_pos, k);
+            if (getenv("NATIVE39_TRACE_KEYS")) {
+                void *frames[8];
+                int nf = backtrace(frames, 8);
+                backtrace_symbols_fd(frames, nf, 2);
+            }
             return k;
         }
         if (s_headless) {
@@ -894,11 +992,49 @@ int16_t check_key_pressed(void) { return (int16_t)hal_key_ready(); }
 int16_t keyboard_buffer_has_key(void) { return (int16_t)hal_key_ready(); }
 int16_t keyboard_queue_ready(void) { return (int16_t)hal_key_ready(); }
 uint32_t input_read_bios_ticks(void) { return dos_sdl_bios_ticks(); }
-uint32_t input_seed_ticks(void) { return dos_sdl_bios_ticks(); }
+void input_seed_ticks(uint16_t seed) { srand((unsigned int)seed); }
+
+static uint32_t s_last_pump_ms = 0;
+void dos_hal_pump_vsync_timer(void) {
+    uint32_t raw = rd32(g_dos_ds + 0x8338u);
+    uint32_t game = rd32(g_dos_ds + 0x92E8u);
+    if (s_headless) {
+        /* Advance vsync & game timers deterministically without wall-clock stall */
+        wr32(g_dos_ds + 0x8338u, raw + 4u);
+        wr32(g_dos_ds + 0x92E8u, game + 2u);
+        return;
+    }
+    if (!dos_sdl_poll_events()) {
+        dos_hal_shutdown();
+        exit(0);
+    }
+    dos_hal_present_vga();
+    {
+        uint32_t now = dos_sdl_ms();
+        uint32_t dt;
+        if (s_last_pump_ms == 0) s_last_pump_ms = now;
+        dt = now - s_last_pump_ms;
+        if (dt < 8u) {
+            dos_sdl_delay(2);
+            now = dos_sdl_ms();
+            dt = now - s_last_pump_ms;
+        }
+        if (dt >= 8u) {
+            uint32_t step = dt / 8u; /* ~125 Hz PIT/vsync cadence */
+            if (step > 16u) step = 16u;
+            wr32(g_dos_ds + 0x8338u, raw + step);
+            wr32(g_dos_ds + 0x92E8u, game + ((step + 1u) >> 1));
+            s_last_pump_ms = now;
+        }
+    }
+}
 
 void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t *out_y) {
     DosMouseState ms;
-    dos_sdl_poll_events();
+    if (!dos_sdl_poll_events()) {
+        dos_hal_shutdown();
+        exit(0);
+    }
     dos_sdl_get_mouse(&ms);
     if (out_buttons) *out_buttons = ms.buttons;
     if (out_x) *out_x = (uint16_t)(ms.x * 2); /* Colonization uses 640x200 INT 33h scale */
@@ -918,6 +1054,7 @@ void seg003_dos_close_handle(uint16_t handle) {
     if (handle >= 5 && handle < DOS_MAX_HANDLES && s_handles[handle]) {
         fclose(s_handles[handle]);
         s_handles[handle] = NULL;
+        dos_hal_hydrate_host_structs();
     }
 }
 
@@ -1409,9 +1546,17 @@ int16_t seg004_dos_write_int21(uint16_t handle, const uint8_t *buf, uint16_t cou
     }
     return (int16_t)fwrite(buf, 1, count, s_handles[handle]);
 }
-int16_t ovl28_dos_write_chunk(uint16_t handle, const uint8_t *buf, uint16_t count) {
-    uint8_t err = 0;
-    return seg004_dos_write_int21(handle, buf, count, &err);
+int16_t ovl28_dos_write_chunk(int16_t handle, uint16_t buf_off, uint16_t buf_seg,
+                              uint16_t count, uint16_t *written_out) {
+    const uint8_t *buf;
+    size_t n;
+    if (written_out) *written_out = 0;
+    if (handle < 0 || handle >= DOS_MAX_HANDLES || !s_handles[handle]) return -1;
+    buf = dos_make_far_ptr(buf_seg, buf_off);
+    if (!buf && count > 0) return -1;
+    n = (count > 0) ? fwrite(buf, 1, count, s_handles[handle]) : 0;
+    if (written_out) *written_out = (uint16_t)n;
+    return (n == (size_t)count) ? 0 : -1;
 }
 void seg004_dos_set_interrupt_vector(uint8_t irq, void (*handler)(void)) { (void)irq; (void)handler; }
 void seg004_dos_terminate(uint8_t exit_code) { exit((int)exit_code); }
@@ -1442,6 +1587,16 @@ void crt_init_io(void) {
     crt_dos_handle_limit = DOS_MAX_HANDLES;
 }
 struct CrtStream *ovl30_open_stream(uint8_t *mode, uint8_t *filename) {
+    return fwd_04AE_with_zero(filename, (int8_t *)mode);
+}
+struct CrtStream *ovl30_open_stream_words(uint8_t *mode, uint8_t *filename, uint16_t segment) {
+    (void)segment;
+    return fwd_04AE_with_zero(filename, (int8_t *)mode);
+}
+struct CrtStream *ov25_open_map_file(int8_t *mode, uint8_t *path) {
+    return fwd_04AE_with_zero(path, mode);
+}
+struct CrtStream *ovl20_open_cache(uint8_t *mode, uint8_t *filename) {
     return fwd_04AE_with_zero(filename, (int8_t *)mode);
 }
 struct CrtStream *ovl24_open_formatted_filename(uint8_t *mode, uint8_t *filename) {
@@ -1539,6 +1694,7 @@ int16_t seg005_hal_dos_close(int16_t handle) {
     if (handle >= 5 && handle < DOS_MAX_HANDLES && s_handles[handle]) {
         fclose(s_handles[handle]);
         s_handles[handle] = NULL;
+        dos_hal_hydrate_host_structs();
     }
     return 0;
 }
@@ -1617,13 +1773,24 @@ void seg005_hal_dos_print_and_abort(const uint8_t *msg) {
 void seg005_hal_crt_flush_before_exec(void) { fflush(NULL); }
 
 int16_t seg005_hal_dispatch_driver_entry(uint16_t vec, uint16_t arg) {
-    /* Route Colonization's sound driver commands directly to dos_sdl_audio.c */
+    /* Route Colonization's GSOUND.COL driver commands directly to dos_sdl_audio.c:
+     *   0x00 / 0x01 / 0x03 / 0x05 : reset / fade / stop music
+     *   0x08                      : query music playing status (CS:0x145B -> non-zero while active)
+     *   0x20..0x3F                : start music track 0..31
+     *   0x40..0x62                : play digitized SFX 0..34 from COLDIG.BIN */
+    (void)vec;
+    if (arg == 0x08u) {
+        return (int16_t)dos_audio_is_music_playing();
+    }
+    if (arg == 0x00u || arg == 0x01u || arg == 0x03u || arg == 0x05u) {
+        dos_audio_stop_music();
+        return 0;
+    }
     if (arg >= 0x20u && arg <= 0x3Fu) {
         dos_audio_play_music((int)(arg - 0x20u));
     } else if (arg >= 0x40u && arg <= 0x62u) {
         dos_audio_play_sfx((int)(arg - 0x40u));
     }
-    (void)vec;
     return 0;
 }
 uint32_t seg005_hal_sound_output_write(struct CrtStream *s, const uint8_t *src, uint16_t cnt) {
@@ -1753,6 +1920,30 @@ uint32_t ovl27_load_from_arena_entry(void) {
     return ovl27_load_resource(s_ovl27_arena_flags, s_ovl27_arena_name);
 }
 
+/* External overlay callers of ovl27_load_from_resource_arena pass (name, flags) in registers. */
+uint32_t ov06_load_father_sprite(void *name, int16_t mode) {
+    return ovl27_load_named_resource_local((uint8_t *)name, (uint16_t)mode);
+}
+uint32_t ov22_load_woodcut_sprite(void *name, int16_t flags) {
+    return ovl27_load_named_resource_local((uint8_t *)name, (uint16_t)flags);
+}
+uint32_t portrait_load_cached_resource(void *name, uint16_t mode) {
+    return ovl27_load_named_resource_local((uint8_t *)name, mode);
+}
+void *report_load_score_sprite(void *name, int16_t flags) {
+    return dos_far_ptr_from_u32(ovl27_load_named_resource_local((uint8_t *)name, (uint16_t)flags));
+}
+uint32_t royal_load_sprite(void *key, int16_t variant) {
+    return ovl27_load_named_resource_local((uint8_t *)key, (uint16_t)variant);
+}
+
+extern const uint8_t *seg005_binary_options_arg;
+extern int16_t parse_binary_options(void);
+uint16_t parse_binary_digits(void *text) {
+    seg005_binary_options_arg = (const uint8_t *)text;
+    return (uint16_t)parse_binary_options();
+}
+
 extern uint32_t ovl31_allocate_system_memory(int16_t size_high, int16_t size_low);
 uint32_t allocate_terrain_sprite_sheet(int16_t count) {
     int32_t scaled = (int32_t)count << 8;
@@ -1765,7 +1956,20 @@ void ovl29_write_diagnostic(int16_t newline, const uint8_t *text) {
 
 void ovl31_invoke_callback_local(uint32_t callback) { (void)callback; }
 
-extern uint8_t *seg000_text_buffer_base;
+/* Override 1994 BIOS INT 08h-dependent LFSR dissolve blit (which spins on
+ * seg004_bios_motor_flag waiting for a DOS hardware timer interrupt). */
+void seg000_copy_vga_blit_ext(uint16_t src_off, uint16_t src_seg,
+                              uint16_t dst_off, uint16_t dst_seg, uint16_t mode) {
+    const uint8_t *src = dos_make_far_ptr(src_seg, src_off);
+    uint8_t *dst = dos_make_far_ptr(dst_seg, dst_off);
+    (void)mode;
+    if (src && dst) {
+        memcpy(dst, src, DOS_VGA_SIZE);
+        if (dst_seg == 0xA000u) {
+            dos_hal_present_vga();
+        }
+    }
+}
 
 void text_buffer_init_overlay(
     uint16_t mode, uint16_t name_off, uint16_t name_seg,
@@ -1778,9 +1982,6 @@ void text_buffer_init_overlay(
         mode, dos_make_far_ptr(name_seg, name_off),
         size_lo, size_hi, cur
     );
-    if (cur) {
-        seg000_text_buffer_base = dos_far_ptr_from_u32(cur->block_address);
-    }
 }
 
 void text_buffer_release_overlay(uint16_t *descriptor, uint16_t descriptor_segment) {

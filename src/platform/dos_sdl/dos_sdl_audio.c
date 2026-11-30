@@ -302,13 +302,9 @@ static void step_voice(SeqVoice *v) {
       uint8_t dur = ds_byte((uint16_t)(v->pc + 1));
       v->pc = (uint16_t)(v->pc + 2);
       if (op == 0 && dur == 0) {
-        /* End of voice stream -> gently loop back to start_pc */
-        if (v->start_pc < g_gsound_ds_size && v->pc != (uint16_t)(v->start_pc + 2)) {
-          v->pc = v->start_pc;
-          v->wait_ticks = 8;
-          voice_clear_notes(v);
-          return;
-        }
+        /* End of voice stream: stop this voice so GSOUND.COL cmd 8 reports track finished
+         * once all voices complete, allowing Colonization's select_music_for_state()
+         * to advance to the next song in the era pool (just like 1994 GSOUND.COL). */
         v->active = 0;
         voice_clear_notes(v);
         return;
@@ -652,6 +648,27 @@ void dos_audio_stop_music(void) {
   memset(g_voices, 0, sizeof(g_voices));
   g_current_track = -1;
   if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
+}
+
+int dos_audio_is_music_playing(void) {
+  int i;
+  int playing = 0;
+  if (g_audio_dev) SDL_LockAudioDevice(g_audio_dev);
+  if (g_current_track >= 0) {
+    if (g_audio_headless || g_audio_dev == 0) {
+      playing = 1;
+    } else {
+      for (i = 0; i < MAX_VOICES; ++i) {
+        if (g_voices[i].active) {
+          playing = 1;
+          break;
+        }
+      }
+      if (!playing) g_current_track = -1;
+    }
+  }
+  if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
+  return playing;
 }
 
 void dos_audio_play_sfx(int sfx_idx) {
