@@ -1788,7 +1788,12 @@ run_father_dialog:
 store_father_selection:
   table_offset = working_value;
   table_offset <<= 1;
+#ifdef __CASM__
   working_value = *(int16_t *)((uint8_t *)candidates + (uint16_t)table_offset);
+#else
+  working_value = (working_value >= 0 && working_value < 5)
+      ? *(int16_t *)((uint8_t *)candidates + (uint16_t)table_offset) : -1;
+#endif
   ov06_current_nation_ref->selected_father = working_value;
 release_dialog:
   working_value = dialog_segment;

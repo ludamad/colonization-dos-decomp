@@ -43,4 +43,8 @@ int  dos_hal_load_palette_file(const char *filename);
 /* Helper: sync DS pointer slots (current_colony, map_layers, sprite_sheet, fonts) from g_dos_ds */
 void dos_hal_sync_ptr_slots_from_ds(void);
 
+/* Scripted headless key injection (comma-separated: enter,esc,up,down,left,right,space,a..z)
+ * and optional screenshot path saved when the scripted key queue finishes. */
+void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot_path);
+
 #endif /* DOS_HAL_H */

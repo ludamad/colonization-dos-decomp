@@ -94,6 +94,7 @@ static inline uint16_t casm_xchg_al_ah(uint16_t v) {
 static inline void dos_push_ds(void) {}
 static inline void dos_pop_ds(void) {}
 static inline void dos_ds_from_es(void) {}
+static inline void dos_ds_from_cs(void) {}
 
 static uint16_t casm_saved_word_stack[16];
 static int casm_saved_word_sp = 0;

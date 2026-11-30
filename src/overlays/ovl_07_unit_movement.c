@@ -641,7 +641,11 @@ check_peace_option:
 
 /* European combat may trigger a treaty warning or declaration of war. */
 handle_european_attack:
-  if ((moving_owner < EUROPEAN_NATION_COUNT) && (Unit[target_unit].type == UNIT_TYPE_PRIVATEER)) {
+  if ((moving_owner < EUROPEAN_NATION_COUNT) && (
+#ifndef __CASM__
+      target_unit >= 0 &&
+#endif
+      Unit[target_unit].type == UNIT_TYPE_PRIVATEER)) {
     /* @casm branch=near */ goto apply_movement_cost;
   }
   if ((moving_owner < EUROPEAN_NATION_COUNT) && (Unit[unit_index].type == UNIT_TYPE_PRIVATEER)) {
@@ -1632,6 +1636,11 @@ int16_t create_special_unit(uint16_t creation_kind, int16_t x, int16_t y, uint16
   int16_t unit_offset;
 
   local_dispatch_initialize_unit_creation_state(creation_kind, creation_owner);
+#ifndef __CASM__
+  if ((uint16_t)unit_count >= 300U) {
+    return -1;
+  }
+#endif
   (/* @casm order=rtl */ set_unit_field1_lo((new_unit = unit_count++), owner));
   unit_offset = new_unit * UNIT_STRIDE;
   ds_unit_type_set(unit_offset, UNIT_TYPE_SPECIAL);
@@ -1650,6 +1659,11 @@ int16_t create_offmap_unit(uint16_t unit_kind, int16_t x, int16_t y, uint16_t ow
   uint8_t offmap_coordinate;
   uint8_t kind;
 
+#ifndef __CASM__
+  if ((uint16_t)unit_count >= 300U) {
+    return -1;
+  }
+#endif
   (/* @casm order=rtl */ set_unit_field1_lo((new_unit = unit_count++), owner));
   offmap_coordinate = OVL07_OFFMAP_COORD;
   record_offset = new_unit * UNIT_STRIDE;

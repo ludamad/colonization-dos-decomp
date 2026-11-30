@@ -490,10 +490,13 @@ void ovl04_render_sprite_with_shadow(int16_t sp, int16_t m, uint16_t ao, uint16_
 int16_t ovl04_sprite_atlas_width(uint16_t ao, uint16_t as, int16_t off) { (void)ao; (void)as; (void)off; return 16; }
 int16_t ovl04_status_text_dialog(uint8_t *k, int16_t m) { (void)k; (void)m; return 0; }
 int16_t poll_timer_deadline(void) { return 1; }
-int16_t promote_unit_in_stack(int16_t u, int16_t m) { (void)u; (void)m; return 0; }
+int16_t promote_unit_in_stack(int16_t u, int16_t m) {
+  extern int16_t evacuate_units_from_tile(int16_t start_unit, int16_t mode);
+  return evacuate_units_from_tile(u, m);
+}
 int16_t read_bios_shift_keys(void) { return 0; }
 int16_t read_keyboard_shift_state(void) { return 0; }
-int16_t render_text_dialog(uint8_t a, uint8_t b, uint8_t c) { (void)a; (void)b; (void)c; return 0; }
+int16_t render_text_dialog(int16_t a, int16_t b, int16_t c) { (void)a; (void)b; (void)c; return 0; }
 void render_unit_tile(int16_t a, int16_t b, int16_t c, int16_t d, int16_t e, int16_t f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void set_font_colors(uint16_t a, uint16_t b, uint16_t c, uint16_t d) { (void)a; (void)b; (void)c; (void)d; }
 void set_music_driver(void) {}

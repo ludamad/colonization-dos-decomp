@@ -18,12 +18,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const char *s_alarm_screenshot = NULL;
+
 static void crash_handler(int sig) {
     void *frames[32];
     int n = backtrace(frames, 32);
-    fprintf(stderr, "\n[native39] SIGNAL %d backtrace (%d frames):\n", sig, n);
+    int nz = 0, i;
+    for (i = 0; i < DOS_VGA_SIZE; ++i) {
+        if (g_dos_ram[DOS_HAL_VGA_BASE + i] != 0) nz++;
+    }
+    fprintf(stderr, "\n[native39] SIGNAL %d (VGA non-zero=%d/%d) backtrace (%d frames):\n",
+            sig, nz, DOS_VGA_SIZE, n);
     backtrace_symbols_fd(frames, n, 2);
-    _exit(128 + sig);
+    if (sig == SIGALRM && s_alarm_screenshot) {
+        dos_hal_save_ppm(s_alarm_screenshot);
+        fprintf(stderr, "[native39] Saved timeout VGA screenshot to %s\n", s_alarm_screenshot);
+    }
+    _exit(sig == SIGALRM ? 0 : 128 + sig);
 }
 
 /* Real 1994 entry points compiled directly from src/resident/ & src/overlays/ */
@@ -36,12 +47,16 @@ int main(int argc, char **argv) {
     const char *data_dir = ".";
     const char *memdump = NULL;
     const char *screenshot = NULL;
+    const char *keys_csv = NULL;
     const char *mode = "map";
+    int timeout_sec = 0;
     DosSdlConfig cfg;
     int i;
 
     signal(SIGSEGV, crash_handler);
     signal(SIGBUS, crash_handler);
+    signal(SIGABRT, crash_handler);
+    signal(SIGALRM, crash_handler);
     memset(&cfg, 0, sizeof(cfg));
     cfg.scale = 3;
     cfg.title = "Sid Meier's Colonization (Real 1994 37-Module Native Engine)";
@@ -50,11 +65,16 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) data_dir = argv[++i];
         else if (strcmp(argv[i], "--memdump") == 0 && i + 1 < argc) memdump = argv[++i];
         else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
+        else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys_csv = argv[++i];
+        else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode = argv[++i];
         else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) cfg.scale = atoi(argv[++i]);
         else if (strcmp(argv[i], "--headless") == 0) cfg.headless = 1;
         else if (strcmp(argv[i], "--no-audio") == 0) cfg.no_audio = 1;
     }
+    s_alarm_screenshot = screenshot;
+    if (timeout_sec > 0) alarm((unsigned int)timeout_sec);
+    if (keys_csv) dos_hal_set_scripted_keys(keys_csv, screenshot);
 
     if (dos_hal_init(data_dir, &cfg) != 0) {
         fprintf(stderr, "[native39] dos_hal_init failed\n");

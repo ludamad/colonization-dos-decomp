@@ -3055,8 +3055,14 @@ create_colonist_defender:
   {
     int16_t created = ovl_07_thunk_1A20__far_191F_0A20(sprite_kind, target_x, target_y, tribe_index, synthetic_defense);
     synthesized_defender = created;
+#ifndef __CASM__
+    if (created >= 0) {
+#endif
     /* @casm loc=bx */ int16_t u_off = created * UNIT_STRIDE;
     ov16_unit_profession_bytes[u_off] = (uint8_t)colonist_prof;
+#ifndef __CASM__
+    }
+#endif
   }
   /* @casm branch=near pad=nop */
   goto use_synthesized_defender;
@@ -3081,12 +3087,18 @@ choose_native_defender:
     synthetic_defense = unit_value;
     saved_record = record_offset;
     synthesized_defender = (/* @casm order=rtl stage=after-push */ ov16_create_unit_kind(ov16_unit_sprite_kind_bytes[record_offset], target_x, target_y, tribe_index, unit_value));
+#ifndef __CASM__
+    if ((int16_t)synthesized_defender >= 0) {
+#endif
     {
       uint16_t name_id = *(uint16_t *)(ov16_unit_type_5230_bytes + saved_record);
       /* @casm loc=bx */ int16_t type_value = (uint8_t)Unit[synthesized_defender].type;
       /* @casm form=shift-add anchor=here */ type_value *= UNIT_TYPE_PROPS_STRIDE;
       *(uint16_t *)(ov16_unit_type_5230_bytes + type_value) = name_id;
     }
+#ifndef __CASM__
+    }
+#endif
   }
 use_synthesized_defender:
   defender = synthesized_defender;

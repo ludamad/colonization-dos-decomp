@@ -3,7 +3,19 @@
  */
 #include "dos_hal.h"
 #include "portable_casm.h"
-struct CrtStream;
+#include "viceroy_types.h"
+struct CrtBufferInfo {
+    uint8_t flags;
+    uint8_t single_byte;
+    uint16_t size;
+    uint16_t reserved_word;
+};
+extern struct CrtStream crt_streams[20];
+extern struct CrtStream *crt_last_stream;
+extern struct CrtBufferInfo crt_buffer_info[20];
+extern uint16_t crt_dos_handle_limit;
+extern uint8_t crt_handle_flags[64];
+extern struct CrtStream *fwd_04AE_with_zero(uint8_t *filename, int8_t *mode);
 
 #include <ctype.h>
 #include <dirent.h>
@@ -68,6 +80,61 @@ static inline void wr32(uint8_t *p, uint32_t v) {
 }
 static inline uint32_t seg_off_lin(uint16_t seg, uint16_t off) {
     return ((((uint32_t)seg << 4) + (uint32_t)off) & 0xFFFFFu);
+}
+
+/* ── Synthetic Far-Pointer Registry for 64-bit Host Stack/Heap Buffers ────
+ * Maps non-DOS-RAM host pointers (e.g. local C arrays uint8_t filename[80],
+ * file_record[202]) to synthetic segments 0xD000..0xDFFF with offset 0 so
+ * 16-bit DOS far (seg:off) code can read/write them directly via ES/DS/far. */
+#define HOST_FAR_SEG_BASE 0xD000u
+#define HOST_FAR_SLOTS    4096u
+static uint8_t *s_host_far_ptrs[HOST_FAR_SLOTS];
+static uint32_t s_host_far_next = 0;
+
+static uint16_t register_host_far_ptr(const void *p) {
+    uint32_t i, slot;
+    for (i = 1; i <= 64u; ++i) {
+        uint32_t idx = (s_host_far_next - i) & (HOST_FAR_SLOTS - 1u);
+        if (s_host_far_ptrs[idx] == (const uint8_t *)p) {
+            return (uint16_t)(HOST_FAR_SEG_BASE + idx);
+        }
+    }
+    slot = (s_host_far_next++) & (HOST_FAR_SLOTS - 1u);
+    s_host_far_ptrs[slot] = (uint8_t *)(uintptr_t)p;
+    return (uint16_t)(HOST_FAR_SEG_BASE + slot);
+}
+
+static inline uint8_t *dos_resolve_segoff(uint16_t seg, uint16_t off) {
+    if (seg >= HOST_FAR_SEG_BASE && seg < HOST_FAR_SEG_BASE + HOST_FAR_SLOTS) {
+        uint8_t *base = s_host_far_ptrs[seg - HOST_FAR_SEG_BASE];
+        if (base) return base + off;
+    }
+    return g_dos_ram + seg_off_lin(seg, off);
+}
+
+uint16_t dos_ptr_to_seg(const void *p) {
+    uintptr_t a = (uintptr_t)p;
+    uintptr_t ds_b = (uintptr_t)g_dos_ds;
+    uintptr_t ram_b = (uintptr_t)g_dos_ram;
+    if (!p) return 0;
+    if (a >= ds_b && a < ds_b + 0x10000u) return DOS_HAL_DS_SEG;
+    if (a >= ram_b && a < ram_b + DOS_HAL_RAM_SIZE) return (uint16_t)((a - ram_b) >> 4);
+    return register_host_far_ptr(p);
+}
+
+uint16_t dos_ptr_to_off(const void *p) {
+    uintptr_t a = (uintptr_t)p;
+    uintptr_t ds_b = (uintptr_t)g_dos_ds;
+    uintptr_t ram_b = (uintptr_t)g_dos_ram;
+    if (!p) return 0;
+    if (a >= ds_b && a < ds_b + 0x10000u) return (uint16_t)(a - ds_b);
+    if (a >= ram_b && a < ram_b + DOS_HAL_RAM_SIZE) return (uint16_t)((a - ram_b) & 0x0Fu);
+    return 0;
+}
+
+uint32_t dos_ptr_to_far32(const void *p) {
+    if (!p) return 0;
+    return ((uint32_t)dos_ptr_to_seg(p) << 16) | (uint32_t)dos_ptr_to_off(p);
 }
 
 /* Strip DOS drive prefix ("C:\...") and normalize backslashes */
@@ -240,7 +307,7 @@ void dos_hal_sync_ptr_slots_from_ds(void) {
     sync_far_slot(&g_dos_ptr_slot_015C, 0x015Cu);
     sync_far_slot(&g_dos_ptr_slot_0160, 0x0160u);
     sync_far_slot(&g_dos_ptr_slot_0164, 0x0164u);
-    sync_far_slot(&g_dos_ptr_slot_082C, 0x082Cu);
+    sync_near_slot(&g_dos_ptr_slot_082C, 0x082Cu);
     sync_far_slot(&g_dos_ptr_slot_083E, 0x083Eu);
     sync_far_slot(&g_dos_ptr_slot_089E, 0x089Eu);
     sync_far_slot(&g_dos_ptr_slot_268A, 0x268Au);
@@ -253,7 +320,7 @@ void dos_hal_sync_ptr_slots_from_ds(void) {
 /* ── 16-bit Real-Mode Memory & Segment Primitives (dos_* / casm_*) ──────── */
 uint8_t *dos_make_far_ptr(uint16_t seg, uint16_t off) {
     if (seg == 0 && off == 0) return NULL;
-    return g_dos_ram + seg_off_lin(seg, off);
+    return dos_resolve_segoff(seg, off);
 }
 
 uint8_t *dos_far_ptr_from_u32(uint32_t v) {
@@ -273,81 +340,74 @@ uint16_t casm_native_ptr_to_ds16(const void *p) {
 }
 
 uint16_t dos_load_es_offset(const void *p) {
-    uintptr_t a = (uintptr_t)p;
-    uintptr_t ram_b = (uintptr_t)g_dos_ram;
     if (!p) {
         s_es_seg = 0;
         return 0;
     }
-    if (a >= ram_b && a < ram_b + DOS_HAL_RAM_SIZE) {
-        uint32_t lin = (uint32_t)(a - ram_b);
-        if (lin >= DOS_HAL_DS_BASE && lin < DOS_HAL_DS_BASE + 0x10000u) {
-            s_es_seg = DOS_HAL_DS_SEG;
-            return (uint16_t)(lin - DOS_HAL_DS_BASE);
-        }
-        s_es_seg = (uint16_t)(lin >> 4);
-        return (uint16_t)(lin & 0x0Fu);
-    }
-    s_es_seg = DOS_HAL_DS_SEG;
-    return 0;
+    s_es_seg = dos_ptr_to_seg(p);
+    return dos_ptr_to_off(p);
 }
 
 uint16_t dos_get_ds(void) { return s_ds_seg; }
 uint16_t dos_get_es(void) { return s_es_seg; }
 uint16_t dos_get_ss(void) { return s_ss_seg; }
 uint16_t dos_get_cs(void) { return s_cs_seg; }
-void dos_set_ds(uint16_t seg) { s_ds_seg = seg; }
-void dos_set_es(uint16_t seg) { s_es_seg = seg; }
+void dos_set_ds(uint16_t seg) {
+    if (seg == 0x1B5Au) seg = DOS_HAL_DS_SEG; /* Link-time DGROUP relocation */
+    s_ds_seg = seg;
+}
+void dos_set_es(uint16_t seg) {
+    if (seg == 0x1B5Au) seg = DOS_HAL_DS_SEG; /* Link-time DGROUP relocation */
+    s_es_seg = seg;
+}
 
 uint16_t dos_lds_ds(uint16_t off) {
-    uint32_t lin = seg_off_lin(s_ds_seg, off);
-    uint16_t new_off = rd16(g_dos_ram + lin);
-    uint16_t new_seg = rd16(g_dos_ram + ((lin + 2u) & 0xFFFFFu));
+    const uint8_t *p = dos_resolve_segoff(s_ds_seg, off);
+    uint16_t new_off = rd16(p);
+    uint16_t new_seg = rd16(p + 2u);
     s_ds_seg = new_seg;
     return new_off;
 }
 
 uint16_t dos_lds_es(uint16_t off) {
-    uint32_t lin = seg_off_lin(s_ds_seg, off);
-    uint16_t new_off = rd16(g_dos_ram + lin);
-    uint16_t new_seg = rd16(g_dos_ram + ((lin + 2u) & 0xFFFFFu));
+    const uint8_t *p = dos_resolve_segoff(s_ds_seg, off);
+    uint16_t new_off = rd16(p);
+    uint16_t new_seg = rd16(p + 2u);
     s_es_seg = new_seg;
     return new_off;
 }
 
 uint16_t dos_lds_ptr(uint8_t *ptr) {
-    uintptr_t a = (uintptr_t)ptr;
-    uintptr_t ram_b = (uintptr_t)g_dos_ram;
-    if (ptr && a >= ram_b && a < ram_b + DOS_HAL_RAM_SIZE) {
-        uint32_t lin = (uint32_t)(a - ram_b);
-        s_ds_seg = (uint16_t)(lin >> 4);
-        return (uint16_t)(lin & 0x0Fu);
+    if (!ptr) {
+        s_ds_seg = 0;
+        return 0;
     }
-    return 0;
+    s_ds_seg = dos_ptr_to_seg(ptr);
+    return dos_ptr_to_off(ptr);
 }
 
-uint8_t dos_es_load8(uint16_t off) { return g_dos_ram[seg_off_lin(s_es_seg, off)]; }
-uint16_t dos_es_load16(uint16_t off) { return rd16(g_dos_ram + seg_off_lin(s_es_seg, off)); }
-void dos_es_store8(uint16_t off, uint8_t v) { g_dos_ram[seg_off_lin(s_es_seg, off)] = v; }
-void dos_es_store16(uint16_t off, uint16_t v) { wr16(g_dos_ram + seg_off_lin(s_es_seg, off), v); }
+uint8_t dos_es_load8(uint16_t off) { return *dos_resolve_segoff(s_es_seg, off); }
+uint16_t dos_es_load16(uint16_t off) { return rd16(dos_resolve_segoff(s_es_seg, off)); }
+void dos_es_store8(uint16_t off, uint8_t v) { *dos_resolve_segoff(s_es_seg, off) = v; }
+void dos_es_store16(uint16_t off, uint16_t v) { wr16(dos_resolve_segoff(s_es_seg, off), v); }
 
-uint8_t dos_ds_load8(uint16_t off) { return g_dos_ram[seg_off_lin(s_ds_seg, off)]; }
-uint16_t dos_ds_load16(uint16_t off) { return rd16(g_dos_ram + seg_off_lin(s_ds_seg, off)); }
-void dos_ds_store8(uint16_t off, uint8_t v) { g_dos_ram[seg_off_lin(s_ds_seg, off)] = v; }
-void dos_ds_store16(uint16_t off, uint16_t v) { wr16(g_dos_ram + seg_off_lin(s_ds_seg, off), v); }
+uint8_t dos_ds_load8(uint16_t off) { return *dos_resolve_segoff(s_ds_seg, off); }
+uint16_t dos_ds_load16(uint16_t off) { return rd16(dos_resolve_segoff(s_ds_seg, off)); }
+void dos_ds_store8(uint16_t off, uint8_t v) { *dos_resolve_segoff(s_ds_seg, off) = v; }
+void dos_ds_store16(uint16_t off, uint16_t v) { wr16(dos_resolve_segoff(s_ds_seg, off), v); }
 
 void dos_ds_add32(uint16_t off, uint32_t delta) {
-    uint32_t lin = seg_off_lin(s_ds_seg, off);
-    wr32(g_dos_ram + lin, rd32(g_dos_ram + lin) + delta);
+    uint8_t *p = dos_resolve_segoff(s_ds_seg, off);
+    wr32(p, rd32(p) + delta);
 }
 
-uint8_t dos_ss_load8(uint16_t off) { return g_dos_ram[seg_off_lin(s_ss_seg, off)]; }
-uint16_t dos_ss_load16(uint16_t off) { return rd16(g_dos_ram + seg_off_lin(s_ss_seg, off)); }
-uint8_t dos_cs_load8(uint16_t off) { return g_dos_ram[seg_off_lin(s_cs_seg, off)]; }
-uint16_t dos_cs_load16(uint16_t off) { return rd16(g_dos_ram + seg_off_lin(s_cs_seg, off)); }
+uint8_t dos_ss_load8(uint16_t off) { return *dos_resolve_segoff(s_ss_seg, off); }
+uint16_t dos_ss_load16(uint16_t off) { return rd16(dos_resolve_segoff(s_ss_seg, off)); }
+uint8_t dos_cs_load8(uint16_t off) { return *dos_resolve_segoff(s_cs_seg, off); }
+uint16_t dos_cs_load16(uint16_t off) { return rd16(dos_resolve_segoff(s_cs_seg, off)); }
 
-uint32_t dos_far_read32(uint16_t seg, uint16_t off) { return rd32(g_dos_ram + seg_off_lin(seg, off)); }
-void dos_far_write32(uint16_t seg, uint16_t off, uint32_t v) { wr32(g_dos_ram + seg_off_lin(seg, off), v); }
+uint32_t dos_far_read32(uint16_t seg, uint16_t off) { return rd32(dos_resolve_segoff(seg, off)); }
+void dos_far_write32(uint16_t seg, uint16_t off, uint32_t v) { wr32(dos_resolve_segoff(seg, off), v); }
 uint32_t dos_relocated_address(uint16_t seg, uint16_t off) { return ((uint32_t)seg << 16) | (uint32_t)off; }
 void dos_clear_direction_flag(void) { s_dir_flag = 1; }
 void dos_set_direction_flag(void) { s_dir_flag = -1; }
@@ -435,18 +495,45 @@ uint16_t casm_insb(uint16_t port, uint16_t off) {
 }
 
 /* ── Conventional Memory MCB Allocator (0x3400..0x9F00) ─────────────────── */
+static void mcb_coalesce_from(int idx) {
+    while (idx + 1 < s_mcb_count &&
+           !s_mcbs[idx].in_use && !s_mcbs[idx + 1].in_use &&
+           (uint16_t)(s_mcbs[idx].seg + s_mcbs[idx].paras) == s_mcbs[idx + 1].seg) {
+        s_mcbs[idx].paras = (uint16_t)(s_mcbs[idx].paras + s_mcbs[idx + 1].paras);
+        memmove(&s_mcbs[idx + 1], &s_mcbs[idx + 2],
+                (size_t)(s_mcb_count - idx - 2) * sizeof(HalMcbBlock));
+        s_mcb_count--;
+    }
+    while (s_mcb_count > 0 && !s_mcbs[s_mcb_count - 1].in_use &&
+           (uint16_t)(s_mcbs[s_mcb_count - 1].seg + s_mcbs[s_mcb_count - 1].paras) == s_heap_next_seg) {
+        s_heap_next_seg = s_mcbs[s_mcb_count - 1].seg;
+        s_mcb_count--;
+    }
+}
+
 uint16_t dos_alloc_paragraphs(uint16_t paragraphs) {
     int i;
     if (paragraphs == 0) paragraphs = 1;
-    /* First try reusing a freed block of sufficient size */
+    /* First try reusing a freed block of sufficient size, splitting any remainder */
     for (i = 0; i < s_mcb_count; ++i) {
         if (!s_mcbs[i].in_use && s_mcbs[i].paras >= paragraphs) {
+            if (s_mcbs[i].paras > paragraphs && s_mcb_count < MAX_MCB_BLOCKS) {
+                memmove(&s_mcbs[i + 2], &s_mcbs[i + 1],
+                        (size_t)(s_mcb_count - i - 1) * sizeof(HalMcbBlock));
+                s_mcbs[i + 1].seg = (uint16_t)(s_mcbs[i].seg + paragraphs);
+                s_mcbs[i + 1].paras = (uint16_t)(s_mcbs[i].paras - paragraphs);
+                s_mcbs[i + 1].in_use = 0;
+                s_mcbs[i].paras = paragraphs;
+                s_mcb_count++;
+            }
             s_mcbs[i].in_use = 1;
             memset(g_dos_ram + ((uint32_t)s_mcbs[i].seg << 4), 0, (size_t)paragraphs * 16u);
             return s_mcbs[i].seg;
         }
     }
     if ((uint32_t)s_heap_next_seg + (uint32_t)paragraphs > DOS_HAL_HEAP_END) {
+        fprintf(stderr, "[dos_hal] OOM dos_alloc_paragraphs(%u) next=0x%04X end=0x%04X\n",
+                paragraphs, s_heap_next_seg, DOS_HAL_HEAP_END);
         return 0;
     }
     if (s_mcb_count < MAX_MCB_BLOCKS) {
@@ -467,6 +554,11 @@ static uint16_t free_segment(uint16_t seg) {
     for (i = 0; i < s_mcb_count; ++i) {
         if (s_mcbs[i].seg == seg && s_mcbs[i].in_use) {
             s_mcbs[i].in_use = 0;
+            while (i > 0 && !s_mcbs[i - 1].in_use &&
+                   (uint16_t)(s_mcbs[i - 1].seg + s_mcbs[i - 1].paras) == s_mcbs[i].seg) {
+                --i;
+            }
+            mcb_coalesce_from(i);
             return 0;
         }
     }
@@ -482,13 +574,67 @@ uint16_t dos_free_block(const void *block) {
 }
 
 uint16_t dos_resize_block(const void *block, uint16_t paragraphs) {
-    (void)block; (void)paragraphs;
-    return 0;
+    uintptr_t a = (uintptr_t)block, ram_b = (uintptr_t)g_dos_ram;
+    uint16_t seg;
+    int i;
+    if (a < ram_b || a >= ram_b + DOS_HAL_RAM_SIZE) return 9;
+    if (paragraphs == 0) paragraphs = 1;
+    seg = (uint16_t)((a - ram_b) >> 4);
+    for (i = 0; i < s_mcb_count; ++i) {
+        if (s_mcbs[i].seg == seg && s_mcbs[i].in_use) {
+            if (paragraphs <= s_mcbs[i].paras) {
+                uint16_t extra = (uint16_t)(s_mcbs[i].paras - paragraphs);
+                if (extra > 0 && s_mcb_count < MAX_MCB_BLOCKS) {
+                    memmove(&s_mcbs[i + 2], &s_mcbs[i + 1],
+                            (size_t)(s_mcb_count - i - 1) * sizeof(HalMcbBlock));
+                    s_mcbs[i + 1].seg = (uint16_t)(seg + paragraphs);
+                    s_mcbs[i + 1].paras = extra;
+                    s_mcbs[i + 1].in_use = 0;
+                    s_mcbs[i].paras = paragraphs;
+                    s_mcb_count++;
+                    mcb_coalesce_from(i + 1);
+                }
+                return 0;
+            }
+            if (i + 1 < s_mcb_count && !s_mcbs[i + 1].in_use &&
+                (uint16_t)(seg + s_mcbs[i].paras) == s_mcbs[i + 1].seg &&
+                (uint32_t)s_mcbs[i].paras + s_mcbs[i + 1].paras >= paragraphs) {
+                uint16_t need = (uint16_t)(paragraphs - s_mcbs[i].paras);
+                if (s_mcbs[i + 1].paras == need) {
+                    memmove(&s_mcbs[i + 1], &s_mcbs[i + 2],
+                            (size_t)(s_mcb_count - i - 2) * sizeof(HalMcbBlock));
+                    s_mcb_count--;
+                } else {
+                    s_mcbs[i + 1].seg = (uint16_t)(s_mcbs[i + 1].seg + need);
+                    s_mcbs[i + 1].paras = (uint16_t)(s_mcbs[i + 1].paras - need);
+                }
+                s_mcbs[i].paras = paragraphs;
+                return 0;
+            }
+            if (i == s_mcb_count - 1 &&
+                (uint16_t)(seg + s_mcbs[i].paras) == s_heap_next_seg &&
+                (uint32_t)seg + paragraphs <= DOS_HAL_HEAP_END) {
+                s_heap_next_seg = (uint16_t)(seg + paragraphs);
+                s_mcbs[i].paras = paragraphs;
+                return 0;
+            }
+            return 8; /* Insufficient memory */
+        }
+    }
+    return 9; /* Invalid MCB */
 }
 
 uint32_t dos_query_max_conventional_bytes(void) {
-    if (s_heap_next_seg >= DOS_HAL_HEAP_END) return 0;
-    return (uint32_t)(DOS_HAL_HEAP_END - s_heap_next_seg) * 16u;
+    uint32_t best = (s_heap_next_seg < DOS_HAL_HEAP_END)
+                    ? (uint32_t)(DOS_HAL_HEAP_END - s_heap_next_seg) * 16u : 0u;
+    int i;
+    for (i = 0; i < s_mcb_count; ++i) {
+        if (!s_mcbs[i].in_use) {
+            uint32_t b = (uint32_t)s_mcbs[i].paras * 16u;
+            if (b > best) best = b;
+        }
+    }
+    return best;
 }
 
 uint16_t dos_get_version(void) { return 0x0005u; /* MS-DOS 5.0 */ }
@@ -521,8 +667,73 @@ static uint16_t key_event_to_bios16(const DosKeyEvent *ev) {
 
 static int s_peeked_valid = 0;
 static DosKeyEvent s_peeked_key;
+static uint16_t s_script_keys[256];
+static int s_script_count = 0;
+static int s_script_pos = 0;
+static int s_script_enabled = 0;
+static char s_script_shot[1024] = "";
+
+static uint16_t parse_script_key_token(const char *tok) {
+    if (strcmp(tok, "enter") == 0 || strcmp(tok, "ret") == 0) return 0x1C0Du;
+    if (strcmp(tok, "esc") == 0) return 0x011Bu;
+    if (strcmp(tok, "space") == 0) return 0x3920u;
+    if (strcmp(tok, "up") == 0) return 0x4800u;
+    if (strcmp(tok, "down") == 0) return 0x5000u;
+    if (strcmp(tok, "left") == 0) return 0x4B00u;
+    if (strcmp(tok, "right") == 0) return 0x4D00u;
+    if (strcmp(tok, "tab") == 0) return 0x0F09u;
+    if (strcmp(tok, "bs") == 0) return 0x0E08u;
+    if (tok[0] && !tok[1]) return (uint16_t)(uint8_t)tok[0];
+    return 0;
+}
+
+void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot_path) {
+    s_script_count = 0;
+    s_script_pos = 0;
+    s_script_enabled = 1;
+    if (exit_screenshot_path && exit_screenshot_path[0]) {
+        snprintf(s_script_shot, sizeof(s_script_shot), "%s", exit_screenshot_path);
+    }
+    if (!keys_csv || !keys_csv[0]) return;
+    const char *p = keys_csv;
+    while (*p && s_script_count < 256) {
+        char tok[32];
+        size_t n = 0;
+        while (*p && *p != ',' && n + 1 < sizeof(tok)) {
+            tok[n++] = (char)tolower((unsigned char)*p++);
+        }
+        tok[n] = '\0';
+        if (*p == ',') p++;
+        uint16_t k = parse_script_key_token(tok);
+        if (k) s_script_keys[s_script_count++] = k;
+    }
+}
+
+static int s_script_idle_polls = 0;
 
 static int hal_key_ready(void) {
+    if (s_script_enabled) {
+        if (s_script_pos < s_script_count) {
+            s_script_idle_polls = 0;
+            return 1;
+        }
+        if (s_headless) {
+            /* Wait until the 1994 UI finishes rendering and polls for input */
+            if (++s_script_idle_polls >= 80) {
+                int nz = 0, i;
+                for (i = 0; i < DOS_VGA_SIZE; ++i) {
+                    if (g_dos_ram[DOS_HAL_VGA_BASE + i] != 0) nz++;
+                }
+                if (s_script_shot[0]) {
+                    dos_hal_save_ppm(s_script_shot);
+                }
+                fprintf(stderr, "[native39] Idle after %d keys (VGA non-zero=%d/64000); saved %s\n",
+                        s_script_pos, nz, s_script_shot[0] ? s_script_shot : "(none)");
+                exit(0);
+            }
+            return 0;
+        }
+    }
     if (s_peeked_valid) return 1;
     dos_sdl_poll_events();
     if (dos_sdl_pop_key(&s_peeked_key)) {
@@ -534,6 +745,21 @@ static int hal_key_ready(void) {
 
 static uint16_t hal_read_key(void) {
     DosKeyEvent ev;
+    if (s_script_enabled) {
+        if (s_script_pos < s_script_count) {
+            uint16_t k = s_script_keys[s_script_pos++];
+            fprintf(stderr, "[native39] Injecting key #%d: 0x%04X\n", s_script_pos, k);
+            return k;
+        }
+        if (s_headless) {
+            if (s_script_shot[0]) {
+                dos_hal_save_ppm(s_script_shot);
+                fprintf(stderr, "[native39] Scripted keys done (%d sent); saved screenshot to %s\n",
+                        s_script_pos, s_script_shot);
+            }
+            exit(0);
+        }
+    }
     if (s_peeked_valid) {
         ev = s_peeked_key;
         s_peeked_valid = 0;
@@ -556,14 +782,21 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
     uint8_t al = (uint8_t)(ax & 0xFFu);
 
     if (irq == 0x10u) {
-        if (ah == 0x00u && al == 0x13u) {
-            memset(g_dos_ram + DOS_HAL_VGA_BASE, 0, DOS_VGA_SIZE);
-            dos_hal_present_vga();
+        if (ah == 0x00u) {
+            int nz = 0, i;
+            for (i = 0; i < DOS_VGA_SIZE; ++i) {
+                if (g_dos_ram[DOS_HAL_VGA_BASE + i] != 0) nz++;
+            }
+            fprintf(stderr, "[dos_hal] INT 10h set_video_mode(0x%02X) prev_VGA_nz=%d\n", al, nz);
+            if (al == 0x13u) {
+                memset(g_dos_ram + DOS_HAL_VGA_BASE, 0, DOS_VGA_SIZE);
+                dos_hal_present_vga();
+            }
             return 0;
         }
         if (ax == 0x1012u) { /* Set block of DAC registers from ES:DX */
             uint16_t i;
-            const uint8_t *p = g_dos_ram + seg_off_lin(s_es_seg, dx);
+            const uint8_t *p = dos_resolve_segoff(s_es_seg, dx);
             for (i = 0; i < cx && (bx + i) < 256u; ++i) {
                 dos_vga_set_dac_rgb6((int)(bx + i), p[i * 3 + 0], p[i * 3 + 1], p[i * 3 + 2]);
             }
@@ -595,7 +828,7 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
         if (ah == 0x30u) return 0x0005u; /* DOS 5.0 */
         if (ah == 0x3Du) { /* Open existing file DS:DX */
             char rel[512];
-            const char *path = (const char *)(g_dos_ram + seg_off_lin(s_ds_seg, dx));
+            const char *path = (const char *)dos_resolve_segoff(s_ds_seg, dx);
             const char *mode = ((al & 3u) == 0) ? "rb" : (((al & 3u) == 1) ? "wb" : "r+b");
             FILE *fp = dos_fopen_ci(s_data_dir, normalize_dos_path(path, rel, sizeof(rel)), mode);
             int h = fp ? alloc_dos_handle(fp) : -1;
@@ -603,7 +836,7 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
         }
         if (ah == 0x3Cu) { /* Create file DS:DX */
             char rel[512], full[1024];
-            const char *path = (const char *)(g_dos_ram + seg_off_lin(s_ds_seg, dx));
+            const char *path = (const char *)dos_resolve_segoff(s_ds_seg, dx);
             snprintf(full, sizeof(full), "%s/%s", s_data_dir, normalize_dos_path(path, rel, sizeof(rel)));
             FILE *fp = fopen(full, "w+b");
             int h = fp ? alloc_dos_handle(fp) : -1;
@@ -618,14 +851,14 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
         }
         if (ah == 0x3Fu) { /* Read CX bytes from handle BX into DS:DX */
             if (bx < DOS_MAX_HANDLES && s_handles[bx]) {
-                size_t n = fread(g_dos_ram + seg_off_lin(s_ds_seg, dx), 1, cx, s_handles[bx]);
+                size_t n = fread(dos_resolve_segoff(s_ds_seg, dx), 1, cx, s_handles[bx]);
                 return (uint16_t)n;
             }
             return 0;
         }
         if (ah == 0x40u) { /* Write CX bytes to handle BX from DS:DX */
             if (bx < DOS_MAX_HANDLES && s_handles[bx]) {
-                size_t n = fwrite(g_dos_ram + seg_off_lin(s_ds_seg, dx), 1, cx, s_handles[bx]);
+                size_t n = fwrite(dos_resolve_segoff(s_ds_seg, dx), 1, cx, s_handles[bx]);
                 return (uint16_t)n;
             }
             return 0;
@@ -642,7 +875,10 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
         if (ah == 0x48u) return dos_alloc_paragraphs(bx);
         if (ah == 0x49u) return free_segment(s_es_seg);
         if (ah == 0x1Au) { s_dta_seg = s_ds_seg; s_dta_off = dx; return 0; }
-        if (ah == 0x4Cu) exit((int)al);
+        if (ah == 0x4Cu) {
+            fprintf(stderr, "[dos_hal] INT 21h AH=4Ch exit(%d)\n", (int)al);
+            exit((int)al);
+        }
     }
     return 0;
 }
@@ -1180,7 +1416,18 @@ int16_t ovl28_dos_write_chunk(uint16_t handle, const uint8_t *buf, uint16_t coun
 void seg004_dos_set_interrupt_vector(uint8_t irq, void (*handler)(void)) { (void)irq; (void)handler; }
 void seg004_dos_terminate(uint8_t exit_code) { exit((int)exit_code); }
 
-void seg004_crt_initialize_stream_buffer(struct CrtStream *stream) { (void)stream; }
+void seg004_crt_initialize_stream_buffer(struct CrtStream *stream) {
+    if (!stream) return;
+    ptrdiff_t idx = stream - crt_streams;
+    if (idx < 0 || idx >= 20) return;
+    if (!stream->base) {
+        stream->base = (uint8_t *)calloc(1, 512);
+    }
+    stream->current = stream->base;
+    stream->remaining = 0;
+    stream->flags |= 0x08u; /* owned heap buffer */
+    crt_buffer_info[idx].size = 512;
+}
 uint8_t *seg004_crt_startup_alloc(uint16_t size, uint16_t error_code) {
     (void)error_code;
     return (uint8_t *)calloc(1, size ? size : 1);
@@ -1188,7 +1435,51 @@ uint8_t *seg004_crt_startup_alloc(uint16_t size, uint16_t error_code) {
 uint8_t *crt_allocate_buffer(uint16_t size) { return (uint8_t *)calloc(1, size ? size : 1); }
 void seg004_crt_free_buffer(uint8_t *ptr) { free(ptr); }
 int16_t seg004_crt_signal_cleanup(void) { return 0; }
-void crt_init_io(void) {}
+void crt_init_io(void) {
+    memset(crt_streams, 0, sizeof(crt_streams));
+    memset(crt_buffer_info, 0, sizeof(crt_buffer_info));
+    crt_last_stream = &crt_streams[19];
+    crt_dos_handle_limit = DOS_MAX_HANDLES;
+}
+struct CrtStream *ovl30_open_stream(uint8_t *mode, uint8_t *filename) {
+    return fwd_04AE_with_zero(filename, (int8_t *)mode);
+}
+struct CrtStream *ovl24_open_formatted_filename(uint8_t *mode, uint8_t *filename) {
+    return fwd_04AE_with_zero(filename, (int8_t *)mode);
+}
+struct CrtStream *ovl29_open_diagnostic_stream(uint8_t *mode, uint8_t *filename) {
+    return fwd_04AE_with_zero(filename, (int8_t *)mode);
+}
+uint16_t ovl28_open_stream(uint16_t mode_str, uint16_t name_off, uint16_t name_seg) {
+    uint8_t *fname = dos_make_far_ptr(name_seg, name_off);
+    int8_t *mode = (int8_t *)(g_dos_ds + mode_str);
+    struct CrtStream *s = fwd_04AE_with_zero(fname, mode);
+    return s ? casm_native_ptr_to_ds16(s) : 0;
+}
+uint32_t ovl31_allocate_named_local(int16_t size_high, int16_t size_low, uint8_t *name) {
+    uint32_t bytes = ((uint32_t)(uint16_t)size_high << 16) | (uint32_t)(uint16_t)size_low;
+    uint16_t paras = (uint16_t)((bytes + 15u) >> 4);
+    uint16_t seg = dos_alloc_paragraphs(paras ? paras : 1u);
+    (void)name;
+    return ((uint32_t)seg << 16);
+}
+int16_t seg005_hal_dos_open(const uint8_t *filename, uint8_t mode_byte, uint16_t *out_error);
+int16_t seg005_hal_dos_create(const uint8_t *filename, uint16_t attr, uint16_t *out_error);
+int16_t crt_dos_open(const uint8_t *filename, uint16_t mode_bits, uint16_t access_arg, uint16_t perm) {
+    uint16_t err = 0;
+    int16_t h;
+    (void)access_arg; (void)perm;
+    if ((mode_bits & 0x0300u) != 0) {
+        h = seg005_hal_dos_create(filename, 0, &err);
+    } else {
+        h = seg005_hal_dos_open(filename, (uint8_t)(mode_bits & 3u), &err);
+    }
+    if (h >= 0 && h < DOS_MAX_HANDLES) {
+        /* Bit 0x80 = text mode when O_TEXT (0x4000) set and O_BINARY (0x8000) clear */
+        crt_handle_flags[h] = (uint8_t)(0x01u | (((mode_bits & 0x4000u) && !(mode_bits & 0x8000u)) ? 0x80u : 0x00u));
+    }
+    return h;
+}
 uint16_t seg004_heap_available_bytes(void *desc) { (void)desc; return 0x4000u; }
 void seg004_heap_scan_stats(void *desc, uint16_t a, uint16_t *b, uint16_t *c, uint16_t *d) {
     (void)desc; (void)a;
@@ -1284,6 +1575,12 @@ int16_t seg005_hal_dos_access(const uint8_t *filename, uint16_t mode) {
     return seg005_hal_dos_get_attr(filename, &attr);
 }
 void seg005_hal_dos_putch(uint8_t ch) { putchar(ch); }
+int16_t ov25_print_exit_value(const uint8_t *s, int16_t v) {
+    fprintf(stderr, "[1994 printf] fmt=%s val=%d\n", s ? (const char *)s : "(null)", (int)v);
+    return 0;
+}
+int16_t ovl20_puts(const uint8_t *s) { return ov25_print_exit_value(s, 0); }
+void seg000_print_prompt_ext(const uint8_t *s) { ov25_print_exit_value(s, 0); }
 
 uint16_t seg005_hal_dos_probe_max_paragraphs(void) {
     return (s_heap_next_seg < DOS_HAL_HEAP_END) ? (uint16_t)(DOS_HAL_HEAP_END - s_heap_next_seg) : 0;
@@ -1358,6 +1655,332 @@ uint16_t seg005_hal_vroomm_load_slot_from_cache(uint16_t id, uint16_t x) { (void
 uint16_t seg005_hal_vroomm_load_slot_from_disk(uint16_t id, int16_t h) { (void)id; (void)h; return 0; }
 void seg005_hal_vroomm_relocate_slot(uint16_t id, uint16_t s) { (void)id; (void)s; }
 uint16_t seg005_hal_vroomm_init_swap_pool(uint16_t e, uint16_t p) { (void)e; (void)p; return 0; }
+
+extern uint16_t seg005_fab_decompress_stream(uint32_t *out_size_ptr, uint8_t *dest, const uint8_t *src);
+typedef uint16_t (*hal_fab_read_fn)(uint16_t *count_ptr, uint8_t *buffer);
+extern uint16_t seg005_fab_decompress_far(uint32_t *out_size_ptr, uint8_t *dest, hal_fab_read_fn read_cb);
+extern int16_t seg004_crt_set_stream_unbuffered(struct CrtStream *stream, int16_t unused);
+
+static struct CrtStream *s_fab_read_stream = NULL;
+static uint16_t hal_stream_read_raw(struct CrtStream *sp, uint8_t *dst, uint32_t count) {
+    uint32_t got = 0;
+    if (!sp || !dst || count == 0) return 0;
+    /* Drain any buffered bytes in CrtStream first */
+    while (got < count && sp->remaining > 0 && sp->current) {
+        dst[got++] = *sp->current++;
+        sp->remaining--;
+    }
+    if (got < count) {
+        int h = (int)(int8_t)sp->handle;
+        if (h >= 0 && h < DOS_MAX_HANDLES && s_handles[h]) {
+            size_t n = fread(dst + got, 1, (size_t)(count - got), s_handles[h]);
+            got += (uint32_t)n;
+        }
+    }
+    return (uint16_t)got;
+}
+
+static uint16_t hal_fab_stream_read_cb(uint16_t *count_ptr, uint8_t *buffer) {
+    uint16_t want = count_ptr ? *count_ptr : 0;
+    uint16_t got = hal_stream_read_raw(s_fab_read_stream, buffer, want);
+    if (count_ptr) *count_ptr = got;
+    return got;
+}
+
+extern uint16_t ovl31_init_owned_cursor(uint16_t kind, uint8_t *name, uint16_t size_low, uint16_t size_high, struct OverlayMemoryCursor *cursor);
+extern void ovl31_release_cursor(struct OverlayMemoryCursor *cursor);
+
+extern int16_t add_text_buffer_entry(uint16_t text_offset, uint16_t text_segment);
+extern void ovl24_add_next_token(void);
+extern void ovl24_add_next_line(void);
+static int16_t s_last_text_entry_idx = 0;
+
+void ovl24_add_text_entry(const void *s) {
+    s_last_text_entry_idx = add_text_buffer_entry(dos_ptr_to_off(s), dos_ptr_to_seg(s));
+}
+int16_t read_resource_token_string(void) {
+    ovl24_add_next_token();
+    return s_last_text_entry_idx;
+}
+int16_t read_resource_line_string(void) {
+    ovl24_add_next_line();
+    return s_last_text_entry_idx;
+}
+
+extern uint8_t *crt_far_strcpy(uint8_t *dst, uint8_t *src);
+uint8_t *format_copy_string_words(uint16_t dst_off, uint16_t dst_seg, uint16_t src_off, uint16_t src_seg) {
+    return crt_far_strcpy(dos_make_far_ptr(dst_seg, dst_off), dos_make_far_ptr(src_seg, src_off));
+}
+uint8_t *format_join_path_words(uint16_t src_off, uint16_t src_seg, uint16_t dir_off, uint16_t dir_seg, uint16_t dst_off, uint16_t dst_seg) {
+    uint8_t *dst = dos_make_far_ptr(dst_seg, dst_off);
+    const uint8_t *dir = dos_make_far_ptr(dir_seg, dir_off);
+    const uint8_t *src = dos_make_far_ptr(src_seg, src_off);
+    if (!dst) return NULL;
+    snprintf((char *)dst, 256, "%s%s", dir ? (const char *)dir : "", src ? (const char *)src : "");
+    return dst;
+}
+extern int16_t measure_dialog_text_impl(void *text, void *style);
+int16_t tl_measure_buffer_ax(uint16_t live_style_offset, uint8_t *text, uint16_t style_offset, uint16_t style_segment) {
+    (void)live_style_offset;
+    return measure_dialog_text_impl(text, dos_make_far_ptr(style_segment, style_offset));
+}
+
+uint32_t dos_hal_pit_ticks(void) {
+    static uint32_t s_headless_ticks = 1;
+    if (s_headless) return s_headless_ticks++;
+    return (uint32_t)(dos_sdl_ms() / 16u);
+}
+
+uint16_t ovl30_load_segment(const uint8_t *path) { (void)path; return 0; }
+void opening_prepare(void) {}
+
+extern uint32_t ovl27_load_from_resource_arena(void);
+extern uint32_t ovl27_load_resource(int16_t flags, uint8_t *name);
+static uint8_t *s_ovl27_arena_name = NULL;
+static int16_t s_ovl27_arena_flags = 0;
+
+uint32_t ovl27_load_named_resource_local(uint8_t *name, uint16_t byte_count) {
+    s_ovl27_arena_name = name;
+    s_ovl27_arena_flags = (int16_t)byte_count;
+    return ovl27_load_from_resource_arena();
+}
+uint32_t ovl27_resource_loader_local(uint16_t byte_count, uint16_t name_offset) {
+    s_ovl27_arena_name = g_dos_ds + name_offset;
+    s_ovl27_arena_flags = (int16_t)byte_count;
+    return ovl27_load_from_resource_arena();
+}
+uint32_t ovl27_load_from_arena_entry(void) {
+    return ovl27_load_resource(s_ovl27_arena_flags, s_ovl27_arena_name);
+}
+
+extern uint32_t ovl31_allocate_system_memory(int16_t size_high, int16_t size_low);
+uint32_t allocate_terrain_sprite_sheet(int16_t count) {
+    int32_t scaled = (int32_t)count << 8;
+    return ovl31_allocate_system_memory((int16_t)((uint32_t)scaled >> 16), (int16_t)(uint16_t)scaled);
+}
+
+void ovl29_write_diagnostic(int16_t newline, const uint8_t *text) {
+    fprintf(stderr, "[1994 DIAG] %s%s", text ? (const char *)text : "(null)", newline ? "\n" : "");
+}
+
+void ovl31_invoke_callback_local(uint32_t callback) { (void)callback; }
+
+extern uint8_t *seg000_text_buffer_base;
+
+void text_buffer_init_overlay(
+    uint16_t mode, uint16_t name_off, uint16_t name_seg,
+    uint16_t size_lo, uint16_t size_hi,
+    uint16_t *descriptor, uint16_t descriptor_segment
+) {
+    struct OverlayMemoryCursor *cur = (struct OverlayMemoryCursor *)descriptor;
+    (void)descriptor_segment;
+    ovl31_init_owned_cursor(
+        mode, dos_make_far_ptr(name_seg, name_off),
+        size_lo, size_hi, cur
+    );
+    if (cur) {
+        seg000_text_buffer_base = dos_far_ptr_from_u32(cur->block_address);
+    }
+}
+
+void text_buffer_release_overlay(uint16_t *descriptor, uint16_t descriptor_segment) {
+    (void)descriptor_segment;
+    ovl31_release_cursor((struct OverlayMemoryCursor *)descriptor);
+}
+
+int32_t ovl31_query_conventional_local(void) {
+    return (int32_t)dos_query_max_conventional_bytes();
+}
+
+int32_t ovl28_encode_or_decode(
+    int16_t codec, int16_t source, int16_t target,
+    int16_t output_offset, int16_t output_segment,
+    int16_t input_offset, int16_t input_segment,
+    int32_t length
+) {
+    uint8_t *dst = dos_make_far_ptr((uint16_t)output_segment, (uint16_t)output_offset);
+    uint8_t *src = dos_make_far_ptr((uint16_t)input_segment, (uint16_t)input_offset);
+    if (codec == 1) { /* PACK_CODEC_ENCODE = FAB LZ77 decompression */
+        uint32_t out_sz = 0;
+        uint16_t err = 0;
+        if (source == 0 && target == 0) { /* MEMORY -> MEMORY */
+            if (!src || !dst) return 0;
+            err = seg005_fab_decompress_stream(&out_sz, dst, src);
+            return (err == 0) ? (int32_t)out_sz : 0;
+        }
+        if (source == 1 && target == 0) { /* STREAM -> MEMORY */
+            if (!src || !dst) return 0;
+            s_fab_read_stream = (struct CrtStream *)src;
+            err = seg005_fab_decompress_far(&out_sz, dst, hal_fab_stream_read_cb);
+            s_fab_read_stream = NULL;
+            if (err != 0) fprintf(stderr, "[dos_hal] FAB stream->mem err=0x%04X len=%d\n", err, (int)length);
+            return (err == 0) ? (int32_t)out_sz : 0;
+        }
+        return 0;
+    }
+    if (codec == 2) { /* PACK_CODEC_RAW_COPY */
+        if (length <= 0) return 0;
+        if (source == 0 && target == 0) {
+            if (!src || !dst) return 0;
+            memcpy(dst, src, (size_t)length);
+            return length;
+        }
+        if (source == 1 && target == 0) {
+            struct CrtStream *sp = (struct CrtStream *)src;
+            uint32_t rem = (uint32_t)length;
+            uint32_t total = 0;
+            if (!sp || !dst) return 0;
+            while (rem > 0) {
+                uint32_t chunk = (rem > 32768u) ? 32768u : rem;
+                uint16_t got = hal_stream_read_raw(sp, dst + total, chunk);
+                if (got == 0) break;
+                total += got;
+                rem -= got;
+            }
+            return (int32_t)total;
+        }
+        if (source == 0 && target == 1) {
+            struct CrtStream *sp = (struct CrtStream *)dst;
+            int h = sp ? (int)(int8_t)sp->handle : -1;
+            if (!src || h < 0 || h >= DOS_MAX_HANDLES || !s_handles[h]) return 0;
+            return (int32_t)fwrite(src, 1, (size_t)length, s_handles[h]);
+        }
+    }
+    return 0;
+}
+
+/* ── Borland Register/Stack-Staged Bridges & Variadic CRT Wrappers ──────── */
+extern void refresh_map_with_dirty_flag(int16_t dirty);
+extern void render_viewport_for_nation(int16_t nation);
+extern int16_t view_nation;
+
+static int16_t s_staged_map_nation = -1;
+
+void ovl02_tier_thunk_08a4(int16_t tier, int16_t nation) {
+    s_staged_map_nation = nation;
+    refresh_map_with_dirty_flag(tier);
+    s_staged_map_nation = -1;
+}
+
+void redraw_map_trampoline(void) {
+    int16_t nation = (s_staged_map_nation >= 0) ? s_staged_map_nation : view_nation;
+    render_viewport_for_nation(nation);
+}
+
+extern int16_t cargo_type_jump_dispatch(int16_t profession);
+extern void render_unit_tile_parts(uint16_t y_offset, uint16_t tile_sprite, uint16_t sprite_index, uint16_t flags);
+
+static uint16_t s_staged_unit_parts_flags = 3u;
+
+int16_t sprite_index_with_staged_flags(int16_t unit_type, int16_t flags_for_24a) {
+    s_staged_unit_parts_flags = (uint16_t)flags_for_24a;
+    return cargo_type_jump_dispatch(unit_type);
+}
+
+void render_unit_parts_y_first(int16_t sprite_index, int16_t y_offset, int16_t tile_sprite) {
+    render_unit_tile_parts((uint16_t)y_offset, (uint16_t)tile_sprite,
+                           (uint16_t)sprite_index, s_staged_unit_parts_flags);
+}
+
+void render_unit_parts_staged_flags(int16_t sprite_index, int16_t tile_sprite, int16_t y_offset) {
+    render_unit_tile_parts((uint16_t)y_offset, (uint16_t)tile_sprite,
+                           (uint16_t)sprite_index, s_staged_unit_parts_flags);
+}
+
+extern int16_t read_string_from_stream(struct CrtStream *stream, uint8_t *buffer);
+
+int16_t read_save_signature(uint8_t *buffer, int16_t stream_lo16) {
+    uint16_t lo = (uint16_t)stream_lo16;
+    for (int i = 0; i < 20; ++i) {
+        if ((uint16_t)(uintptr_t)&crt_streams[i] == lo) {
+            return read_string_from_stream(&crt_streams[i], buffer);
+        }
+    }
+    return read_string_from_stream((struct CrtStream *)(lo ? (g_dos_ds + lo) : NULL), buffer);
+}
+
+int16_t crt_delete_dos_path(uint8_t *path) {
+    uint8_t err = 0;
+    return seg004_dos_delete_int21(path, &err);
+}
+
+static void dos_norm_fmt(char *dst, size_t cap, const uint8_t *src) {
+    size_t i = 0;
+    if (!src) { dst[0] = '\0'; return; }
+    while (*src && i + 1 < cap) {
+        if (src[0] == '%' && src[1] == 'F' && src[2] == 's') {
+            if (i + 2 >= cap) break;
+            dst[i++] = '%'; dst[i++] = 's';
+            src += 3;
+        } else {
+            dst[i++] = (char)*src++;
+        }
+    }
+    dst[i] = '\0';
+}
+
+int16_t format_report_population_counts(uint8_t *buffer, uint8_t *format, int16_t displayed, int16_t total) {
+    char fmt[128];
+    dos_norm_fmt(fmt, sizeof(fmt), format);
+    return (int16_t)snprintf((char *)buffer, 256, fmt, (int)displayed, (int)total);
+}
+
+int16_t ovl12_format_trade_line(uint8_t *buf, uint16_t fmt_off, uint8_t *name, int16_t b_value, int16_t a_value) {
+    char fmt[128];
+    dos_norm_fmt(fmt, sizeof(fmt), g_dos_ds + fmt_off);
+    return (int16_t)snprintf((char *)buf, 256, fmt, name ? (const char *)name : "", (int)b_value, (int)a_value);
+}
+
+int16_t visit_sprintf_far(uint8_t *buffer, uint8_t *format, uint8_t *argument) {
+    char fmt[256];
+    dos_norm_fmt(fmt, sizeof(fmt), format);
+    return (int16_t)snprintf((char *)buffer, 256, fmt, argument ? (const char *)argument : "");
+}
+
+int16_t ovl19_format_local_debug_message(
+    uint8_t *buffer, uint8_t *format,
+    int16_t origin_x, int16_t origin_y, int16_t target_x, int16_t target_y,
+    int16_t limit, int16_t direction
+) {
+    char fmt[128];
+    dos_norm_fmt(fmt, sizeof(fmt), format);
+    return (int16_t)snprintf((char *)buffer, 256, fmt,
+                             (int)origin_x, (int)origin_y, (int)target_x, (int)target_y,
+                             (int)limit, (int)direction);
+}
+
+int16_t ovl19_format_coarse_debug_message(
+    uint8_t *buffer, uint8_t *format,
+    int16_t direction, int16_t offset_x, int16_t offset_y,
+    int16_t best_x, int16_t best_y, int16_t original_x, int16_t original_y,
+    int16_t start_x, int16_t start_y
+) {
+    char fmt[128];
+    dos_norm_fmt(fmt, sizeof(fmt), format);
+    return (int16_t)snprintf((char *)buffer, 256, fmt,
+                             (int)direction, (int)offset_x, (int)offset_y,
+                             (int)best_x, (int)best_y, (int)original_x, (int)original_y,
+                             (int)start_x, (int)start_y);
+}
+
+void ovl30_log_printf(struct CrtStream *stream, uint8_t *format, int16_t a, int16_t b, int16_t c, int16_t d) {
+    (void)stream;
+    char fmt[128];
+    dos_norm_fmt(fmt, sizeof(fmt), format);
+    const char *s = d ? (const char *)(g_dos_ds + (uint16_t)d) : "";
+    fprintf(stderr, "[ovl30_log] ");
+    fprintf(stderr, fmt, (int)a, (int)b, (int)c, s);
+}
+
+extern int16_t seg005_dispatch_driver_slot(uint16_t slot_index, uint16_t arg);
+
+void putenv_stack_check(uint16_t mode) { (void)mode; }
+int16_t overlay_dispatch(void) { return seg005_dispatch_driver_slot(0u, 0u); }
+int16_t ovl29_read_stack_indicator(void) { return 0; }
+void seg000_cleanup_display_ext(void) { }
+void seg000_exec_wrapped_lines_ext(uint8_t *first_line, uint8_t **lines) {
+    (void)first_line; (void)lines;
+}
 
 extern void ov25_program_start(int16_t argc, void *argv);
 void seg005_hal_game_main(void) {

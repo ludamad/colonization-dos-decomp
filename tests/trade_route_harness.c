@@ -182,28 +182,6 @@ struct Seg002UnitTypeRecord {
   uint8_t construction_tool_base;
   uint8_t reserved_0b[3];
 };
-uint16_t seg002_colony_dissolved_flag = 0;
-uint8_t seg002_worker_assignment_scan_active = 0;
-const uint8_t seg002_colony_lookup_error_msg[] = "COLONY LOOKUP ERR";
-uint16_t seg002_recruitment_gate_flag = 0;
-uint16_t seg002_assignment_food_gate = 0;
-uint16_t seg002_default_construction_name_id = 0;
-uint8_t seg002_terrain_penalty_table[32 * 16];
-uint8_t seg002_terrain_prod_table[32 * 16];
-struct Seg002UnitTypeRecord seg002_unit_type_records[28];
-int16_t seg002_trade_active_nation_word = 0;
-uint8_t seg002_ai_cargo_weights[4 * 16];
-int16_t seg002_trade_selected_value = 0;
-static struct Seg002ColonyRow seg002_colony_row_storage;
-struct Seg002ColonyRow *seg002_current_colony_row = &seg002_colony_row_storage;
-uint32_t seg002_map_random_base = 0;
-uint16_t seg002_colony_tile_seed = 0;
-uint8_t seg002_nation_power_rank[16];
-uint8_t seg002_nation_aggression_a[16];
-uint8_t seg002_nation_aggression_b[16];
-uint8_t seg002_nation_diplomacy_a[16 * 16];
-uint8_t seg002_nation_diplomacy_b[16 * 16];
-uint8_t seg002_wagon_train_count_by_nation[4 * 19];
 
 int16_t active_unit = -1;
 int16_t adjacent_owner = -1;
@@ -665,13 +643,13 @@ static void tr_sync_route_ptrs(void) {
  * ============================================================================ */
 
 /* Real seg002.c external callback bridges */
-int16_t buildable_tile_is_ocean(uint8_t x, uint8_t y) { return check_tile_is_ocean(x, y); }
-int16_t cargo_score_father_flag(uint8_t nation, uint8_t bit_idx) { return get_nation_bit_flag(nation, bit_idx); }
-int16_t get_tile_data(uint8_t x, uint8_t y) { return screen_read_a(x, y); }
-uint8_t get_tile_flags(uint8_t x, uint8_t y) { return screen_read_b(x, y); }
-int16_t init_colony_iteration(uint8_t x, uint8_t y) { return find_unit_at_tile((int16_t)x, (int16_t)y); }
+int16_t buildable_tile_is_ocean(int16_t x, int16_t y) { return check_tile_is_ocean((uint8_t)x, (uint8_t)y); }
+int16_t cargo_score_father_flag(int16_t nation, int16_t bit_idx) { return get_nation_bit_flag(nation, bit_idx); }
+int16_t get_tile_data(int16_t x, int16_t y) { return screen_read_a((uint8_t)x, (uint8_t)y); }
+uint8_t get_tile_flags(int16_t x, int16_t y) { return screen_read_b((uint8_t)x, (uint8_t)y); }
+int16_t init_colony_iteration(int16_t x, int16_t y) { return find_unit_at_tile(x, y); }
 int16_t get_next_colony_index(int16_t u) { return get_unit_next_link(u); }
-uint16_t get_terrain_type_index(uint8_t t) { return decode_packed_byte(t); }
+uint16_t get_terrain_type_index(int16_t t) { return decode_packed_byte((uint8_t)t); }
 int16_t get_nation_unit_type_simple(int16_t occ) {
   return (occ >= 0 && occ < 25) ? (int16_t)player_status_table[occ] : 0;
 }
@@ -772,10 +750,10 @@ void ovl_08_thunk_1A9E(int16_t nation) { (void)nation; }
 int16_t ovl_08_thunk_1AEE(int16_t u, int16_t x, int16_t y) {
   return choose_ocean_travel_duration(u, x, y);
 }
-void ovl_18_thunk_12CE(uint8_t route_idx) {
+void ovl_18_thunk_12CE(int16_t route_idx) {
   ovl_18_thunk_12CE__far_191F_02CE(route_idx);
 }
-void ovl_18_thunk_1A3C(uint8_t stop_idx) {
+void ovl_18_thunk_1A3C(int16_t stop_idx) {
   remove_trade_route_stop((int16_t)(int8_t)stop_idx);
   tr_sync_route_ptrs();
 }
@@ -821,14 +799,14 @@ void ovl_16_thunk_1A14(int16_t u, int16_t x, int16_t y, int16_t v, int16_t m) {
 /* ovl_03 headless UI / audio / dialog stubs */
 void advance_turn_inner_18764(void) {}
 void advance_turn_inner_187EA(int16_t n, int16_t e) { (void)n; (void)e; }
-int16_t call_draw_self_rect(uint8_t x, uint8_t y) { (void)x; (void)y; return 0; }
-int16_t check_units_match_direction(uint8_t x, uint8_t y, uint8_t n) { (void)x; (void)y; (void)n; return 0; }
+int16_t call_draw_self_rect(int16_t x, int16_t y) { (void)x; (void)y; return 0; }
+int16_t check_units_match_direction(int16_t x, int16_t y, int16_t n) { (void)x; (void)y; (void)n; return 0; }
 uint8_t *crt_copy_far_string(uint8_t *dst, uint8_t *src) {
   uint8_t *out = dst;
   while ((*dst++ = *src++) != 0) {}
   return out;
 }
-int16_t dispatch_music_track(uint8_t track) { (void)track; return 0; }
+int16_t dispatch_music_track(int16_t track) { (void)track; return 0; }
 void draw_display_viewport_inner_18606(uint16_t slot, uint8_t *text) { (void)slot; (void)text; }
 int16_t draw_display_viewport_inner_18612(uint8_t *a, uint8_t *b, int16_t n) { (void)a; (void)b; (void)n; return 0; }
 void draw_related_18628(uint16_t slot, uint16_t id) { (void)slot; (void)id; }
@@ -853,12 +831,12 @@ int16_t runtime_thunk_far_call(uint8_t *k) { (void)k; return 0; }
 void truncate_overlay_string_tail(void) {}
 
 /* ovl_08 -> ovl_18 real route/stop selectors & cargo accessors */
-void ovl_18_thunk_12CE__far_191F_02CE(uint8_t route_idx) {
+void ovl_18_thunk_12CE__far_191F_02CE(int16_t route_idx) {
   select_trade_route_record((int16_t)(int8_t)route_idx);
   tr_sync_route_ptrs();
 }
 
-void ovl_18_thunk_1A4A(uint8_t stop_idx) {
+void ovl_18_thunk_1A4A(int16_t stop_idx) {
   select_trade_route_stop((int16_t)(int8_t)stop_idx);
   tr_sync_route_ptrs();
 }
@@ -1002,10 +980,10 @@ int16_t unit_order_status_message(uint8_t *key, int16_t mode) {
   return 0;
 }
 
-int16_t show_message_box(uint8_t msg_id, uint8_t mode) {
+int16_t show_message_box(int16_t msg_id, int16_t mode) {
   (void)mode;
   ++tr_spies.message_boxes;
-  tr_spies.last_message_box_id = (int)msg_id;
+  tr_spies.last_message_box_id = (int)(uint8_t)msg_id;
   return 0;
 }
 
@@ -1014,14 +992,14 @@ int16_t random_in_range(int16_t lo, int16_t hi) {
   return ovl16_random_in_range(lo, hi);
 }
 
-int16_t get_nation_bit_flag(uint8_t nation, uint8_t bit_idx) {
+int16_t get_nation_bit_flag(int16_t nation, int16_t bit_idx) {
   /* DOS checks the signed byte before nation validation and returns the mask,
    * not a normalized boolean. Index the packed record as bytes, as DOS does. */
   if ((int8_t)bit_idx < 0) return 1;
-  if (nation >= 4U) return 0;
-  const uint8_t *record = (const uint8_t *)&Nation[nation];
-  return record[offsetof(struct Nation, father_flag_bytes) + (bit_idx >> 3)] &
-         (1U << (bit_idx & 7U));
+  if ((uint16_t)nation >= 4U) return 0;
+  const uint8_t *record = (const uint8_t *)&Nation[(uint8_t)nation];
+  return record[offsetof(struct Nation, father_flag_bytes) + ((uint8_t)bit_idx >> 3)] &
+         (1U << ((uint8_t)bit_idx & 7U));
 }
 
 int16_t seg001_calc_tile_distance(int16_t dx, int16_t dy) {
@@ -1085,21 +1063,21 @@ void append_int_to_buf(uint8_t *b, int16_t v) { (void)b; (void)v; }
 void append_route_colony_name(uint8_t *s) { (void)s; }
 void append_unit_type_format(uint8_t *b, uint16_t id) { (void)b; (void)id; }
 void assign_colonist_inner_18F5C(int16_t a, int16_t b, int16_t c, int16_t d) { (void)a; (void)b; (void)c; (void)d; }
-int16_t call_chain_0062_020E(uint8_t id) { (void)id; return 0; }
+int16_t call_chain_0062_020E(int16_t id) { (void)id; return 0; }
 void call_palette_update(uint16_t a) { (void)a; }
-int16_t check_viewport_scroll(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
-void copy_screen_to_vga(uint8_t a) { (void)a; }
+int16_t check_viewport_scroll(int16_t a, int16_t b, int16_t c, int16_t d, int16_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
+void copy_screen_to_vga(int16_t a) { (void)a; }
 void (*g_dos_sound_hook)(uint16_t sound_id) = NULL;
 int16_t decode_sound_flags(uint16_t a) {
   if (g_dos_sound_hook) g_dos_sound_hook(a);
   return 0;
 }
-int16_t dispatch_flag_action(uint8_t a) { (void)a; return 0; }
-int16_t dispatch_table_2DBA(uint8_t a) { (void)a; return 0; }
-int16_t display_and_wait(uint8_t a) { (void)a; return 0; }
+int16_t dispatch_flag_action(int16_t a) { (void)a; return 0; }
+int16_t dispatch_table_2DBA(int16_t a) { (void)a; return 0; }
+int16_t display_and_wait(int16_t a) { (void)a; return 0; }
 void drain_AE7_queue(void) {}
 int16_t draw_fill_offscreen(uint8_t c) { (void)c; return 0; }
-int16_t draw_text_and_wait(uint8_t a, uint8_t b, uint8_t c) { (void)a; (void)b; (void)c; return 0; }
+int16_t draw_text_and_wait(int16_t a, int16_t b, int16_t c) { (void)a; (void)b; (void)c; return 0; }
 uint8_t *find_nth_string_in_buf(uint16_t id) { static uint8_t s[16] = "EUROPE"; (void)id; return s; }
 void format_and_print_int(int16_t v) { (void)v; }
 int16_t founding_name_dialog(uint8_t *a, uint8_t *b, uint8_t *c, int16_t d) {
@@ -1259,7 +1237,7 @@ int16_t read_key(void) { return 0; }
 void report_tile_coordinate(int16_t f, int32_t c) { (void)f; (void)c; }
 void report_tile_owner_value(int16_t f, int16_t v) { (void)f; (void)v; }
 void request_music_track(int16_t t) { (void)t; }
-void reveal_tile_inner_189B8(uint8_t a, uint8_t b) { (void)a; (void)b; }
+void reveal_tile_inner_189B8(int16_t a, int16_t b) { (void)a; (void)b; }
 void seg001_append_formatted_text_id(uint8_t *b, uint16_t id) { (void)b; (void)id; }
 void seg001_check_game_time(void) {}
 void seg001_display_wrapped_text(uint8_t *t) { (void)t; }
@@ -1274,11 +1252,11 @@ int16_t seg001_lookup_native_context(int16_t x, int16_t y) {
 void seg001_present_display_rect(int16_t a, int16_t b, int16_t c, int16_t d, int16_t e, int16_t f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void seg001_tile_visitor_event_position(uint16_t a, uint16_t b, uint16_t c, int32_t d, int32_t e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 int16_t select_music_for_state(void) { return 0; }
-int16_t set_music_track_with_notify(uint8_t a) { (void)a; return 0; }
+int16_t set_music_track_with_notify(int16_t a) { (void)a; return 0; }
 void set_related_1900C(int16_t a) { (void)a; }
-int16_t set_word_009A(uint8_t a) { (void)a; return 0; }
-int16_t show_unit_info_a(uint8_t u) { (void)u; return 0; }
-void show_unit_info_c(uint8_t u) { (void)u; }
+int16_t set_word_009A(int16_t a) { (void)a; return 0; }
+int16_t show_unit_info_a(int16_t u) { (void)u; return 0; }
+void show_unit_info_c(int16_t u) { (void)u; }
 void trade_overlay_apply_credit(int16_t r, int16_t n, int16_t c, int16_t m) {
   (void)r; (void)m;
   if (n >= 0 && n < 4) ovl08_nation_treasury_total[(n * 0x13C) / 4] += c;
@@ -1313,7 +1291,7 @@ void turn_prepare_independence(int16_t m) { (void)m; }
  * update_trade_tile_display in auto-stubs): finds the nearest native village
  * in `region` (if >=0), sets `current_tribe` & `nearest_colony_distance`, and
  * returns the village index or -1 if none found. */
-int16_t update_trade_tile_display(uint8_t x, uint8_t y, uint8_t nation_filter, uint8_t region) {
+int16_t update_trade_tile_display(int16_t x, int16_t y, int16_t nation_filter, int16_t region) {
   int16_t best = -1;
   int16_t best_dist = 999;
   uint16_t i;
@@ -1411,7 +1389,6 @@ static void tr_bind_live_snap(void) {
 
   for (i = 0; i < 64; ++i) {
     route_cargo_weights[i] = ds[0x84BCU + i];
-    seg002_ai_cargo_weights[i] = ds[0x84BCU + i];
     ovl03_turn_prices[i >> 4][i & 15U] = ds[0x84BCU + i];
   }
   /* Hydrate seg002 colony production & profession lookup tables from DS */
@@ -1424,20 +1401,6 @@ static void tr_bind_live_snap(void) {
   for (i = 0; i < 5;  ++i) colony_work_slot_count_by_tier[i] = ds[0x0329U + i];
   for (i = 0; i < 16; ++i) cargo_building_map[i] = (int8_t)ds[0x8E82U + i];
   for (i = 0; i < 16; ++i) building_cargo_map[i] = (int8_t)ds[0x8E92U + i];
-  for (i = 0; i < 29 * 16; ++i) {
-    seg002_terrain_penalty_table[i] = ds[0x2F7AU + i];
-    seg002_terrain_prod_table[i] = ds[0x2F7BU + i];
-  }
-  for (i = 0; i < 24; ++i) {
-    uint32_t base = 0x5230UL + (uint32_t)i * 14UL;
-    seg002_unit_type_records[i].move_budget              = ds[base + 0x04U];
-    seg002_unit_type_records[i].combat_defense_base      = ds[base + 0x05U];
-    seg002_unit_type_records[i].combat_attack_base       = ds[base + 0x06U];
-    seg002_unit_type_records[i].cargo_capacity           = ds[base + 0x07U];
-    seg002_unit_type_records[i].construction_hammer_base = ds[base + 0x09U];
-    seg002_unit_type_records[i].construction_tool_base   = ds[base + 0x0AU];
-  }
-  seg002_trade_active_nation_word = (int16_t)active_nation;
   for (i = 0; i < 4; ++i) {
     OrderPlayer[i].control = Player[i].control;
     OrderPlayer[i].name_cursor = 0;
@@ -1535,12 +1498,6 @@ static void tr_bind_live_snap(void) {
   tr_zero(ovl03_nation_turn_fields, sizeof(ovl03_nation_turn_fields));
   tr_zero(ovl03_nation_unit_counts, sizeof(ovl03_nation_unit_counts));
   tr_zero(ovl03_skill_training_flags, sizeof(ovl03_skill_training_flags));
-  tr_zero(seg002_nation_power_rank, sizeof(seg002_nation_power_rank));
-  tr_zero(seg002_nation_aggression_a, sizeof(seg002_nation_aggression_a));
-  tr_zero(seg002_nation_aggression_b, sizeof(seg002_nation_aggression_b));
-  tr_zero(seg002_nation_diplomacy_a, sizeof(seg002_nation_diplomacy_a));
-  tr_zero(seg002_nation_diplomacy_b, sizeof(seg002_nation_diplomacy_b));
-  tr_zero(seg002_wagon_train_count_by_nation, sizeof(seg002_wagon_train_count_by_nation));
   tr_zero(wagon_train_limit_by_nation, sizeof(wagon_train_limit_by_nation));
   ovl03_turn_nation = &ovl03_nation_turn_fields[active_nation & 3U];
   ovl03_nation_selected = (uint16_t)(active_nation & 3U);
@@ -1559,7 +1516,6 @@ static void tr_bind_live_snap(void) {
   tr_zero(tile_bonus_cache, sizeof(tile_bonus_cache));
   tr_zero(tile_owner_grid_a, sizeof(tile_owner_grid_a));
   tr_zero(tile_owner_grid_b, sizeof(tile_owner_grid_b));
-  tr_zero(&seg002_colony_row_storage, sizeof(seg002_colony_row_storage));
   nibble_table_base = 0;
   current_colony = &Colony[0];
   current_colony_id = 0;

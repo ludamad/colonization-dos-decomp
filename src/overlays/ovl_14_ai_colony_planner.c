@@ -345,6 +345,9 @@ check_dispatch_cost:
     }
     {
         int16_t unit_index = (/* @casm order=rtl */ ovl_07_thunk_1A20__far_191F_0A20(dispatch_unit_type, search_x, search_y, nation, 0));
+#ifndef __CASM__
+        if (unit_index < 0) goto return_dispatch_result;
+#endif
         int16_t unit_offset = unit_index * UNIT_STRIDE;
         unit_aux_bytes[unit_offset] = 99;
         ovl_08_thunk_1216__far_191F_0216(unit_index);
@@ -2452,6 +2455,9 @@ adjust_forest_cost:
 create_improvement_unit:
   acc = (/* @casm order=rtl */ ovl_07_thunk_1A20__far_191F_0A20(dispatch_unit_type, colony_x, colony_y, cbx->nation, 0));
   unit_index = acc;
+#ifndef __CASM__
+  if (acc < 0) goto begin_worker_assignment;
+#endif
   {
       int16_t uo = acc * UNIT_STRIDE;
       unit_aux_bytes[uo] = 99;

@@ -177,9 +177,9 @@ static int test_land_wagon_full_two_stop_cycle(void) {
   int steps;
 
   tr_set_active_nation(3);
-  /* Place col_a & col_b on real connected grassland tiles of continent 8 (clear of Native village at 33,30) */
-  col_a = tr_add_colony("Sugar Mill", 3, 30, 34, 8, 0);
-  col_b = tr_add_colony("Rum Port",   3, 34, 34, 8, 1);
+  /* Place col_a & col_b on real connected land tiles of region 10 (identical in MEMDUMP & synthetic) */
+  col_a = tr_add_colony("Sugar Mill", 3, 50, 44, 10, 0);
+  col_b = tr_add_colony("Rum Port",   3, 52, 44, 10, 1);
   tr_set_colony_stock(col_a, CARGO_SUGAR, 80);
   tr_set_colony_stock(col_b, CARGO_SUGAR, 0);
 
@@ -187,7 +187,7 @@ static int test_land_wagon_full_two_stop_cycle(void) {
   tr_add_stop(r, col_a, 0, 0, load_sugar, 1);
   tr_add_stop(r, col_b, unload_sugar, 1, 0, 0);
 
-  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 30, 34);
+  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 50, 44);
   tr_assign_unit_route(wagon, r, 0);
 
   /* Step 1: at col_a, loads 80 Sugar and advances stop 0 -> 1 */
@@ -198,11 +198,11 @@ static int test_land_wagon_full_two_stop_cycle(void) {
   ASSERT_EQ(get_unit_field15_hi(wagon), 1, "stop advanced to 1 (col_b)");
   ASSERT_EQ(tr_spies.colony_loads, 1, "1 colony load recorded");
 
-  /* Travel from (30,34) to (34,34) using REAL ovl_19 pathfinding + REAL ovl_07 movement! */
+  /* Travel from (50,44) to (52,44) using REAL ovl_19 pathfinding + REAL ovl_07 movement! */
   steps = tr_run_unit_until_stop_changes(wagon, 10);
   ASSERT_TRUE(steps > 0, "wagon reached col_b and completed stop 1");
-  ASSERT_EQ(Unit[wagon].x, 34, "wagon arrived at col_b x");
-  ASSERT_EQ(Unit[wagon].y, 34, "wagon arrived at col_b y");
+  ASSERT_EQ(Unit[wagon].x, 52, "wagon arrived at col_b x");
+  ASSERT_EQ(Unit[wagon].y, 44, "wagon arrived at col_b y");
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 0, "wagon unloaded all Sugar");
   ASSERT_EQ(Unit[wagon].holds_occupied, 0, "wagon holds empty");
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 80, "col_b received exact 80 Sugar");

@@ -7,11 +7,11 @@
 
 /* Real seg002.c routines tested directly */
 extern int16_t get_difficulty_multiplier(void);
-extern int16_t get_state_nibble(uint8_t index);
-extern int16_t set_state_nibble(uint8_t index, uint8_t value);
+extern int16_t get_state_nibble(int16_t index);
+extern int16_t set_state_nibble(int16_t index, int16_t value);
 extern int16_t get_terrain_production_bonus(enum SpecialResource res, enum FieldOccupation occ);
-extern int16_t compute_field_production(uint8_t col, uint8_t row, int16_t *out_cargo_ptr, uint8_t flag);
-extern int16_t classify_unit_type(uint8_t construction_id, int16_t *out_index_ptr);
+extern int16_t compute_field_production(int16_t col, int16_t row, int16_t *out_cargo_ptr, int16_t flag);
+extern int16_t classify_unit_type(int16_t construction_id, int16_t *out_index_ptr);
 extern int16_t receive_cargo_from_unit(int16_t unit_idx, int16_t cargo_type);
 extern int16_t nibble_table_base;
 

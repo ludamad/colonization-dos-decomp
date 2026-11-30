@@ -2311,6 +2311,9 @@ void europe_routine_0b64(int16_t restore_clip) {
   uint8_t frame_color;
   int16_t text_x, text_y, slot, sprite_x;
   europe_call_ovl_04_thunk_1CE6_637c(0, 0xb3, 0x140, 21);
+#ifndef __CASM__
+  if (!euQ_sheet) return;
+#endif
   slot_x = 1;
   slot_y = 0xb5;
   slot = 0;
@@ -2747,6 +2750,9 @@ cargo_sprite:
     sprite_base <<= 2;
     {
       /* @casm loc=ax */ int16_t w;
+#ifndef __CASM__
+      if (!euR_sheet) w = 16; else
+#endif
       icon_width = w = *(int16_t far *)((uint8_t far *)euR_sheet + sprite_base + 62);
       {
         /* @casm loc=dx */ int16_t x;

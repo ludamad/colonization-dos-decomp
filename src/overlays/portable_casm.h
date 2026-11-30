@@ -105,6 +105,10 @@ static inline uint8_t *casm_far_ptr_from_u32(uint32_t v) {
 }
 
 static COLONIZE_INLINE void casm_memcpy_bytes(void *dst, const void *src, uint16_t count) {
+#ifdef NATIVE39_BUILD
+    if ((uintptr_t)dst < 0x10000u) dst = dos_make_far_ptr(dos_get_es(), (uint16_t)(uintptr_t)dst);
+    if ((uintptr_t)src < 0x10000u) src = dos_make_far_ptr(dos_get_ds(), (uint16_t)(uintptr_t)src);
+#endif
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     uint16_t i;
@@ -112,6 +116,10 @@ static COLONIZE_INLINE void casm_memcpy_bytes(void *dst, const void *src, uint16
 }
 
 static COLONIZE_INLINE void casm_memcpy_words(void *dst, const void *src, uint16_t word_count) {
+#ifdef NATIVE39_BUILD
+    if ((uintptr_t)dst < 0x10000u) dst = dos_make_far_ptr(dos_get_es(), (uint16_t)(uintptr_t)dst);
+    if ((uintptr_t)src < 0x10000u) src = dos_make_far_ptr(dos_get_ds(), (uint16_t)(uintptr_t)src);
+#endif
     uint16_t *d = (uint16_t *)dst;
     const uint16_t *s = (const uint16_t *)src;
     uint16_t i;
@@ -119,12 +127,18 @@ static COLONIZE_INLINE void casm_memcpy_words(void *dst, const void *src, uint16
 }
 
 static COLONIZE_INLINE void casm_memset_bytes(void *dst, uint8_t value, uint16_t count) {
+#ifdef NATIVE39_BUILD
+    if ((uintptr_t)dst < 0x10000u) dst = dos_make_far_ptr(dos_get_es(), (uint16_t)(uintptr_t)dst);
+#endif
     uint8_t *d = (uint8_t *)dst;
     uint16_t i;
     for (i = 0; i < count; ++i) d[i] = value;
 }
 
 static COLONIZE_INLINE void casm_memset_words(void *dst, uint16_t value, uint16_t word_count) {
+#ifdef NATIVE39_BUILD
+    if ((uintptr_t)dst < 0x10000u) dst = dos_make_far_ptr(dos_get_es(), (uint16_t)(uintptr_t)dst);
+#endif
     uint16_t *p = (uint16_t *)dst;
     uint16_t i;
     for (i = 0; i < word_count; ++i) p[i] = value;

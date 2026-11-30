@@ -436,9 +436,9 @@ void ovl16_show_combat_animation(int16_t attacker, int16_t defender,
  * ============================================================================ */
 
 /* seg000: 1.5x max + 0.5x min Chebyshev/Manhattan weighted distance */
-int16_t calc_weighted_distance_a(uint8_t x1, uint8_t y1, uint8_t x2, uint8_t y2) {
-  int16_t dx = (int16_t)x1 - (int16_t)x2;
-  int16_t dy = (int16_t)y1 - (int16_t)y2;
+int16_t calc_weighted_distance_a(int16_t x1, int16_t y1, int16_t x2, int16_t y2) {
+  int16_t dx = x1 - x2;
+  int16_t dy = y1 - y2;
   if (dx < 0) dx = (int16_t)-dx;
   if (dy < 0) dy = (int16_t)-dy;
   return (dx > dy) ? (int16_t)(dx + (dy >> 1)) : (int16_t)(dy + (dx >> 1));
@@ -452,8 +452,8 @@ int16_t clamp_value(int16_t value, int16_t minimum, int16_t maximum) {
 }
 
 /* seg000: DS:0x540A global event flag bit test (1-based bit_num) */
-int16_t get_flag_bit_540A(uint8_t bit_num) {
-  int16_t zero_based = (int16_t)((int16_t)bit_num - 1);
+int16_t get_flag_bit_540A(int16_t bit_num) {
+  int16_t zero_based = (int16_t)(bit_num - 1);
   if (zero_based < 0 || zero_based >= 32) return 0;
   return (int16_t)(event_flag_bytes[zero_based >> 3] & (uint8_t)(1U << (zero_based & 7)));
 }
@@ -688,7 +688,7 @@ void dispatch_call_11B4_twice_far(uint8_t *text) { (void)text; }
 int16_t advance_turn_inner_18B88(uint8_t *file, uint16_t variant, uint8_t *section) {
   return dispatch_text_menu(file, section, variant);
 }
-int16_t call_chain_02D4_035C(uint8_t a0, uint8_t a1, uint8_t a2) {
+int16_t call_chain_02D4_035C(int16_t a0, int16_t a1, int16_t a2) {
   (void)a0; (void)a1; (void)a2;
   return 0;
 }
@@ -699,19 +699,19 @@ int16_t find_unit(int16_t unit_index) {
 void ovl_08_thunk_1208__far_191F_0208(void) {
   depart_for_europe(); /* REAL ovl_08::depart_for_europe()! */
 }
-int16_t set_viewport_target(uint8_t x, uint8_t y) { (void)x; (void)y; return 0; }
+int16_t set_viewport_target(int16_t x, int16_t y) { (void)x; (void)y; return 0; }
 
 /* seg000 0x02500: Octagonal weighted distance max(|dx|,|dy|) + min(|dx|,|dy|)/2 */
-int16_t weighted_distance_components(uint8_t dx_raw, uint8_t dy_raw) {
+int16_t weighted_distance_components(int16_t dx_raw, int16_t dy_raw) {
   int16_t dx = (int16_t)(int8_t)dx_raw;
   int16_t dy = (int16_t)(int8_t)dy_raw;
   if (dx < 0) dx = (int16_t)-dx;
   if (dy < 0) dy = (int16_t)-dy;
   return (dx > dy) ? (int16_t)(dx + (dy >> 1)) : (int16_t)(dy + (dx >> 1));
 }
-int16_t crt_toupper_check(uint8_t ch) {
-  if (ch >= 'a' && ch <= 'z') return (int16_t)(ch - 32U);
-  return (int16_t)ch;
+int16_t crt_toupper_check(int16_t ch) {
+  if (ch >= 'a' && ch <= 'z') return (int16_t)(ch - 32);
+  return ch;
 }
 int16_t ovl19_combat_strength_word(int16_t unit_index) {
   return get_unit_combat_strength(unit_index);
@@ -957,7 +957,7 @@ int16_t ovl_23_thunk_119C(uint8_t *text_offset, int16_t context) {
   return 0;
 }
 void ovl_27_thunk_1FDE(void) {}
-int16_t update_viewport_position(uint8_t x, uint8_t y, uint8_t mode) { (void)x; (void)y; (void)mode; return 0; }
+int16_t update_viewport_position(int16_t x, int16_t y, int16_t mode) { (void)x; (void)y; (void)mode; return 0; }
 int16_t wait_for_input_event(void) { return 0; }
 
 /* ============================================================================

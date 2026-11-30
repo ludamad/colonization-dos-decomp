@@ -2811,7 +2811,11 @@ locate_sieged_colony:
   bx_val = other_nation;
   bx_val <<= 4;
   if (ovl15_region_colonies_by_offset[bx_val + si_val] == 0) {
+#ifdef __CASM__
     nearby_support <<= 1;
+#else
+    nearby_support = (int16_t)((uint16_t)nearby_support << 1);
+#endif
   }
   ax_val = nearby_support;
   player_siege_strength += ax_val;

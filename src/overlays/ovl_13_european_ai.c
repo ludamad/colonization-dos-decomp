@@ -1312,7 +1312,11 @@ check_hostility_scoring:
   if (score_hostility == 0) goto next_adjacent_tile;
   value = find_colony_at_tile(tile_x, tile_y);
   value = (/* @casm form=far */ dispatch_score_ai_nation_relationship(nation, value));
+#ifdef __CASM__
   value <<= 4;
+#else
+  value = (int16_t)((uint16_t)value << 4);
+#endif
   table_offset = value;
   {
     /* @casm loc=al */ uint8_t d = (/* @casm stage=after-push */ screen_read_d(neighbor_x, neighbor_y));
@@ -4295,19 +4299,31 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     terrain_nibble_copy = 0;
     mission_category = 3;
     record_offset = candidate_colony_index;
+#ifdef __CASM__
     record_offset <<= 1;
+#else
+    record_offset = (int16_t)((uint16_t)record_offset << 1);
+#endif
     if ((int16_t)((*(uint16_t *)((uint8_t *)ai_region_good_tile_counts + record_offset))) <= 8) {
       mission_category = 0;
       goto set_mission_weight;
     }
     record_offset = candidate_colony_index;
+#ifdef __CASM__
     record_offset <<= 1;
+#else
+    record_offset = (int16_t)((uint16_t)record_offset << 1);
+#endif
     if ((int16_t)((*(uint16_t *)((uint8_t *)ai_region_good_tile_counts + record_offset))) <= 24) {
       mission_category = 1;
       goto set_mission_weight;
     }
     record_offset = candidate_colony_index;
+#ifdef __CASM__
     record_offset <<= 1;
+#else
+    record_offset = (int16_t)((uint16_t)record_offset << 1);
+#endif
     if ((int16_t)((*(uint16_t *)((uint8_t *)ai_region_good_tile_counts + record_offset))) > 48) goto set_mission_weight;
     mission_category = 2;
   set_mission_weight:

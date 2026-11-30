@@ -390,7 +390,8 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
       obs->fortified_colonies >= 1U &&
       ((obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 70U && obs->military_units >= 24U) ||
        (obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 55U && obs->military_units >= 26U) ||
-       (obs->year >= 1650U && obs->global_rebel_pct >= 55U && obs->military_units >= 22U))) {
+       (obs->year >= 1665U && obs->global_rebel_pct >= 60U && obs->military_units >= 26U) ||
+       (obs->year >= 1700U && obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 60U && obs->military_units >= 22U))) {
     return ev_key('i', "declare_independence");
   }
 
@@ -430,7 +431,7 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
      * unless we have overwhelming surplus garrison (>= 8 non-Artillery, or >= 10 Artillery)
      * or Europe reserves are exhausted! */
     int safe_to_sortie = (obs->independence_declared &&
-                          ((obs->ref_reserves_europe == 0U && obs->colony_garrison_count >= 5U) ||
+                          ((obs->ref_reserves_europe == 0U && obs->colony_garrison_count >= 3U) ||
                            (obs->unit_type != 11U && obs->colony_garrison_count >= 8U) ||
                            obs->colony_garrison_count >= 10U));
     if (obs->dir_attack_ref >= 0 && safe_to_attack) {
@@ -440,7 +441,7 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
       /* 2. Units OUTSIDE a colony: reinforce threatened fort (or retreat Artillery into
        *    nearest Fort so it never fights at -75% open-terrain penalty!), else intercept REF. */
       if (!obs->unit_in_colony) {
-        if (obs->dir_to_threatened_colony >= 0) {
+        if (obs->dir_to_threatened_colony >= 0 && obs->ref_reserves_europe > 0U) {
           int d = (int)obs->dir_to_threatened_colony;
           if (obs->dir_move_score[d] > -900) {
             return ev_move(d, "reinforce_threatened_port");

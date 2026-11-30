@@ -1433,6 +1433,9 @@ mark_hidden:
 create_defense_unit:
   value = (/* @casm order=rtl */ ovl_07_thunk_1A20__far_191F_0A20((uint8_t)ovl03_defense_unit_type, colony_x, colony_y, nation, strength));
   unit_index = value;
+#ifndef __CASM__
+  if (value < 0) goto done;
+#endif
   ovl03_defense_strength = (uint8_t)strength;
   value = (uint8_t)defense_value;
   ovl03_defense_display = value;

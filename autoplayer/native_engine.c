@@ -451,8 +451,8 @@ static void colony_choose_next_build(int16_t col_idx) {
       }
     }
   }
-  /* Fallback: build Artillery if Armory built, else Stockade / Armory */
-  if (get_colony_flag_bit_cur(BUILDING_ARMORY) != 0 && Colony[col_idx].stock[CARGO_TOOLS] >= 40) {
+  /* Fallback: build Artillery if Armory built (even while accumulating Ore/Tools), else Stockade / Armory */
+  if (get_colony_flag_bit_cur(BUILDING_ARMORY) != 0) {
     Colony[col_idx].building_in_production = 42;
   } else if (get_colony_flag_bit_cur(BUILDING_STOCKADE) == 0 && Colony[col_idx].population >= 3) {
     Colony[col_idx].building_in_production = BUILDING_STOCKADE;
@@ -614,7 +614,10 @@ static void colony_optimize_workers(int16_t col_idx) {
         if (check_tile_is_ocean((uint8_t)ax, (uint8_t)ay) != 0) continue;
         t = get_terrain_type_ex((uint8_t)ax, (uint8_t)ay);
         if (t == 27) { cand_occ = OCC_SILVER_MINING; cand_cargo = CARGO_SILVER; cand_score = 40; }
-        else if ((t & 8) != 0) { cand_occ = OCC_FUR_TRAPPING; cand_cargo = CARGO_FURS; cand_score = 26; }
+        else if (t >= 8 && t < 24 &&
+                 (assigned_lumber > 0 || Colony[col_idx].stock[CARGO_LUMBER] >= 35)) {
+          cand_occ = OCC_FUR_TRAPPING; cand_cargo = CARGO_FURS; cand_score = 26;
+        }
         else if (t == 5 || t == 6) { cand_occ = OCC_SUGAR_PLANTING; cand_cargo = CARGO_SUGAR; cand_score = 24; }
         else if (t == 4) { cand_occ = OCC_TOBACCO_PLANTING; cand_cargo = CARGO_TOBACCO; cand_score = 22; }
         else if (t == 3) { cand_occ = OCC_COTTON_PLANTING; cand_cargo = CARGO_COTTON; cand_score = 20; }
@@ -638,7 +641,8 @@ static void colony_optimize_workers(int16_t col_idx) {
      *    If colony ALREADY has >= 120 hammers banked (enough for Fort/Newspaper/Artillery!)
      *    but lacks Tools (< 50), stop piling up wasted hammers and put workers on
      *    Ore Miner + Blacksmith so we NEVER stall at 800 hammers & 0 tools! */
-    if (Colony[col_idx].hammers >= 120 && Colony[col_idx].stock[CARGO_TOOLS] < 50) {
+    if ((Colony[col_idx].hammers >= 40 || Colony[col_idx].building_in_production == 42) &&
+        Colony[col_idx].stock[CARGO_TOOLS] < 50) {
       if (assigned_smith == 0 && Colony[col_idx].stock[CARGO_ORE] >= 6) {
         Colony[col_idx].occupation[i] = ASSIGN_BLACKSMITHING;
         ++assigned_smith;
@@ -686,9 +690,12 @@ static void colony_optimize_workers(int16_t col_idx) {
       for (d = 0; d < 8; ++d) {
         int16_t ax = (int16_t)Colony[col_idx].x + x_offsets[d];
         int16_t ay = (int16_t)Colony[col_idx].y + y_offsets[d];
+        int16_t ft;
         if (tile_used[d]) continue;
         if (check_bounds_2d((uint8_t)ax, (uint8_t)ay) == 0) continue;
-        if ((get_terrain_type_ex((uint8_t)ax, (uint8_t)ay) & 8) != 0) {
+        if (check_tile_is_ocean((uint8_t)ax, (uint8_t)ay) != 0) continue;
+        ft = get_terrain_type_ex((uint8_t)ax, (uint8_t)ay);
+        if (ft >= 8 && ft < 24) {
           forest_d = d;
           break;
         }
@@ -727,7 +734,10 @@ static void colony_optimize_workers(int16_t col_idx) {
         if (check_tile_is_ocean((uint8_t)ax, (uint8_t)ay) != 0) continue;
         t = get_terrain_type_ex((uint8_t)ax, (uint8_t)ay);
         if (t == 27) { cand_occ = OCC_SILVER_MINING; cand_cargo = CARGO_SILVER; cand_score = 40; }
-        else if ((t & 8) != 0) { cand_occ = OCC_FUR_TRAPPING; cand_cargo = CARGO_FURS; cand_score = 26; }
+        else if (t >= 8 && t < 24 &&
+                 (assigned_lumber > 0 || Colony[col_idx].stock[CARGO_LUMBER] >= 35)) {
+          cand_occ = OCC_FUR_TRAPPING; cand_cargo = CARGO_FURS; cand_score = 26;
+        }
         else if (t == 5 || t == 6) { cand_occ = OCC_SUGAR_PLANTING; cand_cargo = CARGO_SUGAR; cand_score = 24; }
         else if (t == 4) { cand_occ = OCC_TOBACCO_PLANTING; cand_cargo = CARGO_TOBACCO; cand_score = 22; }
         else if (t == 3) { cand_occ = OCC_COTTON_PLANTING; cand_cargo = CARGO_COTTON; cand_score = 20; }
@@ -1510,7 +1520,7 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
                                 (int32_t)Colony[i].stock[CARGO_FURS] * 5 +
                                 (int32_t)Colony[i].stock[CARGO_TOBACCO] * 4 +
                                 (int32_t)Colony[i].stock[CARGO_COTTON] * 4;
-              sscore = (int16_t)(dist * 10 - (int16_t)(exp_val / 40));
+              sscore = (int16_t)(dist * 10 - (int16_t)(exp_val / 40) + (exp_val == 0 ? 500 : 0));
             }
             if (sscore < best_garrison_score) {
               best_garrison_score = sscore;
@@ -1527,8 +1537,9 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
               ++def_cnt;
             }
           }
-          /* Balance defenders evenly across all coastal Fort choke points! */
-          gscore = (int16_t)(def_cnt * 12 + dist - (is_coastal ? 20 : 0));
+          /* Balance defenders across coastal Fort choke points, strongly preferring completed Forts! */
+          int16_t has_fort = (get_colony_flag_bit((uint8_t)i, BUILDING_FORT) != 0) ? 1 : 0;
+          gscore = (int16_t)(def_cnt * 12 + dist - (is_coastal ? 20 : 0) - (has_fort ? 24 : 0));
           if (gscore < best_garrison_score) {
             best_garrison_score = gscore;
             best_dist = dist; best_cx = (int16_t)Colony[i].x; best_cy = (int16_t)Colony[i].y;

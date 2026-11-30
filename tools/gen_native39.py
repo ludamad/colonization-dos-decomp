@@ -79,20 +79,31 @@ EXPLICIT_FUNC_MAP = {
     "seg000_draw_sprite_scaled_ext": "draw_sprite_scaled",
     "seg000_get_2d_table_word_ext": "get_2d_table_word",
     "seg000_get_colony_flag_bit_ext": "get_colony_flag_bit",
-    "seg000_hit_test_rect_ext": "hit_test_rect",
+    "seg000_hit_test_rect_ext": "check_rect_contains_cursor",
     "seg000_init_mouse_driver_ext": "init_mouse_driver",
     "seg000_scale_sprite_entry_ext": "scale_sprite_entry",
     "get_tile_data": "screen_read_a",
     "get_tile_flags": "screen_read_b",
     "seg001_check_game_time": "check_game_time",
-    "seg003_ovl21_display_screen": "draw_viewport_map",
-    "seg003_ovl21_refresh_tile": "ovl21_refresh_tile",
-    "seg003_ovl21_toggle_cursor": "ovl21_toggle_unit_cursor",
+    "seg003_ovl21_display_screen": "ovl10_draw_menu_bar",
+    "seg003_ovl21_refresh_tile": "refresh_units_in_rectangle",
+    "seg003_ovl21_toggle_cursor": "refresh_active_unit",
     "center_minimap_trampoline": "center_minimap_on_cursor",
     "ovl21_draw_minimap_contents_trampoline": "update_minimap_full",
     "rectangle_update_trampoline": "update_minimap_rectangle",
     "sample_sprite_color_trampoline": "sample_sprite_color",
     "sample_tile_color_trampoline": "sample_tile_color",
+    "startup_call_0d1d_08f6_1_result": "crt_atol",
+    "startup_prepare_turn": "far_call_overlay_stub",
+    "refresh_viewport_overlay": "status_panel_footer",
+    "draw_viewport_cursor_overlay": "update_minimap_dirty_region",
+    "check_viewport_bounds_far": "check_bounds_2d",
+    "get_nation_unit_type_simple": "get_player_status",
+    "update_recruited_unit_location": "delete_unit_from_array",
+    "seg001_append_formatted_text_id": "call_chain_0062_11B4",
+    "seg001_display_wrapped_text": "display_wrapped_text",
+    "ov25_option_delimiter": "ov25_scan_option_delimiter",
+    "ov25_validate_area_local": "ov25_validate_map_area",
 }
 
 HOST_ONLY_DATA = {
@@ -119,6 +130,7 @@ HOST_ONLY_DATA = {
 LIBC_SYMBOLS = {
     "bzero", "memset", "memcpy", "memmove", "strlen", "strcpy", "strcmp",
     "chkstk_darwin", "__chkstk_darwin", "memset_pattern16",
+    "stack_chk_fail", "_stack_chk_fail", "stack_chk_guard", "_stack_chk_guard",
 }
 
 # HAL-implemented functions (implemented in src/platform/dos_hal/)
@@ -185,6 +197,51 @@ HAL_OVERRIDE_FUNCS = {
     "ovl21_surface_pixel_address",
     "render_unit_at_pixel",
     "ovl21_render_colony_tile",
+    "ov25_print_exit_value",
+    "ovl20_puts",
+    "seg000_print_prompt_ext",
+    "ovl30_open_stream",
+    "ovl24_open_formatted_filename",
+    "ovl29_open_diagnostic_stream",
+    "crt_dos_open",
+    "ovl31_allocate_named_local",
+    "ovl31_query_conventional_local",
+    "ovl31_invoke_callback_local",
+    "ovl28_open_stream",
+    "ovl28_encode_or_decode",
+    "ovl29_write_diagnostic",
+    "ovl24_add_text_entry",
+    "read_resource_token_string",
+    "read_resource_line_string",
+    "text_buffer_init_overlay",
+    "text_buffer_release_overlay",
+    "allocate_terrain_sprite_sheet",
+    "ovl27_load_named_resource_local",
+    "ovl27_resource_loader_local",
+    "ovl27_load_from_arena_entry",
+    "format_copy_string_words",
+    "format_join_path_words",
+    "ovl30_load_segment",
+    "opening_prepare",
+    "tl_measure_buffer_ax",
+    "ovl02_tier_thunk_08a4",
+    "redraw_map_trampoline",
+    "sprite_index_with_staged_flags",
+    "render_unit_parts_y_first",
+    "render_unit_parts_staged_flags",
+    "read_save_signature",
+    "crt_delete_dos_path",
+    "format_report_population_counts",
+    "ovl12_format_trade_line",
+    "visit_sprintf_far",
+    "ovl19_format_local_debug_message",
+    "ovl19_format_coarse_debug_message",
+    "ovl30_log_printf",
+    "putenv_stack_check",
+    "overlay_dispatch",
+    "ovl29_read_stack_indicator",
+    "seg000_cleanup_display_ext",
+    "seg000_exec_wrapped_lines_ext",
 }
 
 
@@ -214,9 +271,18 @@ def parse_params(pstr):
     out = []
     for p in parts:
         if '*' in p or '[' in p:
-            out.append("P")
-        elif "32" in p or "long" in p:
-            out.append("I32")
+            if re.search(r'\b(?:__far|far)\b', p):
+                out.append("PF")
+            else:
+                out.append("PN")
+        elif re.search(r'\b(?:u?int32_t|long)\b', p):
+            out.append("U32" if ("uint" in p or "unsigned" in p) else "I32")
+        elif "uint8" in p or "unsigned char" in p:
+            out.append("U8")
+        elif "int8" in p or "signed char" in p:
+            out.append("I8")
+        elif "uint16" in p or "unsigned short" in p or "unsigned int" in p:
+            out.append("U16")
         else:
             out.append("I16")
     return out
@@ -230,7 +296,13 @@ def parse_ret(rstr):
     if rstr == "void":
         return "V"
     if "32" in rstr or "long" in rstr:
-        return "I32"
+        return "U32" if ("uint" in rstr or "unsigned" in rstr) else "I32"
+    if "uint8" in rstr or "unsigned char" in rstr:
+        return "U8"
+    if "int8" in rstr or "signed char" in rstr:
+        return "I8"
+    if "uint16" in rstr or "unsigned short" in rstr:
+        return "U16"
     return "I16"
 
 
@@ -244,22 +316,119 @@ def find_struct_pointer_types(files):
     return bad
 
 
-def try_build_adapter(stub_name, s_ret, s_params, tgt_name, t_ret, t_params, tgt_file):
+def strip_inactive_casm_ifdefs(txt):
+    """Drop inactive #ifdef __CASM__ branches (keeping #ifndef __CASM__ / #else)."""
+    out = []
+    # Stack entries: (is_casm_guard, in_else, keep_branch)
+    stack = []
+    for line in txt.splitlines(keepends=True):
+        s = line.strip()
+        if s.startswith("#"):
+            if re.match(r'^#\s*ifdef\s+__CASM__\b', s) or re.match(r'^#\s*if\s+defined\s*\(\s*__CASM__\s*\)', s):
+                parent_keep = all(x[2] for x in stack)
+                stack.append([True, False, False and parent_keep])
+                out.append("\n")
+                continue
+            elif re.match(r'^#\s*ifndef\s+__CASM__\b', s) or re.match(r'^#\s*if\s*!\s*defined\s*\(\s*__CASM__\s*\)', s):
+                parent_keep = all(x[2] for x in stack)
+                stack.append([True, False, True and parent_keep])
+                out.append("\n")
+                continue
+            elif s.startswith("#if"):
+                parent_keep = all(x[2] for x in stack)
+                stack.append([False, False, parent_keep])
+            elif s.startswith("#else") and stack:
+                if stack[-1][0]:
+                    parent_keep = all(x[2] for x in stack[:-1])
+                    stack[-1][1] = True
+                    stack[-1][2] = (not stack[-1][2]) and parent_keep
+                    out.append("\n")
+                    continue
+            elif s.startswith("#endif") and stack:
+                was_casm = stack[-1][0]
+                stack.pop()
+                if was_casm:
+                    out.append("\n")
+                    continue
+        if all(x[2] for x in stack):
+            out.append(line)
+        else:
+            out.append("\n")
+    return "".join(out)
+
+
+def is_ptr_kind(k):
+    return k in ("P", "PN", "PF")
+
+
+def is_w16_kind(k):
+    return k in ("I16", "U16", "I8", "U8")
+
+
+def is_w32_kind(k):
+    return k in ("I32", "U32")
+
+
+def c_type_for(k):
+    return {
+        "V": "void",
+        "P": "void *",
+        "PN": "void *",
+        "PF": "void *",
+        "I8": "int8_t",
+        "U8": "uint8_t",
+        "I16": "int16_t",
+        "U16": "uint16_t",
+        "I32": "int32_t",
+        "U32": "uint32_t",
+    }[k]
+
+
+def sig_abi_equal(s_sig, t_sig, s_regs, t_regs):
+    # On arm64 ABI, caller zero-extends U16/U8 and sign-extends I16/I8; exact signedness+width must match!
+    if s_sig[0] != t_sig[0] or len(s_sig[1]) != len(t_sig[1]):
+        return False
+    for a, b in zip(s_sig[1], t_sig[1]):
+        if is_ptr_kind(a) and is_ptr_kind(b):
+            continue
+        if a != b:
+            return False
+    if s_regs and t_regs and s_regs != t_regs:
+        return False
+    return True
+
+
+def try_build_adapter(stub_name, s_ret, s_params, tgt_name, t_ret, t_params, tgt_file, s_regs=None, t_regs=None):
     """Attempt to synthesize a type-safe C adapter from (s_ret, s_params) -> (t_ret, t_params).
-    Returns C code string or None if mapping is ambiguous / needs review."""
-    c_ty = {"V": "void", "I16": "intptr_t", "I32": "int32_t", "P": "void *"}
-    # Target declaration uses intptr_t/void* (on 64-bit arm64/x86_64 all scalar/ptr args occupy 1 GPR)
-    t_decl_args = ", ".join(f"{'void *' if k == 'P' else ('int32_t' if k == 'I32' else 'int16_t')}" for k in t_params) or "void"
-    s_decl_args = ", ".join(f"{'void *' if k == 'P' else ('int32_t' if k == 'I32' else 'int16_t')} a{i}" for i, k in enumerate(s_params)) or "void"
-    ret_c = "void" if s_ret == "V" else ("void *" if s_ret == "P" else ("int32_t" if s_ret == "I32" else "int16_t"))
-    t_ret_c = "void" if t_ret == "V" else ("void *" if t_ret == "P" else ("int32_t" if t_ret == "I32" else "int16_t"))
+    Handles exact arm64 U16/I16/U8/I8 extension, Borland reg-args permutations, FAR vs NEAR pointers,
+    and I32/U32 <-> PF far-pointer handles."""
+    t_decl_args = ", ".join(c_type_for(k) for k in t_params) or "void"
+    s_decl_args = ", ".join(f"{c_type_for(k)} a{i}" for i, k in enumerate(s_params)) or "void"
+    ret_c = c_type_for(s_ret)
+    t_ret_c = c_type_for(t_ret)
+
+    # Special-case 2-arg wait_for_mouse_release stubs (extra unused arg)
+    if tgt_name == "wait_for_mouse_release" and len(s_params) == 2 and len(t_params) == 1:
+        return (
+            f"extern void wait_for_mouse_release(uint16_t);\n"
+            f"{ret_c} {stub_name}({s_decl_args}) {{\n"
+            f"    wait_for_mouse_release((uint16_t)a0);\n"
+            + ("    return 0;\n" if s_ret != "V" else "")
+            + "}\n"
+        )
 
     # Case 1: Target takes 0 args (void) and is a seg001/seg003 reg-ABI function
     if len(t_params) == 0 and len(s_params) > 0:
         if tgt_file.startswith("seg001_"):
-            regs = ["seg001_reg_ax", "seg001_reg_dx", "seg001_reg_bx", "seg001_reg_cx"]
+            default_regs = ["ax", "dx", "bx", "cx"]
             if len(s_params) <= 4:
-                body = [f"    {regs[i]} = (int16_t)(intptr_t)a{i};" for i in range(len(s_params))]
+                body = []
+                for i, k in enumerate(s_params):
+                    rname = s_regs[i] if (s_regs and i < len(s_regs)) else default_regs[i]
+                    if is_ptr_kind(k):
+                        body.append(f"    seg001_reg_{rname} = (int16_t)casm_native_ptr_to_ds16(a{i});")
+                    else:
+                        body.append(f"    seg001_reg_{rname} = (int16_t)(intptr_t)a{i};")
                 call = f"{tgt_name}()"
                 ret_stmt = f"    {call};" if s_ret == "V" else f"    return ({ret_c})(intptr_t){call};" if t_ret != "V" else f"    {call}; return 0;"
                 return (
@@ -268,9 +437,18 @@ def try_build_adapter(stub_name, s_ret, s_params, tgt_name, t_ret, t_params, tgt
                     + "\n".join(body) + "\n" + ret_stmt + "\n}\n"
                 )
         if tgt_file.startswith("seg003_"):
-            regs = ["seg003_reg_ax", "seg003_reg_dx", "seg003_reg_bx", "seg003_reg_cx"]
+            default_regs = ["ax", "dx", "bx", "cx"]
             if len(s_params) <= 4:
-                body = [f"    {regs[i]} = (uint16_t)(uintptr_t)a{i};" for i in range(len(s_params))]
+                body = []
+                for i, k in enumerate(s_params):
+                    rname = s_regs[i] if (s_regs and i < len(s_regs)) else default_regs[i]
+                    if is_ptr_kind(k):
+                        body.append(f"    seg003_reg_text = (uint8_t *)a{i};")
+                        body.append(f"    seg003_reg_descriptor = (int16_t *)a{i};")
+                        body.append(f"    seg003_reg_stream = (void *)a{i};")
+                        body.append(f"    seg003_reg_{rname} = casm_native_ptr_to_ds16(a{i});")
+                    else:
+                        body.append(f"    seg003_reg_{rname} = (uint16_t)(uintptr_t)a{i};")
                 call = f"{tgt_name}()"
                 ret_stmt = f"    {call};" if s_ret == "V" else f"    return ({ret_c})(intptr_t){call};" if t_ret != "V" else f"    {call}; return 0;"
                 return (
@@ -283,65 +461,132 @@ def try_build_adapter(stub_name, s_ret, s_params, tgt_name, t_ret, t_params, tgt
         ret_stmt = f"    {call};" if s_ret == "V" else (f"    return ({ret_c})(intptr_t){call};" if t_ret != "V" else f"    {call}; return 0;")
         return f"extern {t_ret_c} {tgt_name}(void);\n{ret_c} {stub_name}({s_decl_args}) {{\n{ret_stmt}\n}}\n"
 
-    # Case 2: Dynamic-programming greedy match of s_params -> t_params
-    # Allowed conversions:
-    #   I16 -> I16, I32 -> I32, P -> P
-    #   (I16 off, I16 seg) -> P  via dos_make_far_ptr(seg, off)
-    #   I16 near_off       -> P  via dos_near_ptr(near_off)
-    #   P ptr              -> I16 via casm_native_ptr_to_ds16(ptr)
-    #   I32 val            -> (I16 lo, I16 hi)
-    #   (I16 lo, I16 hi)   -> I32
-    #   P ptr              -> (I16 off, I16 seg) via dos_ptr_off(ptr), dos_ptr_seg(ptr)
-    def match(si, ti):
-        if si == len(s_params) and ti == len(t_params):
-            return []
-        if si >= len(s_params) or ti >= len(t_params):
-            return None
-        sk, tk = s_params[si], t_params[ti]
-        # Exact match first
-        if sk == tk:
-            rest = match(si + 1, ti + 1)
-            if rest is not None:
-                return [f"a{si}"] + rest
-        # (I16 off, I16 seg) -> P
-        if sk == "I16" and si + 1 < len(s_params) and s_params[si + 1] == "I16" and tk == "P":
-            rest = match(si + 2, ti + 1)
-            if rest is not None:
-                return [f"dos_make_far_ptr((uint16_t)a{si+1}, (uint16_t)a{si})"] + rest
-        # I32 -> (I16 lo, I16 hi)
-        if sk == "I32" and tk == "I16" and ti + 1 < len(t_params) and t_params[ti + 1] == "I16":
-            rest = match(si + 1, ti + 2)
-            if rest is not None:
-                return [f"(int16_t)((uint32_t)a{si} & 0xFFFFu)", f"(int16_t)(((uint32_t)a{si} >> 16) & 0xFFFFu)"] + rest
-        # (I16 lo, I16 hi) -> I32
-        if sk == "I16" and si + 1 < len(s_params) and s_params[si + 1] == "I16" and tk == "I32":
-            rest = match(si + 2, ti + 1)
-            if rest is not None:
-                return [f"(int32_t)((uint32_t)(uint16_t)a{si} | ((uint32_t)(uint16_t)a{si+1} << 16))"] + rest
-        # P -> (I16 off, I16 seg)
-        if sk == "P" and tk == "I16" and ti + 1 < len(t_params) and t_params[ti + 1] == "I16":
-            rest = match(si + 1, ti + 2)
-            if rest is not None:
-                return [f"(int16_t)dos_ptr_to_off(a{si})", f"(int16_t)dos_ptr_to_seg(a{si})"] + rest
-        # I16 near_off -> P
-        if sk == "I16" and tk == "P":
-            rest = match(si + 1, ti + 1)
-            if rest is not None:
-                return [f"dos_near_ptr((uint16_t)a{si})"] + rest
-        # P -> I16 near_off
-        if sk == "P" and tk == "I16":
-            rest = match(si + 1, ti + 1)
-            if rest is not None:
-                return [f"(int16_t)casm_native_ptr_to_ds16(a{si})"] + rest
-        # I32 <-> I16
-        if (sk == "I32" and tk == "I16") or (sk == "I16" and tk == "I32"):
-            rest = match(si + 1, ti + 1)
-            if rest is not None:
-                cast = "(int16_t)" if tk == "I16" else "(int32_t)"
-                return [f"{cast}a{si}"] + rest
-        return None
+    # Permute caller arguments to match callee reg-args order (and stage mixed seg003 reg-ABI globals)
+    preamble = []
+    s_items = [(f"a{i}", k) for i, k in enumerate(s_params)]
+    if tgt_name in ("read_pixel_at_coords", "write_pixel_at_coords") and s_regs and len(s_regs) <= len(s_params):
+        t_reg_list = t_regs or []
+        if set(t_reg_list).issubset(set(s_regs)) and len(s_regs) > len(t_reg_list):
+            for i, r in enumerate(s_regs):
+                if r not in t_reg_list:
+                    sk = s_params[i]
+                    if is_ptr_kind(sk):
+                        preamble.append(f"    seg003_reg_{r} = casm_native_ptr_to_ds16(a{i});")
+                    else:
+                        preamble.append(f"    seg003_reg_{r} = (uint16_t)a{i};")
+            perm = [s_regs.index(r) for r in t_reg_list] + list(range(len(s_regs), len(s_params)))
+            s_items = [(f"a{i}", s_params[i]) for i in perm]
+    elif s_regs and t_regs and s_regs != t_regs and len(s_regs) <= len(s_params):
+        if set(t_regs).issubset(set(s_regs)):
+            perm = [s_regs.index(r) for r in t_regs] + list(range(len(s_regs), len(s_params)))
+            s_items = [(f"a{i}", s_params[i]) for i in perm]
 
-    mapped_args = match(0, 0)
+    # Case 2: Dynamic-programming match of s_items -> t_params respecting PF/PN, U16/I16, U32/I32
+    def match_slice(items, target_params):
+        def match(si, ti):
+            if si == len(items) and ti == len(target_params):
+                return []
+            if si >= len(items) or ti >= len(target_params):
+                return None
+            sa, sk = items[si]
+            tk = target_params[ti]
+            tc = c_type_for(tk)
+            # Exact match or same-width signedness conversion
+            if sk == tk or (is_ptr_kind(sk) and is_ptr_kind(tk)):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [sa] + rest
+            # (PN host_ptr, w16 seg) -> PF/PN (redundant segment word for already-native near ptr)
+            if sk == "PN" and si + 1 < len(items) and is_w16_kind(items[si + 1][1]) and is_ptr_kind(tk):
+                rest = match(si + 2, ti + 1)
+                if rest is not None:
+                    return [sa] + rest
+            if (is_w16_kind(sk) and is_w16_kind(tk)) or (is_w32_kind(sk) and is_w32_kind(tk)):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"({tc}){sa}"] + rest
+            # (w16 off, w16 seg) -> PF
+            if is_w16_kind(sk) and si + 1 < len(items) and is_w16_kind(items[si + 1][1]) and tk == "PF":
+                rest = match(si + 2, ti + 1)
+                if rest is not None:
+                    return [f"dos_make_far_ptr((uint16_t){items[si+1][0]}, (uint16_t){sa})"] + rest
+            # w16 near_off -> PN
+            if is_w16_kind(sk) and tk == "PN":
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"dos_near_ptr((uint16_t){sa})"] + rest
+            # (w16 off, w16 seg) -> PN fallback
+            if is_w16_kind(sk) and si + 1 < len(items) and is_w16_kind(items[si + 1][1]) and is_ptr_kind(tk):
+                rest = match(si + 2, ti + 1)
+                if rest is not None:
+                    return [f"dos_make_far_ptr((uint16_t){items[si+1][0]}, (uint16_t){sa})"] + rest
+            # w32 -> (w16 lo, w16 hi)
+            if is_w32_kind(sk) and is_w16_kind(tk) and ti + 1 < len(target_params) and is_w16_kind(target_params[ti + 1]):
+                rest = match(si + 1, ti + 2)
+                if rest is not None:
+                    tc2 = c_type_for(target_params[ti + 1])
+                    return [f"({tc})((uint32_t){sa} & 0xFFFFu)", f"({tc2})(((uint32_t){sa} >> 16) & 0xFFFFu)"] + rest
+            # (w16 lo, w16 hi) -> w32
+            if is_w16_kind(sk) and si + 1 < len(items) and is_w16_kind(items[si + 1][1]) and is_w32_kind(tk):
+                rest = match(si + 2, ti + 1)
+                if rest is not None:
+                    return [f"({tc})((uint32_t)(uint16_t){sa} | ((uint32_t)(uint16_t){items[si+1][0]} << 16))"] + rest
+            # w32 (packed seg:off) -> PF/PN
+            if is_w32_kind(sk) and is_ptr_kind(tk):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"dos_far_ptr_from_u32((uint32_t){sa})"] + rest
+            # PF/PN -> w32 (packed seg:off)
+            if is_ptr_kind(sk) and is_w32_kind(tk):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"({tc})dos_ptr_to_far32({sa})"] + rest
+            # PF -> (w16 off, w16 seg)
+            if sk == "PF" and is_w16_kind(tk) and ti + 1 < len(target_params) and is_w16_kind(target_params[ti + 1]):
+                rest = match(si + 1, ti + 2)
+                if rest is not None:
+                    tc2 = c_type_for(target_params[ti + 1])
+                    return [f"({tc})dos_ptr_to_off({sa})", f"({tc2})dos_ptr_to_seg({sa})"] + rest
+            # PN -> w16 near_off
+            if sk == "PN" and is_w16_kind(tk):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"({tc})casm_native_ptr_to_ds16({sa})"] + rest
+            # PN -> (w16 off, w16 seg) fallback
+            if is_ptr_kind(sk) and is_w16_kind(tk) and ti + 1 < len(target_params) and is_w16_kind(target_params[ti + 1]):
+                rest = match(si + 1, ti + 2)
+                if rest is not None:
+                    tc2 = c_type_for(target_params[ti + 1])
+                    return [f"({tc})dos_ptr_to_off({sa})", f"({tc2})dos_ptr_to_seg({sa})"] + rest
+            # w16 near_off -> PF fallback
+            if is_w16_kind(sk) and is_ptr_kind(tk):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"dos_near_ptr((uint16_t){sa})"] + rest
+            # PF -> w16 near_off fallback
+            if is_ptr_kind(sk) and is_w16_kind(tk):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"({tc})casm_native_ptr_to_ds16({sa})"] + rest
+            # w32 <-> w16
+            if (is_w32_kind(sk) and is_w16_kind(tk)) or (is_w16_kind(sk) and is_w32_kind(tk)):
+                rest = match(si + 1, ti + 1)
+                if rest is not None:
+                    return [f"({tc}){sa}"] + rest
+            return None
+        return match(0, 0)
+
+    mapped_args = match_slice(s_items, t_params)
+    # Targeted verified unused-arg adaptations (keeping general arity check strict)
+    if mapped_args is None and tgt_name == "draw_centered_colored_text" and len(t_params) == 7:
+        m6 = match_slice(s_items, t_params[:-1])
+        if m6 is not None:
+            mapped_args = m6 + ["0"]
+    if mapped_args is None and tgt_name in ("adjust_tribe_relation", "purchase_ai_unit", "ov16_resolve_colony_raid"):
+        if len(s_items) == len(t_params) + 1:
+            mapped_args = match_slice(s_items[:-1], t_params)
+    if mapped_args is None and tgt_name == "ovl02_routine_6c46" and len(s_items) == 0 and len(t_params) == 1:
+        mapped_args = ["0"]
     if mapped_args is None:
         return None
 
@@ -350,28 +595,120 @@ def try_build_adapter(stub_name, s_ret, s_params, tgt_name, t_ret, t_params, tgt
         ret_stmt = f"    {call};"
     elif t_ret == "V":
         ret_stmt = f"    {call};\n    return 0;"
-    elif s_ret == "P" and t_ret == "I16":
+    elif is_ptr_kind(s_ret) and is_w16_kind(t_ret):
         ret_stmt = f"    return dos_near_ptr((uint16_t){call});"
-    elif s_ret == "I16" and t_ret == "P":
-        ret_stmt = f"    return (int16_t)casm_native_ptr_to_ds16({call});"
-    elif s_ret == "I32" and t_ret == "P":
-        ret_stmt = f"    return (int32_t)dos_ptr_to_far32({call});"
-    elif s_ret == "P" and t_ret == "I32":
+    elif is_w16_kind(s_ret) and is_ptr_kind(t_ret):
+        ret_stmt = f"    return ({ret_c})casm_native_ptr_to_ds16({call});"
+    elif is_w32_kind(s_ret) and is_ptr_kind(t_ret):
+        ret_stmt = f"    return ({ret_c})dos_ptr_to_far32({call});"
+    elif is_ptr_kind(s_ret) and is_w32_kind(t_ret):
         ret_stmt = f"    return dos_far_ptr_from_u32((uint32_t){call});"
     else:
         ret_stmt = f"    return ({ret_c}){call};"
 
+    body_lines = "\n".join(preamble + [ret_stmt])
     return (
         f"extern {t_ret_c} {tgt_name}({t_decl_args});\n"
         f"{ret_c} {stub_name}({s_decl_args}) {{\n"
-        f"{ret_stmt}\n"
+        f"{body_lines}\n"
         f"}}\n"
     )
+
+
+def emit_packed_viceroy_types():
+    src = open(os.path.join(DECOMP_ROOT, "src/defs/viceroy_types.h")).read()
+    # Pack all pure 16-bit DOS data structs (from OverlayMemoryCursor onward) while keeping CrtStream unpacked
+    src = src.replace(
+        "struct OverlayMemoryCursor {",
+        "#pragma pack(push, 1)\nstruct OverlayMemoryCursor {",
+    ).replace(
+        "#endif",
+        "#pragma pack(pop)\n#endif",
+    )
+    out_p = os.path.join(OUT_DIR, "viceroy_types_packed.h")
+    with open(out_p, "w") as f:
+        f.write(src)
+    return out_p
+
+
+def rewrite_far_uintptr_ops(txt):
+    """Mechanically bridge 16-bit seg:off far_uintptr_t casts in UI overlays (ovl_02/04/10/23)
+    to 64-bit native dos_ptr_to_{seg,off,far32} / dos_far_ptr_from_u32."""
+    if "far_uintptr_t" not in txt:
+        return txt, False
+    # 1. Extract segment FIRST (may appear nested inside casm_make32):
+    #    ((far_uintptr_t)IDENT >> 16) -> dos_ptr_to_seg(IDENT)
+    txt = re.sub(
+        r'\(\s*\(far_uintptr_t\)\s*([A-Za-z_][A-Za-z0-9_]*)\s*>>\s*16\s*\)',
+        r'dos_ptr_to_seg(\1)',
+        txt,
+    )
+    # 2. Extract offset: (uint16_t)(far_uintptr_t)IDENT -> dos_ptr_to_off(IDENT)
+    txt = re.sub(
+        r'\(uint16_t\)\s*\(far_uintptr_t\)\s*([A-Za-z_][A-Za-z0-9_]*)',
+        r'dos_ptr_to_off(\1)',
+        txt,
+    )
+    # 3. Pointer construction: (<ptr-type>)(far_uintptr_t)<expr>
+    out = []
+    i = 0
+    n = len(txt)
+    ptr_cast_re = re.compile(r'\(([^()]*?\*)\)\s*\(far_uintptr_t\)\s*')
+    while i < n:
+        m = ptr_cast_re.search(txt, i)
+        if not m:
+            out.append(txt[i:])
+            break
+        out.append(txt[i:m.start()])
+        pty = m.group(1)
+        j = m.end()
+        if j < n and txt[j] == '(':
+            depth = 1
+            k = j + 1
+            while k < n and depth > 0:
+                if txt[k] == '(':
+                    depth += 1
+                elif txt[k] == ')':
+                    depth -= 1
+                k += 1
+            expr = txt[j:k]
+        else:
+            km = re.match(r'[A-Za-z_0-9]+(?:(?:->|\.)[A-Za-z_0-9]+)*', txt[j:])
+            k = j + (km.end() if km else 0)
+            if k < n and txt[k] == '(':
+                depth = 1
+                k += 1
+                while k < n and depth > 0:
+                    if txt[k] == '(':
+                        depth += 1
+                    elif txt[k] == ')':
+                        depth -= 1
+                    k += 1
+            expr = txt[j:k]
+        expr_clean = expr.replace("(far_uintptr_t)", "(uint32_t)")
+        out.append(f"({pty})dos_far_ptr_from_u32((uint32_t)({expr_clean}))")
+        i = k
+    txt = "".join(out)
+
+    # 4. Full 32-bit seg:off conversion: (uint32_t)(far_uintptr_t)EXPR; or = (far_uintptr_t)EXPR;
+    txt = re.sub(
+        r'=\s*(?:\(uint32_t\)\s*)?\(far_uintptr_t\)\s*([^;]+);',
+        r'= dos_ptr_to_far32(\1);',
+        txt,
+    )
+    decls = (
+        "extern uint16_t dos_ptr_to_seg(const void *p);\n"
+        "extern uint16_t dos_ptr_to_off(const void *p);\n"
+        "extern uint32_t dos_ptr_to_far32(const void *p);\n"
+    )
+    txt = decls + txt
+    return txt, True
 
 
 def compile_37_modules(obj_dir):
     from concurrent.futures import ThreadPoolExecutor
     os.makedirs(obj_dir, exist_ok=True)
+    packed_hdr = emit_packed_viceroy_types()
     srcs = sorted(
         glob.glob(os.path.join(DECOMP_ROOT, "src/resident/*.c"))
         + glob.glob(os.path.join(DECOMP_ROOT, "src/overlays/*.c"))
@@ -382,10 +719,11 @@ def compile_37_modules(obj_dir):
         base = os.path.basename(s)[:-2]
         obj = os.path.join(obj_dir, base + ".o")
         src_to_compile = s
+        txt = open(s, errors="replace").read()
+        modified = False
         if base == "ovl_21_map_renderer":
-            # Bind the 3 split-word far cursors and 2 literal 16-bit DS offsets
-            # in a generated build copy without modifying src/overlays/ovl_21_map_renderer.c.
-            txt = open(s, errors="replace").read()
+            # Bind the 3 split-word far cursors in a generated build copy
+            # without modifying src/overlays/ovl_21_map_renderer.c.
             txt = txt.replace(
                 "extern uint8_t *terrain_cursor;",
                 "#define terrain_cursor (dos_make_far_ptr(terrain_cursor_segment, terrain_cursor_offset))",
@@ -396,8 +734,49 @@ def compile_37_modules(obj_dir):
                 "extern uint8_t *visibility_cursor;",
                 "#define visibility_cursor (dos_make_far_ptr(visibility_cursor_segment, visibility_cursor_offset))",
             )
-            txt = re.sub(r'\((uint8_t \*)\)0x([0-9a-fA-F]{4})\b', r'(\1)(g_dos_ds + 0x\2u)', txt)
-            src_to_compile = os.path.join(OUT_DIR, "ovl_21_map_renderer_bound.c")
+            modified = True
+        if base == "ovl_26_save_load_setup":
+            # Place local palette[768] in free upper DGROUP (SS:0xF000) so SS:16-bit stack-offset
+            # far pointers passed to ovl27_load_resource_table_and_palette & upload_vga_palette match.
+            txt = (
+                "extern uint8_t g_dos_ds[65536];\n"
+                + txt.replace(
+                    "working_value = (uint16_t)(uintptr_t)&palette;",
+                    "working_value = 0xF000u;",
+                ).replace(
+                    "dos_make_far_ptr(dos_get_ss(), (uint16_t)(uintptr_t)palette_ptr)",
+                    "dos_make_far_ptr(dos_get_ss(), 0xF000u)",
+                )
+            )
+            modified = True
+        if base == "seg004_blit_crt_runtime":
+            # Authentic 16-bit DOS behavior: 16-bit DS offsets (including 0/NULL -> DS:0000 "")
+            # passed as pointers resolve into g_dos_ds instead of segfaulting on 64-bit.
+            def _fix_crt_ptr_fn(m):
+                sig, params = m.group(1), m.group(2)
+                guards = []
+                for p in params.split(","):
+                    p = p.strip()
+                    if "*" in p:
+                        nm = p.split("*")[-1].strip()
+                        guards.append(f"    if ((uintptr_t){nm} < 0x10000u) {nm} = g_dos_ds + (uintptr_t){nm};")
+                return sig + "\n" + "\n".join(guards) + "\n"
+            txt = re.sub(
+                r'^((?:uint8_t \*|int16_t |uint16_t )crt_(?:far_)?str[a-z_]*\(([^)]*)\)\s*\{)\n',
+                _fix_crt_ptr_fn,
+                txt,
+                flags=re.M,
+            )
+            modified = True
+        new_txt = re.sub(r'\((uint8_t \*)\)0x([0-9a-fA-F]{4})\b', r'(\1)(g_dos_ds + 0x\2u)', txt)
+        if new_txt != txt:
+            txt = new_txt
+            modified = True
+        txt, did_far = rewrite_far_uintptr_ops(txt)
+        if did_far:
+            modified = True
+        if modified:
+            src_to_compile = os.path.join(OUT_DIR, base + "_bound.c")
             with open(src_to_compile, "w") as f:
                 f.write(txt)
         cmd = [
@@ -405,6 +784,8 @@ def compile_37_modules(obj_dir):
             "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function",
             "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-label",
             "-Wno-sign-compare", "-Wno-incompatible-library-redeclaration",
+            "-DNATIVE39_BUILD",
+            "-include", packed_hdr,
             f"-I{os.path.join(DECOMP_ROOT, 'src/overlays')}",
             f"-I{os.path.join(DECOMP_ROOT, 'src/defs')}",
             "-c", src_to_compile, "-o", obj,
@@ -442,6 +823,15 @@ def main():
     is_func = set()
     ext_sigs = {}        # name -> (ret, params)
     def_sigs = {}        # name -> (ret, params)
+    stub_reg_args = {}   # name -> list of reg names e.g. ['bx', 'ax']
+    def_reg_args = {     # Known resident reg-args where @casm-func comment is absent
+        "blit_rect_between_buffers": ["bx", "dx", "ax"],
+        "draw_sprite_clipped": ["ax", "dx", "bx"],
+        "draw_sprite_scaled": ["ax", "dx", "bx"],
+        "render_font_string": ["ax", "dx", "bx"],
+        "fill_rect_solid": ["ax", "dx", "bx"],
+        "write_pixel_at_coords": ["bx"],
+    }
     data_decl = {}       # name -> (type_str, dims_str, is_ptr, struct_name)
     ds_addr = dict(KNOWN_DS_OFFSETS)
     stub_lin = {}        # name -> linear_addr (seg*16 + off)
@@ -453,18 +843,22 @@ def main():
 
     for p in all_c_and_h:
         txt = open(p, errors="replace").read()
+        txt_active = strip_inactive_casm_ifdefs(txt)
         om = re.search(r'ovl_(\d+)_', os.path.basename(p))
         ovl_num = int(om.group(1)) if om else None
 
         # Extern function declarations + signatures
-        for m in re.finditer(r'extern\s+([A-Za-z_][^;{}=]*?)\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;{}]*)\)\s*;', txt, re.S):
+        for m in re.finditer(r'extern\s+([A-Za-z_][^;{}=]*?)\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;{}]*)\)\s*;', txt_active, re.S):
             ret_s, nm, ps = m.group(1), m.group(2), m.group(3)
             is_func.add(nm)
             ext_sigs.setdefault(nm, (parse_ret(ret_s), parse_params(ps)))
 
-        # Function definitions + signatures
+        # Function definitions + signatures (sync with generated *_bound.c so widened uint16_t ABIs match!)
         if p.endswith(".c"):
-            for m in re.finditer(r'^([A-Za-z_][A-Za-z0-9_\s\*]*?)\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;{}]*)\)\s*\{', txt, re.M):
+            bound_p = os.path.join(OUT_DIR, os.path.splitext(os.path.basename(p))[0] + "_bound.c")
+            def_txt = open(bound_p, errors="replace").read() if os.path.isfile(bound_p) else txt_active
+            def_txt = strip_inactive_casm_ifdefs(def_txt)
+            for m in re.finditer(r'^([A-Za-z_][A-Za-z0-9_\s\*]*?)\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^;{}]*)\)\s*\{', def_txt, re.M):
                 ret_s, nm, ps = m.group(1), m.group(2), m.group(3)
                 if nm in defined and nm not in ("if", "for", "while", "switch"):
                     def_sigs[nm] = (parse_ret(ret_s), parse_params(ps))
@@ -494,6 +888,9 @@ def main():
         # @casm-stub
         for m in re.finditer(r'/\*\s*@casm-stub\b(.*?)\*/\s*extern\s+[^;]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(', txt, re.S):
             meta, nm = m.group(1), m.group(2)
+            rm = re.search(r'\breg-args=([a-z,]+)', meta)
+            if rm:
+                stub_reg_args.setdefault(nm, rm.group(1).split(","))
             am = re.search(r'\baddr=(0x[0-9a-fA-F]+):(0x[0-9a-fA-F]+)', meta)
             if am:
                 stub_lin[nm] = int(am.group(1), 16) * 16 + int(am.group(2), 16)
@@ -509,7 +906,8 @@ def main():
         if p.endswith(".c"):
             cur_off = None
             for m in re.finditer(
-                r'/\*\s*(@casm-func|@casm-thunk|@casm-pad)\b(.*?)\*/(?:\s*(?:static\s+)?[A-Za-z0-9_\s\*]+?\b([A-Za-z_][A-Za-z0-9_]*)\s*\()?',
+                r'/\*\s*(@casm-func|@casm-thunk|@casm-pad)\b(.*?)\*/(?:\s*/\*(?!\s*@casm-).*?\*/)*'
+                r'(?:\s*(?:static\s+)?[A-Za-z0-9_\s\*]+?\b([A-Za-z_][A-Za-z0-9_]*)\s*\()?',
                 txt, re.S
             ):
                 kind, meta, cname = m.group(1), m.group(2), m.group(3)
@@ -518,8 +916,12 @@ def main():
                     sm = re.search(r'\bsize=(\d+)', meta)
                     if am and sm:
                         off, seg, sz = int(am.group(1), 16), int(am.group(2), 16), int(sm.group(1))
-                        cur_off = off + sz
+                        pm = re.search(r'\bpad-after=(\d+)', meta)
+                        cur_off = off + sz + (int(pm.group(1)) if pm else 0)
                         if cname and cname in defined:
+                            rm = re.search(r'\breg-args=([a-z,]+)', meta)
+                            if rm:
+                                def_reg_args[cname] = rm.group(1).split(",")
                             lm = re.search(r'\blabel=([A-Za-z0-9_]+)', meta)
                             if lm:
                                 cfunc_by_label[lm.group(1)] = cname
@@ -611,7 +1013,7 @@ def main():
     hal_syms = []
 
     for s in unresolved:
-        if s in LIBC_SYMBOLS or s in ("g_dos_ds", "seg004_vga_framebuffer"):
+        if s in LIBC_SYMBOLS or s in ("g_dos_ds", "seg004_vga_framebuffer", "crt_streams"):
             continue
         if s.startswith("dos_") or s.startswith("casm_") or "_hal_" in s or s in HAL_OVERRIDE_FUNCS:
             hal_syms.append(s)
@@ -636,10 +1038,15 @@ def main():
             if target and target in defined:
                 s_sig = ext_sigs.get(s)
                 t_sig = def_sigs.get(target)
-                if s_sig and t_sig and s_sig == t_sig:
+                s_regs = stub_reg_args.get(s)
+                t_regs = def_reg_args.get(target)
+                if s_sig and t_sig and sig_abi_equal(s_sig, t_sig, s_regs, t_regs):
                     func_exact_alias[s] = target
                 elif s_sig and t_sig:
-                    adapter = try_build_adapter(s, s_sig[0], s_sig[1], target, t_sig[0], t_sig[1], defined_in.get(target, ""))
+                    adapter = try_build_adapter(
+                        s, s_sig[0], s_sig[1], target, t_sig[0], t_sig[1],
+                        defined_in.get(target, ""), s_regs=s_regs, t_regs=t_regs,
+                    )
                     if adapter:
                         func_adapters.append((s, target, adapter))
                     else:
@@ -672,6 +1079,8 @@ def main():
         f".set {SYM_PREFIX}g_dos_ds, {SYM_PREFIX}g_dos_ram + 0x237E0",
         f".globl {SYM_PREFIX}seg004_vga_framebuffer",
         f".set {SYM_PREFIX}seg004_vga_framebuffer, {SYM_PREFIX}g_dos_ram + 0xA0000",
+        f".globl {SYM_PREFIX}crt_streams",
+        f".set {SYM_PREFIX}crt_streams, {SYM_PREFIX}g_dos_ds + 0xE800",
         "",
         "/* Direct DS byte-offset aliases (exact 16-bit DOS DGROUP layout) */",
     ]
@@ -716,24 +1125,17 @@ def main():
         "extern uint8_t *dos_make_far_ptr(uint16_t seg, uint16_t off);",
         "extern uint8_t *dos_far_ptr_from_u32(uint32_t v);",
         "extern uint16_t casm_native_ptr_to_ds16(const void *p);",
+        "extern uint16_t dos_ptr_to_seg(const void *p);",
+        "extern uint16_t dos_ptr_to_off(const void *p);",
+        "extern uint32_t dos_ptr_to_far32(const void *p);",
         "extern int16_t seg001_reg_ax, seg001_reg_dx, seg001_reg_bx, seg001_reg_cx;",
         "extern uint16_t seg003_reg_ax, seg003_reg_dx, seg003_reg_bx, seg003_reg_cx;",
+        "extern uint8_t *seg003_reg_text;",
+        "extern int16_t *seg003_reg_descriptor;",
+        "extern void *seg003_reg_stream;",
         "",
         "static inline void *dos_near_ptr(uint16_t off) {",
         "    return off ? (void *)(g_dos_ds + off) : NULL;",
-        "}",
-        "static inline uint16_t dos_ptr_to_seg(const void *p) {",
-        "    uintptr_t a = (uintptr_t)p, b = (uintptr_t)g_dos_ram;",
-        "    if (a >= b && a < b + 0x100000u) return (uint16_t)((a - b) >> 4);",
-        "    return 0x237Eu;",
-        "}",
-        "static inline uint16_t dos_ptr_to_off(const void *p) {",
-        "    uintptr_t a = (uintptr_t)p, b = (uintptr_t)g_dos_ram;",
-        "    if (a >= b && a < b + 0x100000u) return (uint16_t)((a - b) & 0x0Fu);",
-        "    return 0;",
-        "}",
-        "static inline uint32_t dos_ptr_to_far32(const void *p) {",
-        "    return ((uint32_t)dos_ptr_to_seg(p) << 16) | (uint32_t)dos_ptr_to_off(p);",
         "}",
         "",
     ]

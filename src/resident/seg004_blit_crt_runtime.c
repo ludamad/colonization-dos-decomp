@@ -1,3 +1,83 @@
+/* Resident segment 4 (seg004, CS 0x0D1D, image offsets 0x0C832..0x0F66F)
+ * of VICEROY.EXE (Sid Meier's Colonization, 1994, MicroProse).
+ *
+ * True single-source C99: compiled directly by CASM v2 into byte-identical
+ * VICEROY.EXE (with raw/CRT assembly fragments included under __CASM__)
+ * AND by 64-bit Clang (-std=c99) for native/test targets. */
+
+#ifndef __CASM__
+#include "../overlays/portable_casm.h"
+#include "../overlays/overlay_stubs.h"
+#endif
+#include "../defs/casm_idioms.h"
+#ifndef __CASM__
+#include "../defs/ds_accessors.h"
+#endif
+
+#ifdef __CASM__
+
+/* @casm-mem addr=0x83AA */
+extern uint16_t bios_video_mode;
+/* @casm-struct size=8 */
+struct CrtStream {
+  /* @casm-field offset=0x00 size=2 */
+  uint8_t *current;
+  /* @casm-field offset=0x02 size=2 */
+  uint16_t remaining;
+  /* @casm-field offset=0x04 size=2 */
+  uint8_t *base;
+  /* @casm-field offset=0x06 size=1 */
+  uint8_t flags;
+  /* @casm-field offset=0x07 size=1 */
+  uint8_t handle;
+};
+/* @casm-stub addr=0x0D1D:0x04AE */
+extern struct CrtStream *file_open_impl(uint8_t *filename, int8_t *mode, uint16_t access_arg);
+/* @casm-struct size=4 */
+struct CrtForwardWords {
+  /* @casm-field offset=0x00 size=2 */
+  uint16_t first;
+  /* @casm-field offset=0x02 size=2 */
+  uint16_t second;
+};
+/* @casm-stub addr=0x0D1D:0x0A3E */
+extern void crt_forward_words_impl(uint16_t stream, uint16_t first, uint16_t second, uint16_t mode);
+/* @casm-stub addr=0x0D1D:0x2406 cc=far-caller */
+extern int16_t crt_configure_buffer(struct CrtStream *stream, uint8_t *buffer, int16_t mode, uint16_t size);
+/* @casm-stub addr=0x0D1D:0x03D0 reg-args=ax */
+extern void putenv_stack_check(uint16_t mode);
+/* @casm-stub addr=0x0D1D:0x2586 */
+extern int16_t putenv_worker(uint16_t first, uint16_t second, uint16_t environment);
+
+#else /* Host 64-bit C99 */
+
+
+
+int16_t set_video_mode(int16_t mode, int16_t do_bios_call);
+struct CrtStream *fwd_04AE_with_zero(uint8_t *filename, int8_t *mode);
+uint8_t *crt_strcat(uint8_t *destination, uint8_t *source);
+int16_t crt_strcmp(uint8_t *left, uint8_t *right);
+int16_t crt_strncmp(uint8_t *s1, uint8_t *s2, uint16_t n);
+int16_t char_to_index(int16_t ch);
+int16_t crt_toupper_check(int16_t ch);
+int16_t crt_atol_wrapper(struct CrtStream *stream, int32_t *result);
+void crt_fwrite_wrapper(uint16_t stream, struct CrtForwardWords *pair);
+int16_t crt_fopen_mode(struct CrtStream *stream, uint8_t *buffer);
+int16_t crt_stricmp(uint8_t *s1, uint8_t *s2);
+int16_t crt_strnicmp(uint8_t *s1, uint8_t *s2, uint16_t n);
+uint8_t *crt_strupr(uint8_t *text);
+uint8_t *crt_memcpy(uint8_t *destination, uint8_t *source, uint16_t count);
+uint8_t *crt_memset_and_labs(uint8_t *destination, int16_t value, uint16_t count);
+int16_t crt_putenv(int16_t p1, int16_t p2);
+uint32_t crt_lmul(uint16_t a_low, uint16_t a_high, uint16_t b_low, uint16_t b_high);
+uint8_t far *crt_far_memcpy(uint8_t far *dst, uint8_t far *src, uint16_t n);
+uint8_t far *crt_far_strchr_and_helpers(uint8_t far *text, int16_t character);
+uint8_t far *crt_far_strrchr(uint8_t far *text, int16_t character);
+uint8_t far *crt_far_strupr(uint8_t far *text);
+uint16_t crt_far_strlen_and_helpers(uint8_t far *text);
+uint8_t far *crt_far_strcat(uint8_t far *destination, uint8_t far *source);
+uint8_t far *crt_far_memset(uint8_t far *destination, int16_t value, uint16_t count);
+
 /* Resident segment 4 (0x0C832..0x0F695) — Sprite blitters, insertion sort,
  * VGA framebuffer/retrace utilities, and Borland/Microsoft C runtime library
  * (startup, exit, stdio, string/far-string ops, math, DOS I/O, printf core,
@@ -223,11 +303,11 @@ static int16_t seg004_scale_sprite_entry_impl(
 int16_t scale_sprite_entry(
     uint16_t origin_y,
     uint16_t origin_x,
-    uint8_t arg_2,
-    uint8_t arg_3,
-    uint8_t arg_4,
-    uint8_t arg_5,
-    uint8_t arg_6
+    int16_t arg_2,
+    int16_t arg_3,
+    int16_t arg_4,
+    int16_t arg_5,
+    int16_t arg_6
 ) {
     struct Seg004SpriteEntry *destination =
         (struct Seg004SpriteEntry *)dos_make_far_ptr((uint16_t)arg_3, (uint16_t)arg_2);
@@ -389,12 +469,12 @@ static int16_t seg004_blit_sprite_clipped_impl(
 
 /* ABI entry matching overlay_stubs.h (0x0C896). */
 int16_t blit_sprite_clipped(
-    uint8_t arg_0,
-    uint8_t arg_1,
-    uint8_t arg_2,
-    uint8_t arg_3,
-    uint8_t arg_4,
-    uint8_t arg_5
+    int16_t arg_0,
+    int16_t arg_1,
+    int16_t arg_2,
+    int16_t arg_3,
+    int16_t arg_4,
+    int16_t arg_5
 ) {
     struct Seg004Surface *surface =
         (struct Seg004Surface *)&seg004_ds_memory[(uint16_t)arg_2];
@@ -599,13 +679,13 @@ static int16_t seg004_blit_sprite_scaled_impl(
 
 /* ABI entry matching overlay_stubs.h (0x0CAA4). */
 int16_t blit_sprite_scaled(
-    uint8_t arg_0,
-    uint8_t arg_1,
-    uint8_t arg_2,
-    uint8_t arg_3,
-    uint8_t arg_4,
-    uint8_t arg_5,
-    uint8_t arg_6
+    int16_t arg_0,
+    int16_t arg_1,
+    int16_t arg_2,
+    int16_t arg_3,
+    int16_t arg_4,
+    int16_t arg_5,
+    int16_t arg_6
 ) {
     struct Seg004Surface *surface =
         (struct Seg004Surface *)&seg004_ds_memory[(uint16_t)arg_2];
@@ -756,13 +836,13 @@ static int16_t seg004_blit_sprite_solid_color_impl(
 
 /* ABI entry matching overlay_stubs.h (0x0CD84). */
 int16_t blit_sprite_solid_color(
-    uint8_t arg_0,
-    uint8_t arg_1,
-    uint8_t arg_2,
-    uint8_t arg_3,
-    uint8_t arg_4,
-    uint8_t arg_5,
-    uint8_t arg_6
+    int16_t arg_0,
+    int16_t arg_1,
+    int16_t arg_2,
+    int16_t arg_3,
+    int16_t arg_4,
+    int16_t arg_5,
+    int16_t arg_6
 ) {
     struct Seg004Surface *surface =
         (struct Seg004Surface *)&seg004_ds_memory[(uint16_t)arg_2];
@@ -870,7 +950,7 @@ static void seg004_sorted_insert_bytes_impl(int16_t item_count, uint8_t *keys, u
 }
 
 /* ABI entry matching overlay_stubs.h (0x0D050). */
-void sorted_insert_bytes(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4) {
+void sorted_insert_bytes(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, int16_t arg_4) {
     uint8_t *keys = dos_make_far_ptr((uint16_t)arg_2, (uint16_t)arg_1);
     uint8_t *data = dos_make_far_ptr((uint16_t)arg_4, (uint16_t)arg_3);
     seg004_sorted_insert_bytes_impl((int16_t)arg_0, keys, data);
@@ -878,15 +958,6 @@ void sorted_insert_bytes(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t ar
 
 /* Record the video mode in bios_video_mode (DS:0x83AA) and optionally invoke
  * BIOS INT 10h AH=00h to switch hardware mode (0x0D110). */
-int16_t set_video_mode(uint8_t arg_0, uint8_t arg_1) {
-    uint16_t mode = (uint16_t)arg_0;
-    bios_video_mode = mode;
-    if (arg_1 != 0u) {
-        dos_int_ax(0x10, (uint16_t)(mode & 0x00FFu));
-    }
-    return (int16_t)mode;
-}
-
 /* Portable typed implementation of blit_rect_to_vga (0x0D12C).
  * Copies a width x height rectangle from a back-buffer surface to 320x200 VGA VRAM. */
 static int16_t seg004_blit_rect_to_vga_impl(
@@ -917,14 +988,14 @@ static int16_t seg004_blit_rect_to_vga_impl(
 
 /* ABI entry matching overlay_stubs.h (0x0D12C). */
 int16_t blit_rect_to_vga(
-    uint8_t arg_0,
-    uint8_t arg_1,
-    uint8_t arg_2,
-    uint8_t arg_3,
-    uint8_t arg_4,
-    uint8_t arg_5,
-    uint8_t arg_6,
-    uint8_t arg_7
+    int16_t arg_0,
+    int16_t arg_1,
+    int16_t arg_2,
+    int16_t arg_3,
+    int16_t arg_4,
+    int16_t arg_5,
+    int16_t arg_6,
+    int16_t arg_7
 ) {
     const struct Seg004Surface *bitmap =
         (const struct Seg004Surface *)dos_make_far_ptr((uint16_t)arg_1, (uint16_t)arg_0);
@@ -1200,7 +1271,7 @@ static void seg004_crt_startup_entry(uint16_t data_segment, uint16_t psp_segment
 }
 
 /* Far thunk at 0x0D302 forwarding to vga_retrace_delay (matching overlay_stubs.h). */
-int16_t crt_startup(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4) {
+int16_t crt_startup(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, int16_t arg_4) {
     (void)arg_0;
     (void)arg_2;
     return vga_retrace_delay((uint16_t)arg_4, (uint16_t)arg_1, (uint16_t)arg_3);
@@ -1315,11 +1386,6 @@ struct CrtStream *file_open_impl(uint8_t *filename, int8_t *mode, uint16_t acces
         return 0;
     }
     return crt_fopen(filename, mode, access_arg, record);
-}
-
-/* fopen(filename, mode) wrapper forwarding access_arg = 0 (0x0D6AA). */
-struct CrtStream *fwd_04AE_with_zero(uint8_t *filename, int8_t *mode) {
-    return file_open_impl(filename, mode, 0u);
 }
 
 /* vfprintf/fprintf stream formatting entry (0x0D6C0). */
@@ -1505,24 +1571,6 @@ int16_t crt_getc_pair(void) {
  *            (0x0D974 .. 0x0E019)
  * ========================================================================= */
 
-/* strcat(destination, source) (0x0D974). */
-uint8_t *crt_strcat(uint8_t *destination, uint8_t *source) {
-    uint16_t i = 0;
-    uint16_t j = 0;
-    while (destination[i] != 0u) {
-        ++i;
-    }
-    for (;;) {
-        destination[i] = source[j];
-        if (source[j] == 0u) {
-            break;
-        }
-        ++i;
-        ++j;
-    }
-    return destination;
-}
-
 /* strcpy(destination, source) (0x0D9B4). */
 uint8_t *crt_strcpy(uint8_t *destination, uint8_t *source) {
     uint16_t i = 0;
@@ -1534,19 +1582,6 @@ uint8_t *crt_strcpy(uint8_t *destination, uint8_t *source) {
         ++i;
     }
     return destination;
-}
-
-/* strcmp(left, right) returning -1, 0, or +1 (0x0D9E6). */
-int16_t crt_strcmp(uint8_t *left, uint8_t *right) {
-    uint16_t i = 0;
-    for (;;) {
-        uint8_t a = left[i];
-        uint8_t b = right[i];
-        if (a < b) return -1;
-        if (a > b) return 1;
-        if (a == 0u) return 0;
-        ++i;
-    }
 }
 
 /* Near strlen(text) (historical label crt_memcpy_near, 0x0DA12). */
@@ -1588,20 +1623,6 @@ uint8_t *crt_strncpy(uint8_t *destination, uint8_t *source, uint16_t count) {
     return destination;
 }
 
-/* strncmp(s1, s2, n) returning -1, 0, or +1 (0x0DA8C). */
-int16_t crt_strncmp(uint8_t *s1, uint8_t *s2, uint16_t n) {
-    uint16_t i = 0;
-    while (i < n) {
-        uint8_t a = s1[i];
-        uint8_t b = s2[i];
-        if (a < b) return -1;
-        if (a > b) return 1;
-        if (a == 0u) return 0;
-        ++i;
-    }
-    return 0;
-}
-
 /* Inline data block 2: crt_atol_entry_stubs (0x0DAC6..0x0DAEF).
  * Three packed CRT entry points:
  *   0x0DAC6 — atoi/atol tail jump to crt_atol (0x0F40C)
@@ -1626,20 +1647,6 @@ uint8_t *crt_format_long_words_into_buffer(
     return seg004_int_to_string_core(value, buffer, (uint16_t)radix, 1u);
 }
 
-/* Convert printable ASCII character to 0-based index (ch - 0x20) (0x0DAF0). */
-int16_t char_to_index(int16_t ch) {
-    return (int16_t)((uint16_t)ch - 0x20u);
-}
-
-/* toupper(ch) using ctype table bit 1 (0x0DAFC). */
-int16_t crt_toupper_check(uint8_t arg_0) {
-    int16_t character = (int16_t)arg_0;
-    if ((numeric_prefix_char_class[(uint8_t)character] & 2u) != 0u) {
-        return (int16_t)(character - 32);
-    }
-    return character;
-}
-
 /* getenv(name) (0x0DB12). */
 uint8_t *crt_getenv(uint8_t *name) {
     uint8_t **env = crt_environment_vector;
@@ -1660,13 +1667,6 @@ uint8_t *crt_getenv(uint8_t *name) {
         ++env;
     }
     return 0;
-}
-
-/* fgetpos(stream, result) (historical label crt_atol_wrapper, 0x0DB72). */
-int16_t crt_atol_wrapper(struct CrtStream *stream, int32_t *result) {
-    int32_t position = crt_ftell(stream);
-    *result = position;
-    return (position == -1) ? -1 : 0;
 }
 
 /* fgets(buf, n, stream) (0x0DB9A). */
@@ -1745,11 +1745,6 @@ int16_t crt_fseek(struct CrtStream *stream, int32_t offset, int16_t origin) {
     return 0;
 }
 
-/* fsetpos wrapper forwarding (stream, pair->first, pair->second, 0) (0x0DC8E). */
-void crt_fwrite_wrapper(uint16_t stream, struct CrtForwardWords *pair) {
-    crt_forward_words_impl(stream, pair->first, pair->second, 0u);
-}
-
 /* rewind(stream) (historical label crt_fclose_handler, 0x0DCA8). */
 int16_t crt_fclose_handler(struct CrtStream *stream) {
     uint16_t handle = (uint16_t)stream->handle;
@@ -1760,14 +1755,6 @@ int16_t crt_fclose_handler(struct CrtStream *stream) {
         stream->flags &= (uint8_t)~0x03u;
     }
     return (int16_t)seg004_dos_lseek_impl(handle, 0, 0u);
-}
-
-/* setbuf(stream, buffer) (historical label crt_fopen_mode, 0x0DCEC). */
-int16_t crt_fopen_mode(struct CrtStream *stream, uint8_t *buffer) {
-    if (buffer == 0) {
-        return crt_setvbuf(stream, 0, 4, 0u);
-    }
-    return crt_setvbuf(stream, buffer, 0, 512u);
 }
 
 /* Portable typed implementation of sprintf (0x0DD18). */
@@ -1792,7 +1779,7 @@ static int16_t seg004_crt_sprintf_impl(uint8_t *buf, uint8_t *fmt, uint16_t argu
 }
 
 /* ABI entry matching overlay_stubs.h (0x0DD18). */
-int16_t crt_sprintf(uint8_t arg_0, uint8_t arg_1) {
+int16_t crt_sprintf(int16_t arg_0, int16_t arg_1) {
     uint8_t *buf = &seg004_ds_memory[(uint16_t)arg_0];
     uint8_t *fmt = &seg004_ds_memory[(uint16_t)arg_1];
     return seg004_crt_sprintf_impl(buf, fmt, 0u);
@@ -1821,7 +1808,7 @@ static int32_t seg004_crt_filelength_impl(int16_t fd) {
 }
 
 /* ABI entry matching overlay_stubs.h (0x0DD72). */
-int16_t crt_filelength(uint8_t arg_0) {
+int16_t crt_filelength(int16_t arg_0) {
     return (int16_t)seg004_crt_filelength_impl((int16_t)arg_0);
 }
 
@@ -1858,37 +1845,6 @@ uint8_t *crt_file_error_check(uint8_t *text, int16_t character) {
     }
 }
 
-/* stricmp(s1, s2) (0x0DE50). */
-int16_t crt_stricmp(uint8_t *s1, uint8_t *s2) {
-    uint16_t i = 0;
-    for (;;) {
-        uint8_t a = s1[i];
-        uint8_t b = s2[i];
-        if (a >= 'A' && a <= 'Z') a = (uint8_t)(a + 0x20u);
-        if (b >= 'A' && b <= 'Z') b = (uint8_t)(b + 0x20u);
-        if (a < b) return -1;
-        if (a > b) return 1;
-        if (a == 0u) return 0;
-        ++i;
-    }
-}
-
-/* strnicmp(s1, s2, n) (0x0DE92). */
-int16_t crt_strnicmp(uint8_t *s1, uint8_t *s2, uint16_t n) {
-    uint16_t i = 0;
-    while (i < n) {
-        uint8_t a = s1[i];
-        uint8_t b = s2[i];
-        if (a >= 'A' && a <= 'Z') a = (uint8_t)(a + 0x20u);
-        if (b >= 'A' && b <= 'Z') b = (uint8_t)(b + 0x20u);
-        if (a < b) return -1;
-        if (a > b) return 1;
-        if (a == 0u) return 0;
-        ++i;
-    }
-    return 0;
-}
-
 /* Near strrchr(text, character) (historical label crt_strlen, 0x0DEEA). */
 uint8_t *crt_strlen(uint8_t *text, int16_t character) {
     uint16_t i = 0;
@@ -1915,37 +1871,6 @@ uint8_t *crt_strlen_far(uint8_t *text) {
     return text;
 }
 
-/* Near strupr(text) (0x0DF34). */
-uint8_t *crt_strupr(uint8_t *text) {
-    uint16_t i = 0;
-    while (text[i] != 0u) {
-        uint8_t ch = text[i];
-        if (ch >= 'a' && ch <= 'z') {
-            text[i] = (uint8_t)(ch - 0x20u);
-        }
-        ++i;
-    }
-    return text;
-}
-
-/* Near memcpy(destination, source, count) (0x0DF52). */
-uint8_t *crt_memcpy(uint8_t *destination, uint8_t *source, uint16_t count) {
-    uint16_t i;
-    for (i = 0; i < count; ++i) {
-        destination[i] = source[i];
-    }
-    return destination;
-}
-
-/* Near memset(destination, value, count) (historical label crt_memset_and_labs, 0x0DF7E). */
-uint8_t *crt_memset_and_labs(uint8_t *destination, int16_t value, uint16_t count) {
-    uint16_t i;
-    for (i = 0; i < count; ++i) {
-        destination[i] = (uint8_t)value;
-    }
-    return destination;
-}
-
 /* 32-bit signed absolute value helper (0x0DFAC). */
 static int32_t seg004_crt_labs32(int32_t value) {
     return (value < 0) ? -value : value;
@@ -1969,12 +1894,6 @@ uint16_t crt_rand_body(void) {
     crt_random_state_lo = (uint16_t)(next & 0xFFFFu);
     crt_random_state_hi = (uint16_t)(next >> 16);
     return (uint16_t)((next >> 16) & 0x7FFFu);
-}
-
-/* putenv / exec wrapper (0x0DFFC). */
-int16_t crt_putenv(uint8_t arg_0, uint8_t arg_1) {
-    putenv_stack_check(0u);
-    return putenv_worker((uint16_t)arg_0, (uint16_t)arg_1, crt_environment_vector_offset);
 }
 
 /* =========================================================================
@@ -2095,7 +2014,7 @@ static int16_t seg004_dos_rawwrite(uint16_t handle, const uint8_t *buf, uint16_t
 }
 
 /* ABI entry for crt_dos_delete_and_find matching overlay_stubs.h (0x0E01A). */
-int16_t crt_dos_delete_and_find(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint16_t *actual) {
+int16_t crt_dos_delete_and_find(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, uint16_t *actual) {
     (void)arg_1;
     (void)arg_2;
     (void)arg_3;
@@ -2108,39 +2027,14 @@ int32_t crt_signed_long_divide(int32_t dividend, int32_t divisor) {
     return dividend / divisor;
 }
 
-/* 32-bit unsigned multiplication _lmul (0x0E130). */
-uint32_t crt_lmul(uint16_t a_low, uint16_t a_high, uint16_t b_low, uint16_t b_high) {
-    return (((uint32_t)a_high << 16) | (uint32_t)a_low) *
-           (((uint32_t)b_high << 16) | (uint32_t)b_low);
-}
-
 /* 32-bit signed in-place division *p1 /= divisor (0x0E162). */
-int16_t crt_ldiv_assign(uint16_t *p1, uint8_t arg_1, uint8_t arg_2) {
+int16_t crt_ldiv_assign(uint16_t *p1, int16_t arg_1, int16_t arg_2) {
     int32_t dividend = (int32_t)(((uint32_t)p1[1] << 16) | (uint32_t)p1[0]);
     int32_t divisor = (int32_t)(((uint32_t)arg_2 << 16) | (uint32_t)arg_1);
     int32_t quotient = crt_signed_long_divide(dividend, divisor);
     p1[0] = (uint16_t)((uint32_t)quotient & 0xFFFFu);
     p1[1] = (uint16_t)((uint32_t)quotient >> 16);
     return (int16_t)p1[0];
-}
-
-/* _fmemcpy(dst, src, n) (0x0E182). */
-uint8_t *crt_far_memcpy(uint8_t *dst, uint8_t *src, uint16_t n) {
-    uint16_t i;
-    for (i = 0; i < n; ++i) {
-        dst[i] = src[i];
-    }
-    return dst;
-}
-
-/* _fstrchr(text, character) (0x0E1E0). */
-uint8_t *crt_far_strchr_and_helpers(uint8_t *text, int16_t character) {
-    uint16_t i = 0;
-    for (;;) {
-        if (text[i] == (uint8_t)character) return text + i;
-        if (text[i] == 0u) return 0;
-        ++i;
-    }
 }
 
 /* _fstricmp(left, right) — case-insensitive far string comparison (0x0E20E). */
@@ -2188,41 +2082,6 @@ uint8_t *crt_far_strncpy(uint8_t *destination, uint8_t *source, uint16_t count) 
     return destination;
 }
 
-/* _fstrrchr(text, character) (0x0E2BA). */
-uint8_t *crt_far_strrchr(uint8_t *text, int16_t character) {
-    uint16_t i = 0;
-    while (text[i] != 0u) {
-        ++i;
-    }
-    for (;;) {
-        if (text[i] == (uint8_t)character) return text + i;
-        if (i == 0u) return 0;
-        --i;
-    }
-}
-
-/* _fstrupr(text) (0x0E2E8). */
-uint8_t *crt_far_strupr(uint8_t *text) {
-    uint16_t i = 0;
-    while (text[i] != 0u) {
-        uint8_t ch = text[i];
-        if (ch >= 'a' && ch <= 'z') {
-            text[i] = (uint8_t)(ch - 0x20u);
-        }
-        ++i;
-    }
-    return text;
-}
-
-/* _fstrlen(text) (0x0E30C). */
-uint16_t crt_far_strlen_and_helpers(uint8_t *text) {
-    uint16_t length = 0;
-    while (text[length] != 0u) {
-        ++length;
-    }
-    return length;
-}
-
 /* _fstrcmp(left, right) (0x0E324). */
 int16_t crt_far_strcmp(uint8_t *left, uint8_t *right) {
     uint16_t i = 0;
@@ -2245,33 +2104,6 @@ uint8_t *crt_far_strcpy(uint8_t *destination, uint8_t *source) {
             break;
         }
         ++i;
-    }
-    return destination;
-}
-
-/* _fstrcat(destination, source) (0x0E384). */
-uint8_t *crt_far_strcat(uint8_t *destination, uint8_t *source) {
-    uint16_t i = 0;
-    uint16_t j = 0;
-    while (destination[i] != 0u) {
-        ++i;
-    }
-    for (;;) {
-        destination[i] = source[j];
-        if (source[j] == 0u) {
-            break;
-        }
-        ++i;
-        ++j;
-    }
-    return destination;
-}
-
-/* _fmemset(destination, value, count) (0x0E3CA). */
-uint8_t *crt_far_memset(uint8_t *destination, int16_t value, uint16_t count) {
-    uint16_t i;
-    for (i = 0; i < count; ++i) {
-        destination[i] = (uint8_t)value;
     }
     return destination;
 }
@@ -3827,3 +3659,1947 @@ int16_t crt_setvbuf(struct CrtStream *stream, uint8_t *buffer, int16_t mode, uin
     stream->remaining = 0u;
     return result;
 }
+
+
+#endif /* __CASM__ */
+
+/* ── scale_sprite_entry.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C832 seg=0x0C83 size=100 cc=far-callee reg-args=ax,bx,dx spill-args=origin_y,origin_x save-regs=di,si note="Scales sprite dimensions by percentage, writes to dst struct." */
+void scale_sprite_entry(uint16_t sprite_index, uint16_t origin_y, uint16_t origin_x, uint8_t far *destination, uint16_t scale_pct, uint8_t far *source) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=di */ uint16_t src_base = dos_lds_ptr(source);
+  /* @casm loc=bx */ uint16_t dst_off = dos_load_es_offset(destination);
+  /* @casm loc=si */ uint16_t src_off = sprite_index;
+  /* @casm form=shl1 */ src_off <<= 1;
+  src_off += sprite_index;
+  src_off <<= 2;
+  src_off += src_base;
+  /* @casm form=imm8 */ src_off += 54;
+  /* @casm loc=ax */ uint16_t dim = dos_ds_load16((uint16_t)(src_off + 8));
+  /* @casm loc=cx */ uint16_t divisor;
+  {
+    /* @casm wide=dx:ax */ uint32_t prod = (uint32_t)dim * (uint32_t)scale_pct;
+    dim = (uint16_t)prod;
+    dim += 50;
+    divisor = 100;
+    dim = dim / divisor;
+  }
+  dos_es_store16((uint16_t)(dst_off + 8), dim);
+  {
+    /* @casm loc=dx */ uint16_t scaled_w = dim;
+    dim = dos_ds_load16((uint16_t)(src_off + 10));
+    src_off = scaled_w;
+  }
+  {
+    /* @casm wide=dx:ax */ uint32_t prod = (uint32_t)dim * (uint32_t)scale_pct;
+    dim = (uint16_t)prod;
+    dim += 50;
+    dim = dim / divisor;
+  }
+  dos_es_store16((uint16_t)(dst_off + 10), dim);
+  src_off >>= 1;
+  src_off -= origin_x;
+  src_off = (uint16_t)(-(int16_t)src_off);
+  dos_es_store16((uint16_t)(dst_off + 4), src_off);
+  dim -= origin_y;
+  dim = (uint16_t)(-(int16_t)dim);
+  /* @casm form=inc */ ++dim;
+  dos_es_store16((uint16_t)(dst_off + 6), dim);
+  divisor = (uint16_t)(dos_relocated_address(0x1B5A, 0) >> 16);
+  dos_set_ds(divisor);
+  return;
+}
+#endif
+
+/* ── blit_sprite_clipped.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C896 seg=0x0C89 size=526 cc=far-callee reg-args=ax,dx,bx spill-args=x_pos,buffer_desc,sprite_index save-regs=di,si locals="int16_t scanline_stride, int16_t end_of_sprite, int16_t clipped_width, int16_t slot_08, int16_t clipped_height, uint16_t sprite_table_segment, uint16_t sprite_record_offset, int16_t pixel_direction, int16_t sprite_width, int16_t sprite_height, uint16_t buffer_segment, uint16_t buffer_offset, uint16_t pixel_data_segment, uint16_t pixel_data_offset, int16_t column_limit, int16_t right_boundary, int16_t column_start, int16_t row_limit, int16_t bottom_boundary, int16_t row_start" */
+void blit_sprite_clipped(int16_t sprite_index, int16_t x_pos, int16_t buffer_desc, int16_t y_pos, uint16_t dest_off, uint16_t dest_seg) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t scanline_stride;
+  /* @casm loc=stack */ int16_t end_of_sprite;
+  /* @casm loc=stack */ int16_t clipped_width;
+  /* @casm loc=stack */ int16_t clipped_height;
+  /* @casm loc=stack */ uint16_t sprite_table_segment;
+  /* @casm loc=stack */ uint16_t sprite_record_offset;
+  /* @casm loc=stack */ int16_t pixel_direction;
+  /* @casm loc=stack */ int16_t sprite_width;
+  /* @casm loc=stack */ int16_t sprite_height;
+  /* @casm loc=stack */ uint16_t buffer_segment;
+  /* @casm loc=stack */ uint16_t buffer_offset;
+  /* @casm loc=stack */ uint16_t pixel_data_segment;
+  /* @casm loc=stack */ uint16_t pixel_data_offset;
+  /* @casm loc=stack */ int16_t column_limit;
+  /* @casm loc=stack */ int16_t right_boundary;
+  /* @casm loc=stack */ int16_t column_start;
+  /* @casm loc=stack */ int16_t row_limit;
+  /* @casm loc=stack */ int16_t bottom_boundary;
+  /* @casm loc=stack */ int16_t row_start;
+  {
+    /* @casm loc=bx */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ int16_t v = (int16_t)desc[1];
+    /* @casm form=dec */ --v;
+    right_boundary = v;
+    v = (int16_t)desc[0];
+    /* @casm form=dec */ --v;
+    bottom_boundary = v;
+    /* @casm loc=dx */ int16_t dir = 1;
+    v = sprite_index;
+    v |= v;
+    if (v < 0) {
+      dir = -1;
+    }
+    pixel_direction = dir;
+    v &= 0x7FFF;
+    sprite_index = v;
+  }
+  {
+    /* @casm loc=bx */ uint16_t rec = (uint16_t)sprite_index;
+    /* @casm loc=ax */ uint16_t tmp = rec;
+    /* @casm form=shl1 */ rec <<= 1;
+    rec += tmp;
+    rec <<= 2;
+    rec += dest_off;
+    dos_set_es(dest_seg);
+    /* @casm form=imm8 */ rec += 54;
+    sprite_record_offset = rec;
+    sprite_table_segment = dos_get_es();
+    /* @casm loc=ax */ uint16_t p_off = dos_es_load16(rec);
+    /* @casm loc=dx */ uint16_t p_seg = dos_es_load16((uint16_t)(rec + 2));
+    pixel_data_offset = p_off;
+    pixel_data_segment = p_seg;
+    /* @casm loc=si */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ uint16_t b_off = desc[2];
+    /* @casm loc=dx */ uint16_t b_seg = desc[3];
+    buffer_offset = b_off;
+    buffer_segment = b_seg;
+    /* @casm loc=ax */ int16_t stride = (int16_t)desc[1];
+    scanline_stride = stride;
+    /* @casm loc=ax */ int16_t sw = (int16_t)dos_es_load16((uint16_t)(rec + 8));
+    sprite_width = sw;
+    /* @casm loc=ax */ int16_t sh = (int16_t)dos_es_load16((uint16_t)(rec + 10));
+    sprite_height = sh;
+  }
+  dos_push_ds();
+  /* Horizontal clipping */
+  {
+    /* @casm loc=bx */ int16_t vis = sprite_width;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    /* @casm loc=ax */ int16_t pos = x_pos;
+    /* @casm loc=dx */ int16_t edge = pos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ pos < 0) {
+      vis += pos;
+      skip -= pos;
+    }
+    edge -= right_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    column_start = skip;
+    clipped_width = vis;
+    skip += vis;
+    column_limit = skip;
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near */
+      goto done_sprite;
+    }
+    if (pixel_direction != 1) {
+      /* @casm loc=di */ int16_t mir = sprite_width;
+      pos += mir;
+      /* @casm form=dec */ --pos;
+      x_pos = pos;
+      mir -= skip;
+      mir = -mir;
+      column_start = mir;
+      mir = -mir;
+      mir += clipped_width;
+      column_limit = mir;
+    }
+  }
+  /* Vertical clipping */
+  /* @casm loc=ax */ int16_t ypos;
+  /* @casm loc=cx */ int16_t row_skip;
+  {
+    /* @casm loc=bx */ int16_t vis = sprite_height;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    ypos = y_pos;
+    /* @casm loc=dx */ int16_t edge = ypos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ ypos < 0) {
+      vis += ypos;
+      skip -= ypos;
+    }
+    edge -= bottom_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    row_start = skip;
+    clipped_height = vis;
+    dos_stack_push16((uint16_t)skip);
+    skip += vis;
+    row_limit = skip;
+    row_skip = (int16_t)dos_stack_pop16();
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near */
+      goto done_sprite;
+    }
+  }
+  /* Compute destination address */
+  /* @casm loc=bx */ uint16_t dst_off = buffer_offset;
+  dos_set_es(buffer_segment);
+  {
+    /* @casm loc=dx */ uint16_t dst_seg = dos_get_es();
+    /* @casm loc=di */ int16_t stride = scanline_stride;
+    row_skip += ypos;
+    if (/* @casm flags=reuse */ row_skip != 0) {
+      do {
+        dst_off += (uint16_t)stride;
+        if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+          dst_off -= 0x7000u;
+          dst_seg += 0x0700u;
+        }
+      } while (/* @casm form=loop */ --row_skip != 0);
+    }
+    dst_off += (uint16_t)x_pos;
+    dst_off += (uint16_t)column_start;
+    dos_set_es(dst_seg);
+  }
+  /* Load sprite pixel data */
+  /* @casm loc=si */ uint16_t src = dos_lds_ptr(dos_make_far_ptr(pixel_data_segment, pixel_data_offset));
+  /* @casm loc=cx */ int16_t col_lo;
+  {
+    /* @casm loc=ax */ int16_t cs = column_start;
+    /* @casm wide=dx:ax */ int32_t prod = (int32_t)cs * (int32_t)pixel_direction;
+    col_lo = (int16_t)prod;
+  }
+  /* @casm loc=di */ int16_t col_hi = column_limit;
+  /* @casm loc=dx */ int16_t cur_row = -1;
+
+row_loop:
+  end_of_sprite = 0;
+  /* @casm form=inc */ ++cur_row;
+  if (cur_row >= row_limit) {
+    /* @casm branch=near pad=nop */
+    goto done_sprite;
+  }
+  if (cur_row < row_start) {
+    /* @casm branch=near */
+    goto skip_row_tail;
+  }
+  dos_stack_push16(dst_off);
+  dos_stack_push16((uint16_t)cur_row);
+  /* @casm form=xor-zero */ cur_row = 0;
+  {
+    /* @casm wide=si:ax */ uint32_t cmd = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(cmd >> 16);
+    if ((uint8_t)cmd == (uint8_t)255) goto cmd_eos;
+    if ((uint8_t)cmd == (uint8_t)253) goto rle_mode_loop;
+    /* @casm branch=short pad=nop */
+    goto literal_loop;
+cmd_eos:
+    end_of_sprite = -1;
+    /* @casm branch=near */
+    goto end_of_row;
+  }
+rle_mode_loop:
+  if (cur_row >= col_hi) {
+    /* @casm branch=near pad=nop */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(r >> 16);
+    if ((uint8_t)r == (uint8_t)255) {
+mark_eos:
+      end_of_sprite = -1;
+      /* @casm branch=short */
+      goto end_of_row;
+    }
+    /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+    /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+    src = (uint16_t)(p >> 16);
+    /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+rle_run_loop:
+    if (cur_row >= col_lo && cur_row < col_hi) {
+      if ((uint8_t)p_word != (uint8_t)253) {
+        if (dos_es_load8(dst_off) == 0) {
+          dos_es_store8(dst_off, (uint8_t)p_word);
+        }
+      }
+      dst_off += (uint16_t)pixel_direction;
+    }
+    /* @casm form=inc */ ++cur_row;
+    /* @casm form=dec */ p_word -= 0x0100u;
+    if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+      goto rle_run_done;
+    }
+    /* @casm branch=short */
+    goto rle_run_loop;
+rle_run_done:
+    /* @casm branch=short */
+    goto rle_mode_loop;
+  }
+
+literal_loop:
+  if (cur_row >= col_hi) {
+    /* @casm branch=short */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t tok = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(tok >> 16);
+    if ((uint8_t)tok == (uint8_t)255) goto lit_eos;
+    if ((uint8_t)tok == (uint8_t)254) goto lit_rle;
+    /* @casm branch=short pad=nop */
+    goto lit_single;
+lit_eos:
+    /* @casm branch=short */
+    goto mark_eos;
+lit_rle:
+    {
+      /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(r >> 16);
+      /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+      /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+      src = (uint16_t)(p >> 16);
+      /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+lit_rle_loop:
+      if (cur_row >= col_lo && cur_row < col_hi) {
+        if ((uint8_t)p_word != (uint8_t)253) {
+          if (dos_es_load8(dst_off) == 0) {
+            dos_es_store8(dst_off, (uint8_t)p_word);
+          }
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+      /* @casm form=inc */ ++cur_row;
+      /* @casm form=dec */ p_word -= 0x0100u;
+      if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+        goto lit_rle_done;
+      }
+      /* @casm branch=short pad=nop */
+      goto lit_rle_loop;
+lit_rle_done:
+      /* @casm branch=short */
+      goto literal_loop;
+dead_rle_fallthrough:
+      /* @casm branch=short */
+      goto lit_inc;
+    }
+lit_single:
+    {
+      /* @casm loc=al */ uint8_t pix = (uint8_t)tok;
+      if (cur_row >= col_lo && cur_row < col_hi) {
+        if (pix != (uint8_t)253) {
+          if (dos_es_load8(dst_off) == 0) {
+            dos_es_store8(dst_off, pix);
+          }
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+lit_inc:
+      /* @casm form=inc */ ++cur_row;
+      /* @casm branch=short pad=nop */
+      goto literal_loop;
+    }
+  }
+
+end_of_row:
+  cur_row = (int16_t)dos_stack_pop16();
+  dst_off = dos_stack_pop16();
+  dst_off += (uint16_t)scanline_stride;
+  if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+    dst_off -= 0x7000u;
+    /* @casm loc=ax */ uint16_t seg = dos_get_es();
+    seg += 0x0700u;
+    dos_set_es(seg);
+  }
+
+skip_row_tail:
+  if (end_of_sprite != -1) {
+    uint8_t b;
+    do {
+      /* @casm wide=si:ax */ uint32_t skipped_byte = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(skipped_byte >> 16);
+      b = (uint8_t)skipped_byte;
+    } while (b != (uint8_t)255);
+  }
+  /* @casm branch=near */
+  goto row_loop;
+
+done_sprite:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── blit_sprite_scaled.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0CAA4 seg=0x0CAA size=736 cc=far-callee reg-args=ax,dx,bx spill-args=x_pos,buffer_desc,sprite_index save-regs=di,si locals="int16_t scanline_stride, int16_t end_of_sprite, int16_t clipped_width, int16_t slot_08, int16_t clipped_height, uint16_t sprite_table_segment, uint16_t sprite_record_offset, int16_t pixel_direction, int16_t scaled_width, uint8_t visibility[320], int16_t scaled_height, uint16_t buffer_segment, uint16_t buffer_offset, uint16_t pixel_data_segment, uint16_t pixel_data_offset, int16_t sprite_width, int16_t column_limit, int16_t right_boundary, int16_t sprite_height, int16_t max_dimension, int16_t column_start, int16_t row_limit, int16_t bottom_boundary, int16_t row_start" */
+void blit_sprite_scaled(int16_t sprite_index, int16_t x_pos, int16_t buffer_desc, int16_t scale_pct, int16_t y_pos, uint16_t dest_off, uint16_t dest_seg) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t scanline_stride;
+  /* @casm loc=stack */ int16_t end_of_sprite;
+  /* @casm loc=stack */ int16_t clipped_width;
+  /* @casm loc=stack */ int16_t clipped_height;
+  /* @casm loc=stack */ uint16_t sprite_table_segment;
+  /* @casm loc=stack */ uint16_t sprite_record_offset;
+  /* @casm loc=stack */ int16_t pixel_direction;
+  /* @casm loc=stack */ int16_t scaled_width;
+  uint8_t visibility[320];
+  /* @casm loc=stack */ int16_t scaled_height;
+  /* @casm loc=stack */ uint16_t buffer_segment;
+  /* @casm loc=stack */ uint16_t buffer_offset;
+  /* @casm loc=stack */ uint16_t pixel_data_segment;
+  /* @casm loc=stack */ uint16_t pixel_data_offset;
+  /* @casm loc=stack */ int16_t sprite_width;
+  /* @casm loc=stack */ int16_t column_limit;
+  /* @casm loc=stack */ int16_t right_boundary;
+  /* @casm loc=stack */ int16_t sprite_height;
+  /* @casm loc=stack */ int16_t max_dimension;
+  /* @casm loc=stack */ int16_t column_start;
+  /* @casm loc=stack */ int16_t row_limit;
+  /* @casm loc=stack */ int16_t bottom_boundary;
+  /* @casm loc=stack */ int16_t row_start;
+  {
+    /* @casm loc=bx */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ int16_t v = (int16_t)desc[1];
+    /* @casm form=dec */ --v;
+    right_boundary = v;
+    v = (int16_t)desc[0];
+    /* @casm form=dec */ --v;
+    bottom_boundary = v;
+    /* @casm loc=dx */ int16_t dir = 1;
+    v = sprite_index;
+    v |= v;
+    if (v < 0) {
+      dir = -1;
+    }
+    pixel_direction = dir;
+    v &= 0x7FFF;
+    sprite_index = v;
+  }
+  {
+    /* @casm loc=bx */ uint16_t rec = (uint16_t)sprite_index;
+    /* @casm loc=ax */ uint16_t tmp = rec;
+    /* @casm form=shl1 */ rec <<= 1;
+    rec += tmp;
+    rec <<= 2;
+    rec += dest_off;
+    dos_set_es(dest_seg);
+    /* @casm form=imm8 */ rec += 54;
+    sprite_record_offset = rec;
+    sprite_table_segment = dos_get_es();
+    /* @casm loc=ax */ uint16_t p_off = dos_es_load16(rec);
+    /* @casm loc=dx */ uint16_t p_seg = dos_es_load16((uint16_t)(rec + 2));
+    pixel_data_offset = p_off;
+    pixel_data_segment = p_seg;
+    /* @casm loc=si */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ uint16_t b_off = desc[2];
+    /* @casm loc=dx */ uint16_t b_seg = desc[3];
+    buffer_offset = b_off;
+    buffer_segment = b_seg;
+    /* @casm loc=ax */ int16_t stride = (int16_t)desc[1];
+    scanline_stride = stride;
+    /* @casm loc=ax */ int16_t sw = (int16_t)dos_es_load16((uint16_t)(rec + 8));
+    sprite_width = sw;
+    /* @casm loc=cx */ int16_t sh = (int16_t)dos_es_load16((uint16_t)(rec + 10));
+    sprite_height = sh;
+    if (sw < sh) sw = sh;
+    max_dimension = sw;
+  }
+  dos_push_ds();
+  /* Build row/column visibility table using Bresenham scaling */
+  {
+    /* @casm loc=di form=xor-zero */ int16_t idx = 0;
+    /* @casm loc=si */ int16_t pct = scale_pct;
+    /* @casm loc=ax form=xor-zero */ int16_t acc = 0;
+    scaled_width = acc;
+    scaled_height = acc;
+    acc = 50;
+    /* @casm loc=bx */ int16_t sw = sprite_width;
+    /* @casm loc=dx */ int16_t sh = sprite_height;
+    do {
+      acc += pct;
+      if (acc >= 100) {
+        visibility[idx] = 255;
+        acc -= 100;
+        if (idx < sw) {
+          /* @casm form=inc */ ++scaled_width;
+        }
+        if (idx >= sh) goto vis_next;
+        /* @casm form=inc */ ++scaled_height;
+        /* @casm branch=short pad=nop */
+        goto vis_next;
+      }
+      visibility[idx] = 0;
+vis_next:
+      /* @casm form=inc */ ++idx;
+    } while (idx < max_dimension);
+    /* Adjust X/Y position to center scaled sprite */
+    acc = scaled_width;
+    acc = (int16_t)((uint16_t)acc >> 1);
+    x_pos -= acc;
+    acc = scaled_height;
+    y_pos -= acc;
+    /* @casm form=inc */ ++y_pos;
+  }
+  /* Horizontal clipping with scaled dimensions */
+  {
+    /* @casm loc=bx */ int16_t vis = scaled_width;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    /* @casm loc=ax */ int16_t pos = x_pos;
+    /* @casm loc=dx */ int16_t edge = pos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ pos < 0) {
+      vis += pos;
+      skip -= pos;
+    }
+    edge -= right_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    column_start = skip;
+    clipped_width = vis;
+    skip += vis;
+    column_limit = skip;
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near pad=nop */
+      goto done_sprite;
+    }
+    if (pixel_direction != 1) {
+      /* @casm loc=di */ int16_t mir = scaled_width;
+      pos += mir;
+      /* @casm form=dec */ --pos;
+      x_pos = pos;
+      mir -= skip;
+      mir = -mir;
+      column_start = mir;
+      mir = -mir;
+      mir += clipped_width;
+      column_limit = mir;
+    }
+  }
+  /* Vertical clipping with scaled dimensions */
+  /* @casm loc=ax */ int16_t ypos;
+  /* @casm loc=cx */ int16_t row_skip;
+  {
+    /* @casm loc=bx */ int16_t vis = scaled_height;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    ypos = y_pos;
+    /* @casm loc=dx */ int16_t edge = ypos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ ypos < 0) {
+      vis += ypos;
+      skip -= ypos;
+    }
+    edge -= bottom_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    row_start = skip;
+    clipped_height = vis;
+    dos_stack_push16((uint16_t)skip);
+    skip += vis;
+    row_limit = skip;
+    row_skip = (int16_t)dos_stack_pop16();
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near pad=nop */
+      goto done_sprite;
+    }
+  }
+  /* Compute destination address */
+  /* @casm loc=bx */ uint16_t dst_off = buffer_offset;
+  dos_set_es(buffer_segment);
+  {
+    /* @casm loc=dx */ uint16_t dst_seg = dos_get_es();
+    /* @casm loc=di */ int16_t stride = scanline_stride;
+    row_skip += ypos;
+    if (/* @casm flags=reuse */ row_skip != 0) {
+      do {
+        dst_off += (uint16_t)stride;
+        if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+          dst_off -= 0x7000u;
+          dst_seg += 0x0700u;
+        }
+      } while (/* @casm form=loop */ --row_skip != 0);
+    }
+    dst_off += (uint16_t)x_pos;
+    dst_off += (uint16_t)column_start;
+    dos_set_es(dst_seg);
+  }
+  /* Load sprite pixel data */
+  /* @casm loc=si */ uint16_t src = dos_lds_ptr(dos_make_far_ptr(pixel_data_segment, pixel_data_offset));
+  {
+    /* @casm loc=ax */ int16_t cs = column_start;
+    /* @casm wide=dx:ax */ int32_t prod = (int32_t)cs * (int32_t)pixel_direction;
+    column_start = (int16_t)prod;
+  }
+  /* @casm loc=di */ int16_t src_idx = -1;
+  /* @casm loc=dx */ int16_t scaled_pos = -1;
+
+row_loop:
+  end_of_sprite = 0;
+  /* @casm form=inc */ ++src_idx;
+  if (src_idx >= sprite_height) {
+    /* @casm branch=near pad=nop */
+    goto done_sprite;
+  }
+  {
+    /* @casm loc=al */ uint8_t row_vis = visibility[src_idx];
+    if (/* @casm form=or */ row_vis == 0) {
+      /* @casm branch=near pad=nop */
+      goto skip_row_tail;
+    }
+  }
+  /* @casm form=inc */ ++scaled_pos;
+  if (scaled_pos >= row_limit) {
+    /* @casm branch=near */
+    goto done_sprite;
+  }
+  if (scaled_pos < row_start) {
+    /* @casm branch=near pad=nop */
+    goto skip_row_tail;
+  }
+  dos_stack_push16((uint16_t)src_idx);
+  /* @casm form=xor-zero */ src_idx = 0;
+  dos_stack_push16(dst_off);
+  dos_stack_push16((uint16_t)scaled_pos);
+  /* @casm form=xor-zero */ scaled_pos = 0;
+  {
+    /* @casm wide=si:ax */ uint32_t cmd = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(cmd >> 16);
+    if ((uint8_t)cmd == (uint8_t)255) goto cmd_eos;
+    if ((uint8_t)cmd == (uint8_t)253) goto rle_mode_loop;
+    /* @casm branch=short */
+    goto literal_loop;
+cmd_eos:
+    end_of_sprite = -1;
+    /* @casm branch=near */
+    goto end_of_row;
+  }
+
+rle_mode_loop:
+  if (scaled_pos >= column_limit) {
+    /* @casm branch=near pad=nop */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(r >> 16);
+    if ((uint8_t)r == (uint8_t)255) {
+mark_eos:
+      end_of_sprite = -1;
+      /* @casm branch=near pad=nop */
+      goto end_of_row;
+    }
+    /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+    /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+    src = (uint16_t)(p >> 16);
+    /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+rle_run_loop:
+    {
+      /* @casm loc=cl */ uint8_t col_vis = visibility[src_idx];
+      if (/* @casm form=or */ col_vis == 0) {
+        /* @casm branch=short pad=nop */
+        goto rle_col_skip;
+      }
+    }
+    if (scaled_pos >= column_start && scaled_pos < column_limit) {
+      if ((uint8_t)p_word != (uint8_t)253) {
+        if (dos_es_load8(dst_off) == 0) {
+          dos_es_store8(dst_off, (uint8_t)p_word);
+        }
+      }
+      dst_off += (uint16_t)pixel_direction;
+    }
+    /* @casm form=inc */ ++scaled_pos;
+rle_col_skip:
+    /* @casm form=inc */ ++src_idx;
+    /* @casm form=dec */ p_word -= 0x0100u;
+    if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+      goto rle_run_done;
+    }
+    /* @casm branch=short */
+    goto rle_run_loop;
+rle_run_done:
+    /* @casm branch=short */
+    goto rle_mode_loop;
+  }
+
+literal_loop:
+  if (scaled_pos >= column_limit) {
+    /* @casm branch=short */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t tok = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(tok >> 16);
+    if ((uint8_t)tok == (uint8_t)255) goto lit_eos;
+    if ((uint8_t)tok == (uint8_t)254) goto lit_rle;
+    /* @casm branch=short pad=nop */
+    goto lit_single;
+lit_eos:
+    /* @casm branch=short */
+    goto mark_eos;
+lit_rle:
+    {
+      /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(r >> 16);
+      /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+      /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+      src = (uint16_t)(p >> 16);
+      /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+lit_rle_loop:
+      {
+        /* @casm loc=cl */ uint8_t col_vis = visibility[src_idx];
+        if (/* @casm form=or */ col_vis == 0) {
+          /* @casm branch=short */
+          goto lit_rle_skip;
+        }
+      }
+      if (scaled_pos >= column_start && scaled_pos < column_limit) {
+        if ((uint8_t)p_word != (uint8_t)253) {
+          if (dos_es_load8(dst_off) == 0) {
+            dos_es_store8(dst_off, (uint8_t)p_word);
+          }
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+      /* @casm form=inc */ ++scaled_pos;
+lit_rle_skip:
+      /* @casm form=inc */ ++src_idx;
+      /* @casm form=dec */ p_word -= 0x0100u;
+      if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+        goto lit_rle_done;
+      }
+      /* @casm branch=short */
+      goto lit_rle_loop;
+lit_rle_done:
+      /* @casm branch=short */
+      goto literal_loop;
+dead_rle_fallthrough:
+      /* @casm branch=short */
+      goto lit_inc;
+    }
+lit_single:
+    {
+      /* @casm loc=al */ uint8_t pix = (uint8_t)tok;
+      {
+        /* @casm loc=cl */ uint8_t col_vis = visibility[src_idx];
+        if (/* @casm form=or */ col_vis == 0) {
+          /* @casm branch=short */
+          goto lit_skip;
+        }
+      }
+      if (scaled_pos >= column_start && scaled_pos < column_limit) {
+        if (pix != (uint8_t)253) {
+          if (dos_es_load8(dst_off) == 0) {
+            dos_es_store8(dst_off, pix);
+          }
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+lit_inc:
+      /* @casm form=inc */ ++scaled_pos;
+lit_skip:
+      /* @casm form=inc */ ++src_idx;
+      /* @casm branch=short */
+      goto literal_loop;
+    }
+  }
+
+end_of_row:
+  scaled_pos = (int16_t)dos_stack_pop16();
+  dst_off = dos_stack_pop16();
+  src_idx = (int16_t)dos_stack_pop16();
+  dst_off += (uint16_t)scanline_stride;
+  if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+    dst_off -= 0x7000u;
+    /* @casm loc=ax */ uint16_t seg = dos_get_es();
+    seg += 0x0700u;
+    dos_set_es(seg);
+  }
+
+skip_row_tail:
+  if (end_of_sprite != -1) {
+    uint8_t b;
+    do {
+      /* @casm wide=si:ax */ uint32_t skipped_byte = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(skipped_byte >> 16);
+      b = (uint8_t)skipped_byte;
+    } while (b != (uint8_t)255);
+  }
+  /* @casm branch=near pad=nop */
+  goto row_loop;
+
+done_sprite:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── blit_sprite_solid_color.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0CD84 seg=0x0CD8 size=518 cc=far-callee reg-args=ax,dx,bx spill-args=x_pos,buffer_desc,sprite_index save-regs=di,si locals="int16_t scanline_stride, int16_t end_of_sprite, int16_t clipped_width, int16_t slot_08, int16_t clipped_height, uint16_t sprite_table_segment, uint16_t sprite_record_offset, int16_t pixel_direction, int16_t sprite_width, int16_t sprite_height, uint16_t buffer_segment, uint16_t buffer_offset, uint16_t pixel_data_segment, uint16_t pixel_data_offset, int16_t column_limit, int16_t right_boundary, int16_t column_start, int16_t row_limit, int16_t bottom_boundary, int16_t row_start" note="Renders RLE sprite shape as solid color silhouette with clipping." */
+void blit_sprite_solid_color(int16_t sprite_index, int16_t x_pos, int16_t buffer_desc, uint8_t color, int16_t y_pos, uint16_t dest_off, uint16_t dest_seg) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t scanline_stride;
+  /* @casm loc=stack */ int16_t end_of_sprite;
+  /* @casm loc=stack */ int16_t clipped_width;
+  /* @casm loc=stack */ int16_t clipped_height;
+  /* @casm loc=stack */ uint16_t sprite_table_segment;
+  /* @casm loc=stack */ uint16_t sprite_record_offset;
+  /* @casm loc=stack */ int16_t pixel_direction;
+  /* @casm loc=stack */ int16_t sprite_width;
+  /* @casm loc=stack */ int16_t sprite_height;
+  /* @casm loc=stack */ uint16_t buffer_segment;
+  /* @casm loc=stack */ uint16_t buffer_offset;
+  /* @casm loc=stack */ uint16_t pixel_data_segment;
+  /* @casm loc=stack */ uint16_t pixel_data_offset;
+  /* @casm loc=stack */ int16_t column_limit;
+  /* @casm loc=stack */ int16_t right_boundary;
+  /* @casm loc=stack */ int16_t column_start;
+  /* @casm loc=stack */ int16_t row_limit;
+  /* @casm loc=stack */ int16_t bottom_boundary;
+  /* @casm loc=stack */ int16_t row_start;
+  {
+    /* @casm loc=bx */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ int16_t v = (int16_t)desc[1];
+    /* @casm form=dec */ --v;
+    right_boundary = v;
+    v = (int16_t)desc[0];
+    /* @casm form=dec */ --v;
+    bottom_boundary = v;
+    /* @casm loc=dx */ int16_t dir = 1;
+    v = sprite_index;
+    v |= v;
+    if (v < 0) {
+      dir = -1;
+    }
+    pixel_direction = dir;
+    v &= 0x7FFF;
+    sprite_index = v;
+  }
+  {
+    /* @casm loc=bx */ uint16_t rec = (uint16_t)sprite_index;
+    /* @casm loc=ax */ uint16_t tmp = rec;
+    /* @casm form=shl1 */ rec <<= 1;
+    rec += tmp;
+    rec <<= 2;
+    rec += dest_off;
+    dos_set_es(dest_seg);
+    /* @casm form=imm8 */ rec += 54;
+    sprite_record_offset = rec;
+    sprite_table_segment = dos_get_es();
+    /* @casm loc=ax */ uint16_t p_off = dos_es_load16(rec);
+    /* @casm loc=dx */ uint16_t p_seg = dos_es_load16((uint16_t)(rec + 2));
+    pixel_data_offset = p_off;
+    pixel_data_segment = p_seg;
+    /* @casm loc=si */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ uint16_t b_off = desc[2];
+    /* @casm loc=dx */ uint16_t b_seg = desc[3];
+    buffer_offset = b_off;
+    buffer_segment = b_seg;
+    /* @casm loc=ax */ int16_t stride = (int16_t)desc[1];
+    scanline_stride = stride;
+    /* @casm loc=ax */ int16_t sw = (int16_t)dos_es_load16((uint16_t)(rec + 8));
+    sprite_width = sw;
+    /* @casm loc=ax */ int16_t sh = (int16_t)dos_es_load16((uint16_t)(rec + 10));
+    sprite_height = sh;
+  }
+  dos_push_ds();
+  /* Horizontal clipping */
+  {
+    /* @casm loc=bx */ int16_t vis = sprite_width;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    /* @casm loc=ax */ int16_t pos = x_pos;
+    /* @casm loc=dx */ int16_t edge = pos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ pos < 0) {
+      vis += pos;
+      skip -= pos;
+    }
+    edge -= right_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    column_start = skip;
+    clipped_width = vis;
+    skip += vis;
+    column_limit = skip;
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near */
+      goto done_sprite;
+    }
+    if (pixel_direction != 1) {
+      /* @casm loc=di */ int16_t mir = sprite_width;
+      pos += mir;
+      /* @casm form=dec */ --pos;
+      x_pos = pos;
+      mir -= skip;
+      mir = -mir;
+      column_start = mir;
+      mir = -mir;
+      mir += clipped_width;
+      column_limit = mir;
+    }
+  }
+  /* Vertical clipping */
+  /* @casm loc=ax */ int16_t ypos;
+  /* @casm loc=cx */ int16_t row_skip;
+  {
+    /* @casm loc=bx */ int16_t vis = sprite_height;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    ypos = y_pos;
+    /* @casm loc=dx */ int16_t edge = ypos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ ypos < 0) {
+      vis += ypos;
+      skip -= ypos;
+    }
+    edge -= bottom_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    row_start = skip;
+    clipped_height = vis;
+    dos_stack_push16((uint16_t)skip);
+    skip += vis;
+    row_limit = skip;
+    row_skip = (int16_t)dos_stack_pop16();
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near */
+      goto done_sprite;
+    }
+  }
+  /* Compute destination address */
+  /* @casm loc=bx */ uint16_t dst_off = buffer_offset;
+  dos_set_es(buffer_segment);
+  {
+    /* @casm loc=dx */ uint16_t dst_seg = dos_get_es();
+    /* @casm loc=di */ int16_t stride = scanline_stride;
+    row_skip += ypos;
+    if (/* @casm flags=reuse */ row_skip != 0) {
+      do {
+        dst_off += (uint16_t)stride;
+        if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+          dst_off -= 0x7000u;
+          dst_seg += 0x0700u;
+        }
+      } while (/* @casm form=loop */ --row_skip != 0);
+    }
+    dst_off += (uint16_t)x_pos;
+    dst_off += (uint16_t)column_start;
+    dos_set_es(dst_seg);
+  }
+  /* Load sprite pixel data */
+  /* @casm loc=si */ uint16_t src = dos_lds_ptr(dos_make_far_ptr(pixel_data_segment, pixel_data_offset));
+  /* @casm loc=cx */ int16_t col_lo;
+  {
+    /* @casm loc=ax */ int16_t cs = column_start;
+    /* @casm wide=dx:ax */ int32_t prod = (int32_t)cs * (int32_t)pixel_direction;
+    col_lo = (int16_t)prod;
+  }
+  /* @casm loc=di */ int16_t col_hi = column_limit;
+  /* @casm loc=dx */ int16_t cur_row = -1;
+
+row_loop:
+  end_of_sprite = 0;
+  /* @casm form=inc */ ++cur_row;
+  if (cur_row >= row_limit) {
+    /* @casm branch=near pad=nop */
+    goto done_sprite;
+  }
+  if (cur_row < row_start) {
+    /* @casm branch=near */
+    goto skip_row_tail;
+  }
+  dos_stack_push16(dst_off);
+  dos_stack_push16((uint16_t)cur_row);
+  /* @casm form=xor-zero */ cur_row = 0;
+  {
+    /* @casm wide=si:ax */ uint32_t cmd = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(cmd >> 16);
+    if ((uint8_t)cmd == (uint8_t)255) goto cmd_eos;
+    if ((uint8_t)cmd == (uint8_t)253) goto rle_mode_loop;
+    /* @casm branch=short pad=nop */
+    goto literal_loop;
+cmd_eos:
+    end_of_sprite = -1;
+    /* @casm branch=near */
+    goto end_of_row;
+  }
+rle_mode_loop:
+  if (cur_row >= col_hi) {
+    /* @casm branch=near pad=nop3 */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(r >> 16);
+    if ((uint8_t)r == (uint8_t)255) {
+mark_eos:
+      end_of_sprite = -1;
+      /* @casm branch=short */
+      goto end_of_row;
+    }
+    /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+    /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+    src = (uint16_t)(p >> 16);
+    /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+rle_run_loop:
+    if (cur_row >= col_lo && cur_row < col_hi) {
+      if ((uint8_t)p_word != (uint8_t)253) {
+        p_word = (uint16_t)((p_word & 0xFF00u) | color);
+        dos_es_store8(dst_off, (uint8_t)p_word);
+      }
+      dst_off += (uint16_t)pixel_direction;
+    }
+    /* @casm form=inc */ ++cur_row;
+    /* @casm form=dec */ p_word -= 0x0100u;
+    if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+      goto rle_run_done;
+    }
+    /* @casm branch=short pad=nop */
+    goto rle_run_loop;
+rle_run_done:
+    /* @casm branch=short */
+    goto rle_mode_loop;
+  }
+
+literal_loop:
+  if (cur_row >= col_hi) {
+    /* @casm branch=short */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t tok = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(tok >> 16);
+    if ((uint8_t)tok == (uint8_t)255) goto lit_eos;
+    if ((uint8_t)tok == (uint8_t)254) goto lit_rle;
+    /* @casm branch=short pad=nop */
+    goto lit_single;
+lit_eos:
+    /* @casm branch=short */
+    goto mark_eos;
+lit_rle:
+    {
+      /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(r >> 16);
+      /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+      /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+      src = (uint16_t)(p >> 16);
+      /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+lit_rle_loop:
+      if (cur_row >= col_lo && cur_row < col_hi) {
+        if ((uint8_t)p_word != (uint8_t)253) {
+          p_word = (uint16_t)((p_word & 0xFF00u) | color);
+          dos_es_store8(dst_off, (uint8_t)p_word);
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+      /* @casm form=inc */ ++cur_row;
+      /* @casm form=dec */ p_word -= 0x0100u;
+      if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+        goto lit_rle_done;
+      }
+      /* @casm branch=short */
+      goto lit_rle_loop;
+lit_rle_done:
+      /* @casm branch=short */
+      goto literal_loop;
+dead_rle_fallthrough:
+      /* @casm branch=short */
+      goto lit_inc;
+    }
+lit_single:
+    {
+      /* @casm loc=al */ uint8_t pix = (uint8_t)tok;
+      if (cur_row >= col_lo && cur_row < col_hi) {
+        if (pix != (uint8_t)253) {
+          pix = (uint8_t)color;
+          dos_es_store8(dst_off, pix);
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+lit_inc:
+      /* @casm form=inc */ ++cur_row;
+      /* @casm branch=short */
+      goto literal_loop;
+    }
+  }
+
+end_of_row:
+  cur_row = (int16_t)dos_stack_pop16();
+  dst_off = dos_stack_pop16();
+  dst_off += (uint16_t)scanline_stride;
+  if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+    dst_off -= 0x7000u;
+    /* @casm loc=ax */ uint16_t seg = dos_get_es();
+    seg += 0x0700u;
+    dos_set_es(seg);
+  }
+
+skip_row_tail:
+  if (end_of_sprite != -1) {
+    uint8_t b;
+    do {
+      /* @casm wide=si:ax */ uint32_t skipped_byte = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(skipped_byte >> 16);
+      b = (uint8_t)skipped_byte;
+    } while (b != (uint8_t)255);
+  }
+  /* @casm branch=near */
+  goto row_loop;
+
+done_sprite:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── sorted_insert_words.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0CF8A size=198 cc=far-callee reg-args=ax spill-args=item_count save-regs=di,si locals="int16_t unused_02, int16_t unused_04, int16_t unused_06, int16_t unused_08, int16_t unused_0a, int16_t unused_0c, int16_t unused_0e, int16_t scan_start" */
+void sorted_insert_words(int16_t item_count, uint16_t far *keys_ptr, uint8_t far *data_ptr) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ int16_t scan_start;
+  scan_start = 0;
+  dos_push_ds();
+  /* @casm loc=di */ uint16_t dest_offset = dos_load_es_offset(keys_ptr);
+  /* @casm loc=ax init=uninit */ uint16_t key;
+  /* @casm loc=bx init=uninit */ uint16_t word_offset;
+  /* @casm loc=cx init=uninit */ int16_t remaining;
+  /* @casm loc=si init=uninit */ int16_t index;
+  /* @casm loc=dl init=uninit */ uint8_t saved_data;
+
+scan_restart:
+  {
+    index = scan_start;
+    word_offset = (uint16_t)index;
+    /* @casm form=shl1 */ word_offset <<= 1;
+    /* @casm loc=dx */ int16_t max_index = item_count;
+    /* @casm form=dec */ --max_index;
+scan_loop:
+    if (index >= max_index) {
+      /* @casm branch=near */
+      goto done;
+    }
+    key = dos_es_load16((uint16_t)((uint16_t)(word_offset + dest_offset) + 2));
+    if (key < dos_es_load16((uint16_t)(word_offset + dest_offset))) goto found_unsorted;
+    /* @casm form=inc */ ++index;
+    word_offset += 2;
+    scan_start = index;
+    /* @casm branch=short */
+    goto scan_loop;
+found_unsorted:
+    remaining = max_index;
+    remaining -= index;
+    /* @casm form=dec */ --remaining;
+    dest_offset += word_offset;
+    dest_offset += 2;
+  }
+
+  dos_stack_push16((uint16_t)index);
+  dos_stack_push16((uint16_t)remaining);
+  dos_ds_from_es();
+  index = (int16_t)dest_offset;
+  index += 2;
+  if (/* @casm form=or */ remaining != 0) {
+    /* @casm wide=si:di */ uint32_t moved = (/* @casm form=no-cld */ casm_rep_movsw(dest_offset, (uint16_t)index, (uint16_t)remaining));
+    dest_offset = (uint16_t)moved;
+    index = (int16_t)(moved >> 16);
+  }
+
+  remaining = (int16_t)dos_stack_pop16();
+  index = (int16_t)dos_lds_ptr(data_ptr);
+  dest_offset = dos_load_es_offset(data_ptr);
+  word_offset = dos_stack_pop16();
+  /* @casm form=inc */ ++word_offset;
+  index += (int16_t)word_offset;
+  dest_offset += word_offset;
+  /* @casm form=inc */ ++index;
+  saved_data = dos_es_load8(dest_offset);
+  if (/* @casm form=or */ remaining != 0) {
+    /* @casm wide=si:di */ uint32_t moved = (/* @casm form=no-cld */ casm_rep_movsb(dest_offset, (uint16_t)index, (uint16_t)remaining));
+    dest_offset = (uint16_t)moved;
+    index = (int16_t)(moved >> 16);
+  }
+
+  dest_offset = dos_load_es_offset(keys_ptr);
+  /* @casm form=xor-zero */ index = 0;
+  /* @casm form=xor-zero */ word_offset = 0;
+  remaining = item_count;
+  /* @casm form=dec */ --remaining;
+find_insert_pos:
+  if (index < remaining) goto compare_for_insert;
+  /* @casm branch=short pad=nop */
+  goto insert;
+compare_for_insert:
+  if (key <= dos_es_load16((uint16_t)(word_offset + dest_offset))) goto insert;
+  /* @casm form=inc */ ++index;
+  word_offset += 2;
+  /* @casm branch=short pad=nop */
+  goto find_insert_pos;
+
+insert:
+  dos_stack_push16(word_offset);
+  dos_stack_push16((uint16_t)index);
+  remaining -= index;
+  if (/* @casm flags=reuse */ remaining == 0) goto skip_shift;
+  dos_stack_push16((uint16_t)remaining);
+  /* @casm form=shl1 */ remaining <<= 1;
+  dest_offset += word_offset;
+  dos_ds_from_es();
+  dest_offset += (uint16_t)remaining;
+  index = (int16_t)dest_offset;
+  index -= 2;
+  dos_set_direction_flag();
+  remaining = (int16_t)((uint16_t)remaining >> 1);
+  {
+    /* @casm wide=si:di */ uint32_t moved = casm_rep_movsw(dest_offset, (uint16_t)index, (uint16_t)remaining);
+    dest_offset = (uint16_t)moved;
+    index = (int16_t)(moved >> 16);
+  }
+  index = (int16_t)dos_lds_ptr(data_ptr);
+  remaining = (int16_t)dos_stack_pop16();
+  dest_offset = dos_stack_pop16();
+  dos_stack_push16(dest_offset);
+  dest_offset += (uint16_t)index;
+  dos_set_es(dos_get_ds());
+  dest_offset += (uint16_t)remaining;
+  index = (int16_t)dest_offset;
+  /* @casm form=dec */ --index;
+  {
+    /* @casm wide=si:di */ uint32_t moved = casm_rep_movsb(dest_offset, (uint16_t)index, (uint16_t)remaining);
+    dest_offset = (uint16_t)moved;
+    index = (int16_t)(moved >> 16);
+  }
+  dos_clear_direction_flag();
+
+skip_shift:
+  index = (int16_t)dos_lds_ptr(data_ptr);
+  word_offset = dos_stack_pop16();
+  (/* @casm seg=ds */ dos_ds_store8((uint16_t)(word_offset + (uint16_t)index), saved_data));
+  dest_offset = dos_load_es_offset(keys_ptr);
+  word_offset = dos_stack_pop16();
+  dos_es_store16((uint16_t)(word_offset + dest_offset), key);
+  /* @casm branch=near */
+  goto scan_restart;
+
+done:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── sorted_insert_bytes.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0D050 size=192 cc=far-callee reg-args=ax spill-args=item_count save-regs=di,si locals="int16_t unused_02, int16_t unused_04, int16_t unused_06, int16_t unused_08, int16_t unused_0a, int16_t unused_0c, int16_t unused_0e, int16_t scan_start" */
+void sorted_insert_bytes(int16_t item_count, uint8_t far *keys_ptr, uint8_t far *data_ptr) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ int16_t scan_start;
+  scan_start = 0;
+  dos_push_ds();
+  /* @casm loc=di */ uint16_t destination_offset = dos_load_es_offset(keys_ptr);
+  /* @casm loc=al init=uninit */ uint8_t key;
+  /* @casm loc=bx init=uninit */ int16_t byte_offset;
+  /* @casm loc=cx init=uninit */ int16_t shift_count;
+  /* @casm loc=si init=uninit */ int16_t scan_index;
+  /* @casm loc=dl init=uninit */ uint8_t saved_data;
+
+scan_restart:
+  {
+    scan_index = scan_start;
+    byte_offset = scan_index;
+    /* @casm loc=dx */ int16_t highest_index = item_count;
+    /* @casm form=dec */ --highest_index;
+scan_loop:
+    if (scan_index >= highest_index) {
+      /* @casm branch=near */
+      goto done;
+    }
+    key = dos_es_load8((uint16_t)((uint16_t)((uint16_t)byte_offset + destination_offset) + 1));
+    if (key < dos_es_load8((uint16_t)((uint16_t)byte_offset + destination_offset))) goto found_unsorted;
+    /* @casm form=inc */ ++scan_index;
+    /* @casm form=add */ byte_offset += 1;
+    scan_start = scan_index;
+    /* @casm branch=short */
+    goto scan_loop;
+found_unsorted:
+    shift_count = highest_index;
+    shift_count -= scan_index;
+    /* @casm form=dec */ --shift_count;
+    destination_offset += (uint16_t)byte_offset;
+    /* @casm form=add */ destination_offset += 1;
+  }
+
+  dos_stack_push16((uint16_t)scan_index);
+  dos_stack_push16((uint16_t)shift_count);
+  dos_ds_from_es();
+  scan_index = (int16_t)destination_offset;
+  /* @casm form=add */ scan_index += 1;
+  if (/* @casm form=or */ shift_count != 0) {
+    /* @casm wide=si:di */ uint32_t moved = (/* @casm form=no-cld */ casm_rep_movsb(destination_offset, (uint16_t)scan_index, (uint16_t)shift_count));
+    destination_offset = (uint16_t)moved;
+    scan_index = (int16_t)(moved >> 16);
+  }
+
+  shift_count = (int16_t)dos_stack_pop16();
+  scan_index = (int16_t)dos_lds_ptr(data_ptr);
+  destination_offset = dos_load_es_offset(data_ptr);
+  byte_offset = (int16_t)dos_stack_pop16();
+  /* @casm form=inc */ ++byte_offset;
+  scan_index += byte_offset;
+  destination_offset += (uint16_t)byte_offset;
+  /* @casm form=inc */ ++scan_index;
+  saved_data = dos_es_load8(destination_offset);
+  if (/* @casm form=or */ shift_count != 0) {
+    /* @casm wide=si:di */ uint32_t moved = (/* @casm form=no-cld */ casm_rep_movsb(destination_offset, (uint16_t)scan_index, (uint16_t)shift_count));
+    destination_offset = (uint16_t)moved;
+    scan_index = (int16_t)(moved >> 16);
+  }
+
+  destination_offset = dos_load_es_offset(keys_ptr);
+  /* @casm form=xor-zero */ scan_index = 0;
+  /* @casm form=xor-zero */ byte_offset = 0;
+  shift_count = item_count;
+  /* @casm form=dec */ --shift_count;
+find_insert_pos:
+  if (scan_index < shift_count) goto compare_for_insert;
+  /* @casm branch=short pad=nop */
+  goto do_insert;
+compare_for_insert:
+  if (key <= dos_es_load8((uint16_t)((uint16_t)byte_offset + destination_offset))) goto do_insert;
+  /* @casm form=inc */ ++scan_index;
+  /* @casm form=add */ byte_offset += 1;
+  /* @casm branch=short pad=nop */
+  goto find_insert_pos;
+
+do_insert:
+  dos_stack_push16((uint16_t)byte_offset);
+  dos_stack_push16((uint16_t)scan_index);
+  shift_count -= scan_index;
+  if (/* @casm flags=reuse */ shift_count == 0) goto skip_shift;
+  dos_stack_push16((uint16_t)shift_count);
+  destination_offset += (uint16_t)byte_offset;
+  dos_ds_from_es();
+  destination_offset += (uint16_t)shift_count;
+  scan_index = (int16_t)destination_offset;
+  /* @casm form=sub */ scan_index -= 1;
+  dos_set_direction_flag();
+  {
+    /* @casm wide=si:di */ uint32_t moved = casm_rep_movsb(destination_offset, (uint16_t)scan_index, (uint16_t)shift_count);
+    destination_offset = (uint16_t)moved;
+    scan_index = (int16_t)(moved >> 16);
+  }
+  scan_index = (int16_t)dos_lds_ptr(data_ptr);
+  shift_count = (int16_t)dos_stack_pop16();
+  destination_offset = dos_stack_pop16();
+  dos_stack_push16(destination_offset);
+  destination_offset += (uint16_t)scan_index;
+  dos_set_es(dos_get_ds());
+  destination_offset += (uint16_t)shift_count;
+  scan_index = (int16_t)destination_offset;
+  /* @casm form=dec */ --scan_index;
+  {
+    /* @casm wide=si:di */ uint32_t moved = casm_rep_movsb(destination_offset, (uint16_t)scan_index, (uint16_t)shift_count);
+    destination_offset = (uint16_t)moved;
+    scan_index = (int16_t)(moved >> 16);
+  }
+  dos_clear_direction_flag();
+
+skip_shift:
+  scan_index = (int16_t)dos_lds_ptr(data_ptr);
+  byte_offset = (int16_t)dos_stack_pop16();
+  (/* @casm seg=ds */ dos_ds_store8((uint16_t)((uint16_t)byte_offset + (uint16_t)scan_index), saved_data));
+  destination_offset = dos_load_es_offset(keys_ptr);
+  byte_offset = (int16_t)dos_stack_pop16();
+  dos_es_store8((uint16_t)((uint16_t)byte_offset + destination_offset), key);
+  /* @casm branch=near */
+  goto scan_restart;
+
+done:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── set_video_mode.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0D110 seg=0x0D11 size=28 locals=0 note="Stores mode to [0x83AA], optionally calls BIOS INT 0x10." */
+void set_video_mode(uint16_t mode, int16_t do_bios_call)
+#else
+int16_t set_video_mode(int16_t mode, int16_t do_bios_call)
+#endif
+{
+  /* @casm frame=enter */
+  bios_video_mode = mode;
+  /* @casm branch=short pad=nop */ goto check_bios_call;
+check_bios_call:
+  if (do_bios_call != 0) {
+    /* @casm loc=ax */ uint16_t req = mode;
+    /* @casm form=xor-zero */ req = (uint16_t)(uint8_t)req;
+    dos_int_ax(0x10, req);
+  }
+  #ifdef __CASM__
+  return;
+#else
+  return (int16_t)mode;
+#endif
+}
+
+/* ── blit_rect_to_vga.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0D12C seg=0x0D11 size=147 locals=4 */
+void blit_rect_to_vga(uint8_t far *bitmap, uint16_t src_x, uint16_t src_row, uint16_t dst_x, uint16_t dst_y, uint16_t width, uint16_t height) {
+  /* @casm frame=enter save=ds,es,si,di */
+  /* @casm loc=di */ uint16_t dst_offset = dos_load_es_offset(bitmap);
+  /* @casm loc=bx */ uint16_t source_gap = dos_es_load16((uint16_t)(dst_offset + 2u));
+  /* @casm loc=si */ uint16_t source_offset = dos_es_load16((uint16_t)(dst_offset + 4u));
+  /* @casm loc=cx */ uint16_t source_segment = dos_es_load16((uint16_t)(dst_offset + 6u));
+  /* @casm loc=ax init=uninit */ uint16_t low_word;
+  /* @casm loc=dx init=uninit */ uint16_t high_word;
+  {
+    low_word = src_row;
+    /* @casm wide=dx:ax */ uint32_t prod = (uint32_t)low_word * source_gap;
+    low_word = (uint16_t)prod;
+    high_word = (uint16_t)(prod >> 16);
+    high_word <<= 12;
+    source_segment += high_word;
+    high_word = low_word;
+    /* @casm form=imm8 */ high_word &= (uint16_t)-16;
+    high_word >>= 4;
+    source_segment += high_word;
+    low_word &= 0x000Fu;
+    source_offset += low_word;
+    source_offset += src_x;
+  }
+  low_word = 0xA000u;
+  dos_set_es(low_word);
+  {
+    low_word = 320u;
+    /* @casm wide=dx:ax */ uint32_t prod = (uint32_t)low_word * dst_y;
+    low_word = (uint16_t)prod;
+    high_word = (uint16_t)(prod >> 16);
+    dst_offset = dst_x;
+    dst_offset += low_word;
+  }
+  high_word = width;
+  source_gap -= high_word;
+  low_word = height;
+  dos_push_bp();
+  /* @casm loc=bp */ uint16_t dst_gap = 320u;
+  dst_gap -= high_word;
+  dos_set_ds(source_segment);
+  if (/* @casm form=or */ low_word == 0) {
+    /* @casm branch=short pad=nop */
+    goto restore_registers;
+  }
+  {
+    uint16_t lsb = high_word & 1u;
+    high_word >>= 1;
+    if (lsb == 0) goto even_check;
+  }
+
+odd_scanline:
+  if (/* @casm form=or */ high_word != 0) {
+    source_segment = high_word;
+    /* @casm wide=si:di */ uint32_t moved_w = (/* @casm form=no-cld */ casm_rep_movsw(dst_offset, source_offset, source_segment));
+    dst_offset = (uint16_t)moved_w;
+    source_offset = (uint16_t)(moved_w >> 16);
+  }
+  {
+    /* @casm wide=si:di */ uint32_t moved_b = (/* @casm form=no-cld */ casm_movsb(dst_offset, source_offset));
+    dst_offset = (uint16_t)moved_b;
+    source_offset = (uint16_t)(moved_b >> 16);
+  }
+  source_offset += source_gap;
+  dst_offset += dst_gap;
+  /* @casm form=dec */ --low_word;
+  if (/* @casm flags=reuse */ low_word != 0) goto odd_scanline;
+  /* @casm branch=short pad=nop */
+  goto restore_registers;
+
+even_check:
+  if (/* @casm flags=reuse */ high_word == 0) goto restore_registers;
+
+even_scanline:
+  source_segment = high_word;
+  {
+    /* @casm wide=si:di */ uint32_t moved_w = (/* @casm form=no-cld */ casm_rep_movsw(dst_offset, source_offset, source_segment));
+    dst_offset = (uint16_t)moved_w;
+    source_offset = (uint16_t)(moved_w >> 16);
+  }
+  source_offset += source_gap;
+  if (/* @casm flags=reuse-sf */ (int16_t)source_offset < 0) {
+    source_offset -= 0x8000u;
+    source_segment = dos_get_ds();
+    source_segment += 0x0800u;
+    dos_set_ds(source_segment);
+  }
+  dst_offset += dst_gap;
+  /* @casm form=dec */ --low_word;
+  if (/* @casm flags=reuse */ low_word != 0) goto even_scanline;
+
+restore_registers:
+  dos_pop_bp();
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/calc_vga_offset.casm</include>
+<data>
+  <name>seg004_bss_pad</name>
+  <addr>0x0D1D2</addr>
+  <size>20</size>
+  <note>BSS zero-fill between calc_vga_offset and vga_retrace_delay</note>
+  <zeroes>20</zeroes>
+</data>
+<include>../routines/vga_retrace_delay.casm</include>
+<include>../routines/crt_startup.casm</include>
+<include>../routines/crt_exit_normal.casm</include>
+<include>../routines/file_close_impl.casm</include>
+<include>../routines/file_open_impl.casm</include>
+#endif
+
+/* ── fwd_04AE_with_zero.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0D6AA seg=0x0D1D size=21 pad-after=1 */
+struct CrtStream *fwd_04AE_with_zero(uint8_t *filename, int8_t *mode) {
+  /* @casm ret=mov-pop */
+  /* @casm loc=ax form=sub-zero */
+  uint16_t zero = 0;
+  return file_open_impl(filename, mode, zero);
+}
+
+#ifdef __CASM__
+<include>../routines/file_vfprintf.casm</include>
+<include>../routines/crt_fread.casm</include>
+<include>../routines/crt_fwrite.casm</include>
+<include>../routines/crt_fprintf_stderr.casm</include>
+<include>../routines/crt_putc_pair.casm</include>
+<include>../routines/crt_getc_pair.casm</include>
+#endif
+
+/* ── crt_strcat.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0D974 seg=0x0D1D size=63 */
+uint8_t *crt_strcat(uint8_t *destination, uint8_t *source) {
+  // @casm string-append=rep-scan copy-domain=disjoint-segment df=clear copy-encoding=source-aligned-registers frame-exit=pop-bp
+  uint16_t i = 0;
+  while (destination[i] != 0) { ++i; }
+  uint16_t j = 0;
+  while (1) {
+    destination[i] = source[j];
+    if (source[j] == 0) break;
+    ++i;
+    ++j;
+  }
+  return destination;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_strcpy.casm</include>
+#endif
+
+/* ── crt_strcmp.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0D9E6 size=43 */
+int16_t crt_strcmp(uint8_t *left, uint8_t *right) {
+  // @casm scan-domain=readable df=clear compare-form=near-rewind frame-exit=pop-bp
+  uint16_t i = 0;
+  while (1) {
+    uint8_t a = left[i];
+    uint8_t b = right[i];
+    if (a < b) return -1;
+    if (a > b) return 1;
+    if (a == 0) return 0;
+    ++i;
+  }
+}
+
+#ifdef __CASM__
+<include>../routines/crt_memcpy_near.casm</include>
+<include>../routines/crt_strncat.casm</include>
+<include>../routines/crt_strncpy.casm</include>
+#endif
+
+/* ── crt_strncmp.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DA8C seg=0x0D1D size=58 cc=far-caller */
+int16_t crt_strncmp(uint8_t *s1, uint8_t *s2, uint16_t n) {
+  // @casm scan-domain=readable df=clear compare-form=prescan-branch frame-exit=reset-bp
+  uint16_t i = 0;
+  while (i < n) {
+    uint8_t a = s1[i];
+    uint8_t b = s2[i];
+    if (a < b) return -1;
+    if (a > b) return 1;
+    if (a == 0) return 0;
+    ++i;
+  }
+  return 0;
+}
+
+#ifdef __CASM__
+<data>
+  <name>crt_atol_entry_stubs</name>
+  <addr>0x0DAC6</addr>
+  <size>42</size>
+  <note>CRT atol/ltoa entry point stubs with jmp to fcloseall routines</note>
+    jmp 0xF40C                                           ; 0x0DAC6
+    add byte [di-0x75], dl                               ; 0x0DAC9
+    in al, dx                                            ; 0x0DACC
+    push si                                              ; 0x0DACD
+    push di                                              ; 0x0DACE
+    mov bl, 0x01                                         ; 0x0DACF
+    mov cx, word [bp+0x0A]                               ; 0x0DAD1
+    mov ax, word [bp+0x06]                               ; 0x0DAD4
+    xor.r dx, dx                                         ; 0x0DAD7
+    cmp cx, byte 10                                      ; 0x0DAD9
+    jnz 0xDADF                                           ; 0x0DADC
+    cwd                                                  ; 0x0DADE
+    mov di, word [bp+0x08]                               ; 0x0DADF
+    jmp 0xF702                                           ; 0x0DAE2
+    add byte [di-0x75], dl                               ; 0x0DAE5
+    in al, dx                                            ; 0x0DAE8
+    push si                                              ; 0x0DAE9
+    push di                                              ; 0x0DAEA
+    mov bl, 0x01                                         ; 0x0DAEB
+    jmp 0xF6F6                                           ; 0x0DAED
+</data>
+#endif
+
+/* ── char_to_index.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DAF0 size=12 note="Returns ch - 0x20 (ASCII to printable char index)." */
+int16_t char_to_index(int16_t ch) {
+  /* @casm ret=pop-bp pad=nop */
+  return (int16_t)((uint16_t)ch - 0x20);
+}
+
+/* ── crt_toupper_check.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DAFC size=22 */
+int16_t crt_toupper_check(int16_t ch) {
+  /* @casm ret=pop-bp */
+  /* @casm loc=bx */
+  int16_t character = ch;
+  /* @casm loc=ax */
+  int16_t result;
+  /* @casm polarity=fallthrough-else */
+  if ((numeric_prefix_char_class[character] & 2) == 0) goto unchanged;
+  /* @casm form=lea */
+  result = character + (-32);
+  goto done;
+unchanged:
+  result = character;
+done:
+  return result;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_getenv.casm</include>
+#endif
+
+/* ── crt_atol_wrapper.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DB72 size=39 pad-after=1 */
+int16_t crt_atol_wrapper(struct CrtStream *stream, int32_t *result) {
+  /* @casm ret=pop-bp */
+  // The single wide result is stored even when it is the error sentinel.
+  /* @casm wide=dx:ax */
+  int32_t position = (/* @casm seg=reload form=reset-sp */ crt_ftell(stream));
+  /* @casm loc=bx */
+  int32_t *out = result;
+  *out = position;
+  /* @casm loc=ax */
+  int16_t status;
+  /* @casm polarity=fallthrough-else */
+  if (position == -1) {
+    status = -1;
+  } else {
+    /* @casm form=sub-zero */
+    status = 0;
+  }
+  return status;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_fgets.casm</include>
+<include>../routines/crt_fseek.casm</include>
+#endif
+
+/* ── crt_fwrite_wrapper.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DC8E size=26 */
+void crt_fwrite_wrapper(uint16_t stream, struct CrtForwardWords *pair) {
+  /* @casm ret=mov-pop */
+  /* @casm loc=ax form=sub-zero */
+  uint16_t mode = 0;
+  (/* @casm order=rtl */ crt_forward_words_impl(stream, pair->first, pair->second, mode));
+  return;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_fclose_handler.casm</include>
+#endif
+
+/* ── crt_fopen_mode.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DCEC seg=0x0D1D size=44 */
+int16_t crt_fopen_mode(struct CrtStream *stream, uint8_t *buffer) {
+    /* @casm ret=mov-pop */
+    /* @casm polarity=fallthrough-else */
+    if (buffer != 0) goto buffered;
+    /* @casm pad=nop */
+    return /* @casm form=shared-call seg=reload */ crt_configure_buffer(stream, 0, 4, 0);
+  buffered:;
+    return /* @casm form=shared-call seg=reload */ crt_configure_buffer(stream, buffer, 0, 512);
+}
+
+#ifdef __CASM__
+<include>../routines/crt_sprintf.casm</include>
+<include>../routines/crt_filelength.casm</include>
+<include>../routines/crt_sbrk_helper.casm</include>
+<include>../routines/crt_file_error_check.casm</include>
+#endif
+
+/* ── crt_stricmp.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DE50 seg=0x0D1D size=66 */
+int16_t crt_stricmp(uint8_t *s1, uint8_t *s2) {
+  // @casm ascii-compare=ascii-lower df=clear frame-exit=pop-bp
+  uint16_t i = 0;
+  while (1) {
+    uint8_t a = s1[i];
+    uint8_t b = s2[i];
+    if (a >= 0x41 && a <= 0x5A) { a = (uint8_t)(a + 0x20); }
+    if (b >= 0x41 && b <= 0x5A) { b = (uint8_t)(b + 0x20); }
+    if (a < b) return -1;
+    if (a > b) return 1;
+    if (a == 0) return 0;
+    ++i;
+  }
+}
+
+/* ── crt_strnicmp.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DE92 size=87 */
+int16_t crt_strnicmp(uint8_t *s1, uint8_t *s2, uint16_t n) {
+  // @casm ascii-compare=ascii-lower df=unchanged frame-exit=reset-bp
+  uint16_t i = 0;
+  while (i < n) {
+    uint8_t a = s1[i];
+    uint8_t b = s2[i];
+    if (a >= 0x41 && a <= 0x5A) { a = (uint8_t)(a + 0x20); }
+    if (b >= 0x41 && b <= 0x5A) { b = (uint8_t)(b + 0x20); }
+    if (a < b) return -1;
+    if (a > b) return 1;
+    if (a == 0) return 0;
+    ++i;
+  }
+  return 0;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_strlen.casm</include>
+<include>../routines/crt_strlen_far.casm</include>
+#endif
+
+/* ── crt_strupr.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DF34 seg=0x0D1D size=30 cc=far-caller */
+uint8_t *crt_strupr(uint8_t *text) {
+  // @casm ascii-case=byte-range frame-exit=pop-bp
+  uint16_t i = 0;
+  while (text[i] != 0) {
+    uint8_t ch = text[i];
+    if (ch >= 0x61 && ch <= 0x7A) {
+      text[i] = (uint8_t)(ch - 0x20);
+    }
+    ++i;
+  }
+  return text;
+}
+
+/* ── crt_memcpy.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DF52 size=44 */
+uint8_t *crt_memcpy(uint8_t *destination, uint8_t *source, uint16_t count) {
+  // @casm copy=rep-aligned df=clear frame-exit=pop-bp
+  uint16_t i = 0;
+  while (i < count) {
+    destination[i] = source[i];
+    ++i;
+  }
+  return destination;
+}
+
+/* ── crt_memset_and_labs.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DF7E seg=0x0D1D size=45 */
+uint8_t *crt_memset_and_labs(uint8_t *destination, int16_t value, uint16_t count) {
+  // @casm fill=rep-aligned df=clear frame-exit=pop-bp
+  uint16_t i = 0;
+  while (i < count) {
+    destination[i] = (uint8_t)value;
+    ++i;
+  }
+  return destination;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_labs.casm</include>
+<include>../routines/crt_srand_and_rand.casm</include>
+#endif
+
+/* ── crt_putenv.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0DFFC seg=0x0D1D size=30 */
+int16_t crt_putenv(int16_t p1, int16_t p2) {
+  /* @casm ret=mov-pop */
+  /* @casm loc=ax form=xor-zero */
+  uint16_t mode = 0;
+  putenv_stack_check(mode);
+  /* @casm pad=nop */
+  return putenv_worker(p1, p2, crt_environment_vector_offset);
+}
+
+#ifdef __CASM__
+<include>../routines/crt_dos_delete_and_find.casm</include>
+#endif
+
+/* ── crt_lmul.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E130 seg=0x0D1D size=50 cc=far-callee */
+uint32_t crt_lmul(uint16_t a_low, uint16_t a_high, uint16_t b_low, uint16_t b_high) {
+  return (((uint32_t)(uint16_t)a_high << 16) | (uint16_t)a_low) *
+         (((uint32_t)(uint16_t)b_high << 16) | (uint16_t)b_low);
+}
+
+#ifdef __CASM__
+<include>../routines/crt_ldiv_assign.casm</include>
+#endif
+
+/* ── crt_far_memcpy.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E182 seg=0x0D1D size=94 cc=far-caller */
+uint8_t far *crt_far_memcpy(uint8_t far *dst, uint8_t far *src, uint16_t n) {
+  // @casm copy=rep-huge memory=disjoint-nonvolatile-20bit-nonwrapping indexing=huge-linear df=clear frame-exit=pop-bp
+  uint16_t i = 0;
+  while (i < n) {
+    dst[i] = src[i];
+    ++i;
+  }
+  return dst;
+}
+
+/* ── crt_far_strchr_and_helpers.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E1E0 size=45 cc=far-caller */
+uint8_t far *crt_far_strchr_and_helpers(uint8_t far *text, int16_t character) {
+  // @casm forward-search=repne scan-domain=readable df=clear frame-exit=mov-sp-pop-bp
+  uint16_t i = 0;
+  while (1) {
+    if (text[i] == (uint8_t)character) return text + i;
+    if (text[i] == 0) return 0;
+    ++i;
+  }
+}
+
+#ifdef __CASM__
+<include>../routines/crt_far_stricmp.casm</include>
+<include>../routines/crt_far_strncmp.casm</include>
+<include>../routines/crt_far_strncpy.casm</include>
+#endif
+
+/* ── crt_far_strrchr.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E2BA seg=0x0D1D size=46 cc=far-caller */
+uint8_t far *crt_far_strrchr(uint8_t far *text, int16_t character) {
+  // @casm reverse-search=repne scan-domain=readable df=clear frame-exit=mov-sp-pop-bp
+  uint16_t i = 0;
+  while (text[i] != 0) {
+    ++i;
+  }
+  while (1) {
+    if (text[i] == (uint8_t)character) return text + i;
+    if (i == 0) return 0;
+    --i;
+  }
+}
+
+/* ── crt_far_strupr.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E2E8 seg=0x0D1D size=36 cc=far-caller */
+uint8_t far *crt_far_strupr(uint8_t far *text) {
+  // @casm ascii-case=byte-range frame-exit=pop-bp
+  uint16_t i = 0;
+  while (text[i] != 0) {
+    uint8_t ch = text[i];
+    if (ch >= 0x61 && ch <= 0x7A) {
+      text[i] = (uint8_t)(ch - 0x20);
+    }
+    ++i;
+  }
+  return text;
+}
+
+/* ── crt_far_strlen_and_helpers.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E30C seg=0x0D1D size=23 */
+uint16_t crt_far_strlen_and_helpers(uint8_t far *text) {
+  // @casm scan=repne df=clear frame-exit=pop-bp
+  uint16_t length = 0;
+  while (text[length] != 0) {
+    ++length;
+  }
+  return length;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_far_strcmp.casm</include>
+<include>../routines/crt_far_strcpy.casm</include>
+#endif
+
+/* ── crt_far_strcat.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E384 seg=0x0D1D size=70 */
+uint8_t far *crt_far_strcat(uint8_t far *destination, uint8_t far *source) {
+  // @casm string-append=rep-scan copy-domain=disjoint-segment df=clear copy-encoding=source-aligned-registers frame-exit=pop-bp
+  uint16_t i = 0;
+  while (destination[i] != 0) { ++i; }
+  uint16_t j = 0;
+  while (1) {
+    destination[i] = source[j];
+    if (source[j] == 0) break;
+    ++i;
+    ++j;
+  }
+  return destination;
+}
+
+/* ── crt_far_memset.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0E3CA seg=0x0D1D size=72 cc=far-caller */
+uint8_t far *crt_far_memset(uint8_t far *destination, int16_t value, uint16_t count) {
+  // @casm fill=rep-huge memory=nonvolatile-20bit-nonwrapping indexing=huge-linear df=clear frame-exit=pop-bp
+  uint16_t i = 0;
+  while (i < count) {
+    destination[i] = (uint8_t)value;
+    ++i;
+  }
+  return destination;
+}
+
+#ifdef __CASM__
+<include>../routines/crt_startup_and_argv.casm</include>
+<include>../routines/crt_init_environ.casm</include>
+<include>../routines/crt_lookup_device_name.casm</include>
+<include>../routines/crt_write_to_handle_and_io.casm</include>
+<include>../routines/crt_fputc.casm</include>
+<include>../routines/crt_stream_free_buffer.casm</include>
+<include>../routines/crt_fopen.casm</include>
+<include>../routines/crt_stream_alloc_buffer.casm</include>
+<include>../routines/crt_stream_flush_check.casm</include>
+<include>../routines/crt_fclose.casm</include>
+<include>../routines/crt_fcloseall.casm</include>
+<include>../routines/crt_dos_close_handle.casm</include>
+<include>../routines/crt_atol.casm</include>
+<include>../routines/crt_ftell.casm</include>
+<include>../routines/crt_setvbuf.casm</include>
+#endif

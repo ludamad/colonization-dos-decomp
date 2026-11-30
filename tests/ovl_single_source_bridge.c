@@ -288,10 +288,13 @@ void ovl_single_source_sync_ds(void) {
   CASM_DS_U16(0x853Cu) = map_size_y;
   for (si = 0; si < 4u; ++si) {
     uint16_t base = (uint16_t)(0x85A8u + si * 8u);
+    uint16_t sbase = (uint16_t)(0x015Cu + si * 4u);
     CASM_DS_U16(base + 0u) = map_size_y;
     CASM_DS_U16(base + 2u) = map_size_x;
     CASM_DS_U16(base + 4u) = 0u;
     CASM_DS_U16(base + 6u) = (uint16_t)(si + 1u);
+    CASM_DS_U16(sbase + 0u) = 0u;
+    CASM_DS_U16(sbase + 2u) = (uint16_t)(si + 1u);
   }
   for (si = 0; si < 28u; ++si) {
     uint16_t base = (uint16_t)(0x8EA2u + si * 8u);
@@ -392,8 +395,8 @@ int16_t check_directions_adjacent(uint16_t dir_a, uint16_t dir_b) {
   return (d == 0 || d == 1 || d == 7) ? 1 : 0;
 }
 
-int16_t validate_range(uint8_t x, uint8_t y) {
-  return (x < map_size_x && y < map_size_y) ? 1 : 0;
+int16_t validate_range(int16_t x, int16_t y) {
+  return (x >= 0 && x < map_size_x && y >= 0 && y < map_size_y) ? 1 : 0;
 }
 
 int16_t get_unit_list_head(int16_t unit_index) {
@@ -861,11 +864,11 @@ void ovl_16_thunk_1A14__far_191F_0A14(int16_t attacker, int16_t target_x, int16_
 int16_t ovl_16_thunk_2458__far_1A1F_0458(int16_t chain_head, int16_t attacker) {
   return (int16_t)ov16_choose_best_defender((int16_t)chain_head, (int16_t)attacker);
 }
-void ovl_18_thunk_1A3C__far_191F_0A3C(uint8_t arg_0) {
-  remove_trade_route_stop((int16_t)arg_0);
+void ovl_18_thunk_1A3C__far_191F_0A3C(int16_t arg_0) {
+  remove_trade_route_stop(arg_0);
 }
-void ovl_18_thunk_1A4A__far_191F_0A4A(uint8_t arg_0) {
-  select_trade_route_stop((int16_t)arg_0);
+void ovl_18_thunk_1A4A__far_191F_0A4A(int16_t arg_0) {
+  select_trade_route_stop(arg_0);
 }
 extern int16_t order_choose_goto_direction(int16_t unit_index);
 int16_t ovl_19_thunk_2210__far_1A1F_0210(int16_t unit_index) {
@@ -1055,7 +1058,7 @@ int16_t ovl_15_thunk_25FC(int16_t nation, int16_t other_nation, int16_t unit_ind
   return handle_diplomatic_encounter(nation, other_nation, unit_index, direction_offset, mode);
 }
 void ovl_16_thunk_26EC__far_1A1F_06EC(int16_t unused_type) {  (void)unused_type; }
-void ovl_17_thunk_2704__far_1A1F_0704(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3, uint8_t arg_4, uint8_t arg_5, uint8_t arg_6, uint8_t arg_7, uint8_t arg_8, uint8_t arg_9, uint8_t arg_10, uint8_t arg_11, uint8_t arg_12) {  (void)arg_0; (void)arg_1; (void)arg_2; (void)arg_3; (void)arg_4; (void)arg_5; (void)arg_6; (void)arg_7; (void)arg_8; (void)arg_9; (void)arg_10; (void)arg_11; (void)arg_12; }
+void ovl_17_thunk_2704__far_1A1F_0704(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3, int16_t arg_4, int16_t arg_5, int16_t arg_6, int16_t arg_7, int16_t arg_8, int16_t arg_9, int16_t arg_10, int16_t arg_11, int16_t arg_12) {  (void)arg_0; (void)arg_1; (void)arg_2; (void)arg_3; (void)arg_4; (void)arg_5; (void)arg_6; (void)arg_7; (void)arg_8; (void)arg_9; (void)arg_10; (void)arg_11; (void)arg_12; }
 int16_t ovl_18_thunk_271C(uint8_t * key) {  (void)key; return 0; }
 void ovl_22_thunk_2062__far_1A1F_0062(int16_t father_id) {  (void)father_id; }
 void ovl_23_thunk_0652(uint16_t text_offset, int16_t mode) {  (void)text_offset; (void)mode; }
@@ -1072,8 +1075,8 @@ void ovl_26_thunk_1ABA__far_191F_0ABA(int16_t nation, int16_t won, uint8_t * out
 void ovl_27_thunk_1FDE__far_191F_0FDE(void) {  }
 void ovl_30_thunk_112C__far_191F_012C(int16_t arg_06, int16_t arg_08, int16_t arg_0a, int16_t arg_0c) {  (void)arg_06; (void)arg_08; (void)arg_0a; (void)arg_0c; }
 int16_t ovl_31_thunk_11A8__far_191F_01A8(int16_t arg_06, int16_t arg_08) {  (void)arg_06; (void)arg_08; return 0; }
-int16_t render_cursor_to_buffer(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {  (void)arg_0; (void)arg_1; (void)arg_2; return 0; }
-int16_t render_sprite_with_shadow(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3) {  (void)arg_0; (void)arg_1; (void)arg_2; (void)arg_3; return 0; }
+int16_t render_cursor_to_buffer(int16_t arg_0, int16_t arg_1, int16_t arg_2) {  (void)arg_0; (void)arg_1; (void)arg_2; return 0; }
+int16_t render_sprite_with_shadow(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3) {  (void)arg_0; (void)arg_1; (void)arg_2; (void)arg_3; return 0; }
 int16_t route_measure_text_words(uint16_t offset, uint16_t segment) {  (void)offset; (void)segment; return 0; }
 void route_poll_mouse_input(int16_t mode) {  (void)mode; }
 void route_report_far_text_words(int16_t slot, uint16_t offset, uint16_t segment) {  (void)slot; (void)offset; (void)segment; }
@@ -1102,3 +1105,46 @@ void vt_free_dialog(uint32_t dialog) {  (void)dialog; }
 uint32_t vt_load_dialog(uint8_t * key, uint16_t variant, uint8_t * section) {  (void)key; (void)variant; (void)section; return 0; }
 void vt_report_coordinate_words(int16_t field, uint16_t low, uint16_t high) {  (void)field; (void)low; (void)high; }
 int16_t vt_run_dialog(uint32_t dialog) {  (void)dialog; return 0; }
+
+/* Single-source seg001 / seg002 bridges into trade_route_harness & ovl_full_bridge */
+extern void seg001_display_wrapped_text(uint8_t *t);
+extern void seg001_check_game_time(void);
+extern int16_t calc_bonuses_inner_18BE0(int16_t x, int16_t y);
+extern void advance_turn_inner_18764(void);
+extern void advance_turn_inner_187EA(int16_t n, int16_t e);
+extern void trade_overlay_apply_credit(int16_t r, int16_t n, int16_t c, int16_t m);
+extern int16_t trade_overlay_compute_amount(int16_t a, int16_t b, int16_t c, int16_t d);
+
+void display_wrapped_text(uint8_t *text_ptr) { seg001_display_wrapped_text(text_ptr); }
+void check_game_time(void) { seg001_check_game_time(); }
+int16_t call_chain_0062_11B4(int16_t arg_0, int16_t arg_1) { (void)arg_0; (void)arg_1; return 0; }
+int16_t restore_draw_clip(int16_t x, int16_t y, int16_t right, int16_t mode, int16_t width, int16_t bottom) {
+  (void)x; (void)y; (void)right; (void)mode; (void)width; (void)bottom; return 0;
+}
+uint8_t *dos_far_ptr_from_u32(uint32_t v) {
+  return dos_make_far_ptr((uint16_t)(v >> 16), (uint16_t)v);
+}
+void ovl_01_thunk_062C(void) {}
+void ovl_03_thunk_061E(void) {}
+void ovl_03_thunk_0644(void) {}
+void ovl_04_thunk_05FA(int16_t nation, int16_t mode) { advance_turn_inner_187EA(nation, mode); }
+void ovl_05_thunk_0574(void) { advance_turn_inner_18764(); }
+void ovl_06_thunk_0668(void) {}
+int16_t ovl_11_thunk_09F0(int16_t x, int16_t y) { return calc_bonuses_inner_18BE0(x, y); }
+void ovl_11_thunk_0D6C(int16_t resource, int16_t nation, int16_t credit, int16_t mode) {
+  trade_overlay_apply_credit(resource, nation, credit, mode);
+}
+int16_t ovl_11_thunk_0D78(int16_t value, int16_t nation, int16_t x, int16_t y) {
+  return trade_overlay_compute_amount(value, nation, x, y);
+}
+void ovl_12_thunk_0676(void) {}
+void ovl_13_thunk_0638(int16_t nation) { (void)nation; }
+void ovl_15_thunk_0550(void) {}
+void ovl_21_thunk_059A(void) {}
+void ovl_26_thunk_05A8(void) {}
+void ovl_29_thunk_0772(int16_t saved_bx, int16_t saved_dx, int16_t saved_ax, int16_t arg_06, int16_t arg_08, int16_t arg_0a, int16_t arg_0c) {
+  set_visitor_inner_18962(saved_bx, saved_dx, saved_ax, arg_06, arg_08, arg_0a, arg_0c);
+}
+void ovl_30_thunk_077E(uint8_t *message, int16_t x, int16_t y, int16_t z) {
+  defense_helper_1896E(message, x, y, z);
+}

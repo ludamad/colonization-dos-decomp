@@ -102,7 +102,7 @@ extern void remove_trade_route_stop(int16_t index);
 extern void remove_route_record_and_reindex_units(int16_t removed);
 
 /* Cargo hold helpers (faithful seg002.c implementations) */
-extern int16_t calc_colony_slot_score(int16_t unit_idx, uint8_t cargo_type, int16_t *out_space);
+extern int16_t calc_colony_slot_score(int16_t unit_idx, int16_t cargo_type, int16_t *out_space);
 
 /* Spy counters & controllable test knobs */
 typedef struct TradeRouteSpies {

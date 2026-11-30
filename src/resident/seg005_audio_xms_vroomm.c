@@ -1,5 +1,34 @@
-#include "portable_casm.h"
-#include "overlay_stubs.h"
+/* Resident segment 5 (seg005, CS 0x1047, image offsets 0x0F670..0x136D6)
+ * of VICEROY.EXE (Sid Meier's Colonization, 1994, MicroProse).
+ *
+ * True single-source C99: compiled directly by CASM v2 into byte-identical
+ * VICEROY.EXE (with raw/CRT/XMS assembly fragments included under __CASM__)
+ * AND by 64-bit Clang (-std=c99) for native/test targets. */
+
+#ifndef __CASM__
+#include "../overlays/portable_casm.h"
+#include "../overlays/overlay_stubs.h"
+#endif
+#include "../defs/casm_idioms.h"
+#ifndef __CASM__
+#include "../defs/ds_accessors.h"
+#endif
+
+#ifdef __CASM__
+
+/* @casm-mem addr=0x26F0 type=uint8[128] */
+extern uint8_t audio_device_table[128];
+
+#else /* Host 64-bit C99 */
+
+#define audio_device_table ((uint8_t *)(void *)seg005_audio_device_table)
+
+int16_t return_zero_far(void);
+uint16_t get_keyboard_mode(void);
+uint16_t find_device_index(uint16_t device_type);
+static int16_t seg005_parse_hex_string_impl(uint8_t *text);
+static uint16_t seg005_parse_binary_options_impl(uint8_t *text);
+
 
 /* Resident segment 5 (seg005) — Borland CRT/heap/file/exec/string/audio/FAB/XMS/VROOMM runtime.
  * Portable C99 standalone implementation covering 100% of all 44 <include> routines
@@ -1378,7 +1407,7 @@ void seg005_copy_interrupt_vectors(uint16_t segment) {
     }
 }
 
-int16_t copy_interrupt_vectors(uint8_t arg_0) {
+int16_t copy_interrupt_vectors(int16_t arg_0) {
     seg005_copy_interrupt_vectors((uint16_t)arg_0);
     return 0;
 }
@@ -1391,13 +1420,8 @@ void seg005_free_dos_memory(uint16_t segment) {
     }
 }
 
-int16_t free_dos_memory(uint8_t arg_0) {
+int16_t free_dos_memory(int16_t arg_0) {
     seg005_free_dos_memory((uint16_t)arg_0);
-    return 0;
-}
-
-/* Default no-op stub returning 0 (0x10573). */
-int16_t return_zero_far(void) {
     return 0;
 }
 
@@ -1408,11 +1432,6 @@ void init_interrupt_vectors(void) {
         seg005_driver_vector_table[i * 2u] = 0x0103u;       /* offset of return_zero_far */
         seg005_driver_vector_table[(i * 2u) + 1u] = 0x1047u; /* segment of return_zero_far */
     }
-}
-
-/* Return shared driver setup byte at DS:0x26A2 (0x1058F). */
-uint16_t get_keyboard_mode(void) {
-    return (uint16_t)driver_setup_flag;
 }
 
 /* Primary vector 0 dispatch (0x10596). */
@@ -1475,17 +1494,6 @@ int16_t runtime_lookup_slot_type(void) {
     return (int16_t)seg005_runtime_lookup_slot_type(seg005_slot_lookup_query);
 }
 
-/* Search 16-entry audio device table at DS:0x26F0 for matching device_type (0x10636). */
-uint16_t find_device_index(uint16_t device_type) {
-    uint16_t i;
-    for (i = 0; i < 16u; ++i) {
-        if ((uint16_t)seg005_audio_device_table[i].device_type == device_type) {
-            return i;
-        }
-    }
-    return 0xFFFFu;
-}
-
 /* ============================================================================
  * 6. Audio streaming buffers, sound system init, and stdout write
  *    (sound_stream_read.casm, sound_buffer_write.casm, sound_buffer_read.casm,
@@ -1514,7 +1522,7 @@ uint16_t seg005_sound_stream_read(const uint16_t *count_ptr, uint8_t *dest) {
     return requested;
 }
 
-int16_t sound_stream_read(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2, uint8_t arg_3) {
+int16_t sound_stream_read(int16_t arg_0, int16_t arg_1, int16_t arg_2, int16_t arg_3) {
     (void)arg_0;
     (void)arg_1;
     (void)arg_2;
@@ -1609,7 +1617,7 @@ uint16_t seg005_sound_stream_write(const uint16_t *count_ptr, const uint8_t *sou
     return requested;
 }
 
-int16_t sound_stream_write(uint8_t arg_0, uint8_t arg_1) {
+int16_t sound_stream_write(int16_t arg_0, int16_t arg_1) {
     (void)arg_0;
     (void)arg_1;
     return (int16_t)seg005_sound_stream_write(seg005_stream_ctx.count_ptr, seg005_stream_ctx.src);
@@ -1639,7 +1647,7 @@ void seg005_dos_file_write_str(const uint8_t *text, uint16_t append_newline) {
     }
 }
 
-int16_t dos_file_write(uint8_t arg_0, uint8_t arg_1) {
+int16_t dos_file_write(int16_t arg_0, int16_t arg_1) {
     (void)arg_0;
     seg005_dos_file_write_str(seg005_stdout_write_buf, (uint16_t)arg_1);
     return 0;
@@ -1668,68 +1676,6 @@ void trim_trailing_whitespace(uint8_t *text) {
     }
 }
 
-/* Parse hexadecimal string into a 16-bit integer (0x109AA). */
-uint16_t seg005_parse_hex_string(const uint8_t *text) {
-    uint16_t accumulator = 0;
-    const uint8_t *cursor = text;
-
-    if (cursor == 0) {
-        return 0;
-    }
-
-    while (*cursor != 0) {
-        int16_t ch = (int16_t)(int8_t)(*cursor++);
-        if (ch >= 0 && (numeric_prefix_char_class[(uint8_t)ch] & 0x02u) != 0u) {
-            ch -= 32; /* lowercase -> uppercase */
-        }
-        if (ch >= 0 && (numeric_prefix_char_class[(uint8_t)ch] & 0x04u) != 0u) {
-            accumulator = (uint16_t)((accumulator << 4) + (uint16_t)(ch - '0'));
-        } else if (ch >= 'A' && ch <= 'F') {
-            accumulator = (uint16_t)((accumulator << 4) + (uint16_t)(ch - 55));
-        } else {
-            /* Skip remainder of string on non-hex character, matching original loop. */
-            while (*cursor != 0) {
-                ++cursor;
-            }
-            break;
-        }
-    }
-    return accumulator;
-}
-
-int16_t parse_hex_string(uint16_t text_offset) {
-    return (int16_t)seg005_parse_hex_string(seg005_hal_resolve_near_ptr(text_offset));
-}
-
-/* Parse string of '0'/'1' characters into a 16-bit bitmask (0x10A0E). */
-uint16_t seg005_parse_binary_options(const uint8_t *text) {
-    uint16_t accumulator = 0;
-    const uint8_t *cursor = text;
-
-    if (cursor == 0) {
-        return 0;
-    }
-
-    while (*cursor != 0) {
-        int16_t ch = (int16_t)(int8_t)(*cursor++);
-        if (ch >= 0 && (numeric_prefix_char_class[(uint8_t)ch] & 0x02u) != 0u) {
-            ch -= 32;
-        }
-        if (ch == '0' || ch == '1') {
-            accumulator = (uint16_t)((accumulator << 1) + (uint16_t)(ch - '0'));
-        } else {
-            while (*cursor != 0) {
-                ++cursor;
-            }
-            break;
-        }
-    }
-    return accumulator;
-}
-
-int16_t parse_binary_options(void) {
-    return (int16_t)seg005_parse_binary_options(seg005_binary_options_arg);
-}
 
 /* ============================================================================
  * 8. FAB (Fast Adaptive Bitstream) LZ77 decompressors
@@ -2025,21 +1971,21 @@ uint16_t seg005_fab_decompress_stream(uint32_t *out_size_ptr, uint8_t *dest, con
     return seg005_fab_decompress_to_buffer(out_size_ptr, dest, &reader);
 }
 
-int16_t fab_decompress_mem(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
+int16_t fab_decompress_mem(int16_t arg_0, int16_t arg_1, int16_t arg_2) {
     (void)arg_0;
     (void)arg_1;
     (void)arg_2;
     return (int16_t)seg005_fab_decompress_mem(seg005_fab_ctx.out_size, seg005_fab_ctx.read_cb, seg005_fab_ctx.write_cb);
 }
 
-int16_t fab_decompress_far(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
+int16_t fab_decompress_far(int16_t arg_0, int16_t arg_1, int16_t arg_2) {
     (void)arg_0;
     (void)arg_1;
     (void)arg_2;
     return (int16_t)seg005_fab_decompress_far(seg005_fab_ctx.out_size, seg005_fab_ctx.dest, seg005_fab_ctx.read_cb);
 }
 
-int16_t fab_decompress_stream(uint8_t arg_0, uint8_t arg_1, uint8_t arg_2) {
+int16_t fab_decompress_stream(int16_t arg_0, int16_t arg_1, int16_t arg_2) {
     (void)arg_0;
     (void)arg_1;
     (void)arg_2;
@@ -2550,3 +2496,203 @@ uint16_t seg005_vroomm_overlay_fault_load(uint16_t encoded_overlay_id) {
 
     return slot->load_segment;
 }
+
+
+#endif /* __CASM__ */
+
+#ifdef __CASM__
+<include>../routines/heap_scan_and_remainder.casm</include>
+<include>../routines/int_to_string.casm</include>
+<include>../routines/search_path_for_file.casm</include>
+<include>../routines/heap_alloc_far_override.casm</include>
+<include>../routines/file_buffer_init.casm</include>
+<include>../routines/dos_open_file_ext.casm</include>
+<include>../routines/dos_open_file.casm</include>
+<include>../routines/load_executable.casm</include>
+<include>../routines/find_file_with_extension.casm</include>
+<include>../routines/heap_free_block.casm</include>
+<include>../routines/heap_alloc_near.casm</include>
+<include>../routines/dos_exec_program.casm</include>
+<include>../routines/dos_load_overlay.casm</include>
+<include>../routines/copy_interrupt_vectors.casm</include>
+<include>../routines/free_dos_memory.casm</include>
+#endif
+
+/* ── return_zero_far.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x10573 size=3 no-prologue */
+int16_t return_zero_far(void) {
+  /* @casm form=xor-zero */
+  return 0;
+}
+
+#ifdef __CASM__
+<include>../routines/init_interrupt_vectors.casm</include>
+#endif
+
+/* ── get_keyboard_mode.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x1058F size=6 no-prologue */
+uint16_t get_keyboard_mode(void) {
+  return (/* @casm order=rtl */ (uint16_t)driver_setup_flag);
+}
+
+#ifdef __CASM__
+<include>../routines/keyboard_exit_dispatch.casm</include>
+<include>../routines/atexit_register.casm</include>
+#endif
+
+/* ── find_device_index.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x10636 size=48 reg-args=ax spill-args=device_type save-regs=di */
+uint16_t find_device_index(uint16_t device_type) {
+  /* @casm frame=enter save=di */
+  /* @casm loc=di */ uint16_t result = 0xffff;
+  /* @casm loc=dx form=sub-zero */ uint16_t index = 0;
+  /* @casm loc=cx */ uint16_t found = index;
+  /* @casm loc=bx */ uint8_t *entry = audio_device_table;
+  /* @casm loc=ax */ uint16_t device_value;
+test_entry:
+  if (entry >= audio_device_table + 128) goto done;
+  device_value = (uint16_t)*entry;
+  if (device_value != device_type) goto next_entry;
+  found = 0xffff;
+  result = index;
+next_entry:
+  entry += 8;
+  /* @casm form=inc */ ++index;
+  if (/* @casm form=or */ found == 0) goto test_entry;
+done:
+  return result;
+}
+
+#ifdef __CASM__
+<include>../routines/sound_stream_read.casm</include>
+<include>../routines/sound_buffer_write.casm</include>
+<include>../routines/sound_buffer_read.casm</include>
+<include>../routines/sound_stream_write.casm</include>
+<include>../routines/sound_system_init.casm</include>
+<include>../routines/dos_file_write.casm</include>
+<include>../routines/xms_detect_init.casm</include>
+<include>../routines/trim_trailing_whitespace.casm</include>
+    nop                                                  ; 0x109A9
+#endif
+
+/* ── parse_hex_string.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x109AA seg=0x109A size=99 reg-args=bx spill-args=text save-regs=di,si locals=4 note="Parses hex string from DS:BX, returns 16-bit value in ax." */
+int16_t parse_hex_string(uint8_t *text)
+#else
+static int16_t seg005_parse_hex_string_impl(uint8_t *text)
+#endif
+{
+  /* @casm frame=enter save=di,si ret=leave */
+  /* @casm loc=di form=sub-zero */ uint16_t accumulator = 0;
+  /* @casm loc=bx */ uint8_t *cursor = text;
+  /* @casm loc=si */ int16_t character;
+  /* @casm loc=ax */ int16_t digit;
+  if (*cursor == 0) goto done;
+next_character:
+  character = (int8_t)*cursor;
+  /* @casm form=inc */ ++text;
+  if ((numeric_prefix_char_class[character] & 2) == 0) goto digit_test;
+  character -= 32;
+digit_test:
+  if ((numeric_prefix_char_class[character] & 4) == 0) goto letter_test;
+  accumulator <<= 4;
+  /* @casm form=lea */ digit = character + (-48);
+add_digit:
+  accumulator += (uint16_t)digit;
+  /* @casm pad=nop */ goto check_remaining;
+letter_test:
+  if (character < 65) goto invalid_digit;
+  if (character > 70) goto invalid_digit;
+  accumulator <<= 4;
+  /* @casm form=lea */ digit = character + (-55);
+  goto add_digit;
+invalid_digit:
+  cursor = text;
+  if (*cursor == 0) goto check_remaining;
+skip_invalid:
+  /* @casm form=inc */ ++cursor;
+  if (*cursor != 0) goto skip_invalid;
+  text = cursor;
+check_remaining:
+  cursor = text;
+  if (*cursor != 0) goto next_character;
+done:
+  return accumulator;
+}
+#ifndef __CASM__
+int16_t parse_hex_string(uint16_t text_offset) {
+  return (int16_t)seg005_parse_hex_string_impl(seg005_hal_resolve_near_ptr(text_offset));
+}
+#endif
+
+#ifdef __CASM__
+    nop                                                  ; 0x10A0D
+#endif
+
+/* ── parse_binary_options.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x10A0E seg=0x10A0 size=71 reg-args=bx save-regs=di,si no-prologue */
+uint16_t parse_binary_options(uint8_t *text)
+#else
+static uint16_t seg005_parse_binary_options_impl(uint8_t *text)
+#endif
+{
+  /* @casm frame=none save=di,si */
+  /* @casm loc=di form=sub-zero */ uint16_t accumulator = 0;
+  /* @casm loc=si */ uint8_t *cursor;
+  /* @casm loc=dx */ int16_t character;
+  /* @casm loc=ax */ int16_t value;
+  /* @casm loc=bx */ uint16_t char_index;
+  if (*text == 0) goto done;
+  cursor = text;
+next_character:
+  value = (int8_t)*cursor;
+  character = value;
+  /* @casm form=inc */ ++cursor;
+  char_index = (uint16_t)character;
+  if ((numeric_prefix_char_class[char_index] & 2) == 0) goto check_digit;
+  character -= 32;
+check_digit:
+  if (character == 48) goto add_digit;
+  if (character == 49) goto add_digit;
+  if (*cursor == 0) goto check_done;
+skip_invalid:
+  /* @casm form=inc */ ++cursor;
+  if (*cursor != 0) goto skip_invalid;
+  /* @casm branch=short */
+  goto check_done;
+add_digit:
+  accumulator <<= 1;
+  value = character;
+  /* @casm form=imm16 */
+  value -= 48;
+  accumulator += (uint16_t)value;
+check_done:
+  if (*cursor != 0) goto next_character;
+done:
+  value = (int16_t)accumulator;
+  return (uint16_t)value;
+}
+#ifndef __CASM__
+int16_t parse_binary_options(void) {
+  return (int16_t)seg005_parse_binary_options_impl((uint8_t *)seg005_binary_options_arg);
+}
+#endif
+
+#ifdef __CASM__
+    nop                                                  ; 0x10A55
+<include>../routines/fab_decompress_mem.casm</include>
+<include>../routines/fab_decompress_far.casm</include>
+<include>../routines/fab_decompress_stream.casm</include>
+<include>../routines/xms_query_free_memory.casm</include>
+<include>../routines/xms_alloc_block.casm</include>
+<include>../routines/xms_free_block.casm</include>
+<include>../routines/xms_alloc_hook.casm</include>
+<include>../routines/xms_interrupt_handler.casm</include>
+<include>../routines/heap_sbrk.casm</include>
+<include>../routines/get_stack_ptr.casm</include>
+<include>../routines/stack_unwind.casm</include>
+<include>../routines/longjmp_restore.casm</include>
+<include>../routines/setjmp_restore.casm</include>
+#endif

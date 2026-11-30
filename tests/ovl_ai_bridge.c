@@ -366,10 +366,11 @@ int32_t crt_signed_long_divide(int32_t a, int32_t b) { return (b != 0) ? (a / b)
 int16_t assign_related(int16_t x, int16_t y, int16_t nation_filter, int16_t colony_filter) {
   return find_nearest_tribe(x, y, nation_filter, colony_filter);
 }
-int16_t assign_idle_units_to_work(uint8_t unit_index) {
-  return promote_stack_and_find_tail((int16_t)unit_index);
+int16_t assign_idle_units_to_work(int16_t unit_index) {
+  extern int16_t disband_excess_sea_units(int16_t unit_idx);
+  return disband_excess_sea_units(unit_index);
 }
-int16_t draw_sprite_to_offscreen(uint8_t slot, uint8_t color) { (void)slot; (void)color; return 0; }
+int16_t draw_sprite_to_offscreen(int16_t slot, int16_t color) { (void)slot; (void)color; return 0; }
 
 /* ============================================================================
  * 4. Typed Portable Wrappers for ovl_12, ovl_13, ovl_14, ovl_15

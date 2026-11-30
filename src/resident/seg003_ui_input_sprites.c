@@ -1,14 +1,232 @@
-/* Resident segment 3 (0x09798..0x0C831) — Colony helpers, viewport/UI/text
- * rendering, animation timer slots, INT 08h PIT ISR, INT 33h mouse & software
- * cursor sprite engine, VGA palette sync, keyboard, path/file I/O, banked
- * framebuffer blitting/lines/recoloring, save slots, bitmap font, and RLE/scaled
- * sprite rendering (all 112 included routines from src/viceroy/seg003.casm).
+/* Resident segment 3 (seg003, CS 0x0979, image offsets 0x09798..0x0C831)
+ * of VICEROY.EXE (Sid Meier's Colonization, 1994, MicroProse).
  *
- * Standalone 64-bit portable C99 source; original byte-verified CASM
- * disassembly remains in src/viceroy/seg003.casm and src/routines/. */
+ * True single-source C99: compiled directly by CASM v2 into byte-identical
+ * VICEROY.EXE AND by 64-bit Clang (-std=c99) for native/test targets. */
 
-#include "portable_casm.h"
-#include "overlay_stubs.h"
+#ifndef __CASM__
+#include "../overlays/portable_casm.h"
+#include "../overlays/overlay_stubs.h"
+#endif
+#include "../defs/casm_idioms.h"
+#ifndef __CASM__
+#include "../defs/ds_accessors.h"
+#endif
+
+#ifdef __CASM__
+
+/* @casm-mem addr=0x0360 */
+extern uint16_t primary_clip_height;
+/* @casm-mem addr=0x0362 */
+extern uint16_t primary_clip_stride;
+/* @casm-mem addr=0x0364 */
+extern uint16_t primary_clip_offset;
+/* @casm-mem addr=0x0366 */
+extern uint16_t primary_clip_segment;
+/* @casm-stub addr=0x0B9E:0x000A cc=far-callee reg-args=ax,dx,bx */
+extern int16_t fill_rect_register_entry(int16_t x, int16_t y, int16_t width, uint8_t color, int16_t height, uint16_t surface_height, uint16_t stride, uint16_t buffer_offset, uint16_t buffer_segment);
+/* @casm-stub addr=0x0B70:0x003A cc=far-callee reg-args=ax,dx,bx */
+extern int16_t restore_draw_clip(int16_t x, int16_t y, int16_t right, int16_t mode, int16_t width, int16_t bottom);
+/* @casm-mem addr=0x832A */
+extern int16_t cursor_grid_offset_x;
+/* @casm-mem addr=0x832C */
+extern int16_t cursor_grid_offset_y;
+/* @casm-mem addr=0x929C */
+extern uint16_t viewport_cursor_visibility;
+/* @casm-mem addr=0x5390 */
+extern int16_t viewport_cursor_game_mode;
+/* @casm-mem addr=0x0184 */
+extern int16_t viewport_cursor_zoom;
+/* @casm-mem addr=0x839E */
+extern uint16_t viewport_src_surface_height;
+/* @casm-mem addr=0x83A0 */
+extern uint16_t viewport_src_surface_stride;
+/* @casm-mem addr=0x83A2 */
+extern uint16_t viewport_src_surface_offset;
+/* @casm-mem addr=0x83A4 */
+extern uint16_t viewport_src_surface_segment;
+/* @casm-mem addr=0x083E */
+extern uint16_t sprite_resource_offset;
+/* @casm-mem addr=0x0840 */
+extern uint16_t sprite_resource_segment;
+/* @casm-stub addr=0x181F:0x0E46 */
+extern void refresh_viewport_overlay(uint16_t refresh);
+/* @casm-stub addr=0x181F:0x0E38 */
+extern void draw_viewport_cursor_overlay(int16_t x, int16_t y, int16_t a, int16_t b, int16_t c, int16_t nation, uint16_t visibility);
+/* @casm-stub addr=0x037F:0x000A */
+extern int16_t check_viewport_bounds_far(int16_t x, int16_t y);
+/* @casm-stub addr=0x181F:0x0E2A */
+extern void update_cursor_toggle_overlay(uint16_t flag);
+/* @casm-stub addr=0x0009:0x0244 */
+extern int16_t init_and_poll_timer(int16_t str_id, int16_t y, int16_t color);
+/* @casm-mem addr=0x2DBA type=uint16[] */
+extern uint16_t dispatch_table_2dba_entries[];
+/* @casm-mem addr=0x0896 */
+extern uint8_t far *display_screen_arg_pair;
+/* @casm-stub addr=0x181F:0x0E52 */
+extern void set_display_screen_inner(uint8_t far *pair, int16_t c, int16_t d, int16_t e);
+/* @casm-stub addr=0x181F:0x0E1C */
+extern void redraw_entire_map(int16_t present);
+/* @casm-mem addr=0x5394 */
+extern uint16_t unit_info_nation_index_word;
+/* @casm-mem addr=0x838C type=int16[4] */
+extern int16_t unit_info_nation_text_ids[4];
+/* @casm-stub addr=0x0009:0x00B4 */
+extern int16_t unit_info_display_wait(int16_t flag);
+/* @casm-stub addr=0x0009:0x01A2 */
+extern int16_t unit_info_append_text(int16_t text_id);
+/* @casm-mem addr=0x036C */
+extern uint16_t format_locale_mode;
+/* @casm-mem addr=0x84FE type=uint8[] */
+extern uint8_t format_directory_offset[];
+/* @casm-stub addr=0x0D1D:0x117E cc=far-caller */
+extern uint8_t far *format_copy_string_words(uint16_t destination_offset, uint16_t destination_segment, uint16_t source_offset, uint16_t source_segment);
+/* @casm-stub addr=0x0B4E:0x0004 cc=far-callee */
+extern uint8_t far *format_join_path_words(uint16_t source_offset, uint16_t source_segment, uint16_t directory_offset, uint16_t directory_segment, uint16_t destination_offset, uint16_t destination_segment);
+/* @casm-struct size=4 base=0x92A0 */
+struct TimerAnimationSlot {
+  /* @casm-field offset=0x00 size=1 */
+  uint8_t total_frames;
+  /* @casm-field offset=0x01 size=1 */
+  uint8_t current_frame;
+  /* @casm-field offset=0x02 size=1 */
+  uint8_t palette_start;
+  /* @casm-field offset=0x03 size=1 */
+  uint8_t frame_delay;
+};
+/* @casm-mem addr=0x0372 */
+extern int16_t timer_animation_enabled;
+/* @casm-mem addr=0x92C0 */
+extern int16_t timer_animation_mode;
+/* @casm-mem addr=0x92C2 */
+extern int16_t timer_palette_entry_count;
+/* @casm-mem addr=0x92C4 type=uint32[8] */
+extern uint32_t timer_slot_timestamps[8];
+/* @casm-mem addr=0x929E */
+extern int16_t timer_active_slot_count;
+/* @casm-mem addr=0x0374 */
+extern uint16_t timer_frame_skip_counter;
+/* @casm-mem addr=0x036E */
+extern uint16_t timer_palette_data_off;
+/* @casm-mem addr=0x0370 */
+extern uint16_t timer_palette_data_seg;
+/* @casm-mem addr=0x92A2 */
+extern uint8_t timer_palette_start_index;
+/* @casm-mem addr=0x0379 */
+extern uint16_t timer_install_flag;
+/* @casm-mem addr=0x267C */
+extern uint16_t active_timer_segment;
+/* @casm-mem addr=0x267A */
+extern uint16_t active_timer_offset;
+/* @casm-mem addr=0x92E4 */
+extern uint16_t timer_callback_offset;
+/* @casm-mem addr=0x92E6 */
+extern uint16_t timer_callback_segment;
+/* @casm-mem addr=0x92F0 */
+extern uint16_t timer_callback_enabled;
+/* @casm-mem addr=0x05AE */
+extern uint16_t cursor_save_buffer_offset;
+/* @casm-mem addr=0x05C2 */
+extern uint16_t draw_rect_video_offset;
+/* @casm-mem addr=0x05C4 */
+extern uint16_t draw_rect_video_column;
+/* @casm-mem addr=0x05BE */
+extern uint16_t draw_origin_linear_offset;
+/* @casm-stub addr=0x14D72 */
+extern int16_t keyboard_buffer_has_key(void);
+/* @casm-stub addr=0x0D1D:0x0758 */
+extern int16_t stream_putc_far(int16_t ch, uint16_t stream_handle);
+/* @casm-mem addr=0x2626 type=uint8[2] */
+extern uint8_t file_extension_separator[2];
+/* @casm-stub addr=0x0D1D:0x10EA */
+extern uint8_t far *extension_find_character(uint16_t name_offset, uint16_t name_segment, int16_t character);
+/* @casm-stub addr=0x0D1D:0x11B4 */
+extern void extension_append_separator(uint16_t name_offset, uint16_t name_segment, uint8_t far *separator);
+/* @casm-stub addr=0x0D1D:0x11B4 */
+extern void extension_append_words(uint16_t name_offset, uint16_t name_segment, uint16_t extension_offset, uint16_t extension_segment);
+/* @casm-stub addr=0x0D1D:0x1118 */
+extern void extension_uppercase_words(uint16_t name_offset, uint16_t name_segment);
+/* @casm-mem addr=0x2628 type=uint8[] */
+extern uint8_t path_backslash_str_2628[];
+/* @casm-stub addr=0x0D1D:0x10EA */
+extern uint32_t path_far_strrchr_words(uint16_t str_off, uint16_t str_seg, int16_t ch);
+/* @casm-stub addr=0x0D1D:0x11B4 */
+extern uint32_t path_far_strcat_literal(uint16_t dst_off, uint16_t dst_seg, uint8_t far *src);
+/* @casm-stub addr=0x0D1D:0x11B4 */
+extern uint32_t path_far_strcat_words(uint16_t dst_off, uint16_t dst_seg, uint16_t src_off, uint16_t src_seg);
+/* @casm-stub addr=0x0D1D:0x1118 */
+extern uint32_t path_far_strupr_words(uint16_t str_off, uint16_t str_seg);
+/* @casm-stub addr=0x0D1D:0x117E cc=far-caller */
+extern uint8_t far *crt_copy_far_string(uint8_t far *destination, uint8_t far *source);
+/* @casm-mem addr=0x262A */
+extern uint8_t *path_backslash_literal;
+/* @casm-stub addr=0x1094:0x000A cc=far-callee */
+extern void strip_trim_trailing_words(uint16_t text_off, uint16_t text_seg);
+/* @casm-stub addr=0x0D1D:0x117E cc=far-caller */
+extern uint32_t strip_copy_far_dst_ptr(uint8_t far *dst, uint16_t src_off, uint16_t src_seg);
+/* @casm-stub addr=0x0D1D:0x117E cc=far-caller */
+extern uint32_t strip_copy_far_words(uint16_t dst_off, uint16_t dst_seg, uint16_t src_off, uint16_t src_seg);
+/* @casm-stub addr=0x0A58:0x06FD */
+extern void restore_cursor_background_after_blit(void);
+/* @casm-stub addr=0x0D11:0x001C */
+extern void blit_display_descriptor_to_vga(uint16_t far *descriptor, uint16_t source_x, uint16_t source_row, uint16_t destination_x, uint16_t destination_y, uint16_t width, uint16_t height);
+/* @casm-stub addr=0x0BBC:0x000C cc=far-callee reg-args=ax,dx,bx */
+extern void draw_outline_hline(int16_t x, int16_t y, int16_t edge, uint8_t color, int16_t surface_height, int16_t stride, uint16_t buffer_offset, uint16_t buffer_segment);
+/* @casm-stub addr=0x0BC3:0x0006 cc=far-callee reg-args=ax,dx,bx */
+extern void draw_outline_vline(int16_t x, int16_t y, int16_t edge, uint8_t color, int16_t surface_height, int16_t stride, uint16_t buffer_offset, uint16_t buffer_segment);
+/* @casm-mem addr=0x263C */
+extern uint8_t save_slot_cursor;
+/* @casm-mem addr=0x2630 type=uint8[] */
+extern uint8_t save_slot_write_mode[];
+/* @casm-stub addr=0x0D1D:0x03F4 */
+extern int16_t save_slot_close_stream(uint16_t stream_offset);
+/* @casm-stub addr=0x0A4E:0x0008 cc=far-caller reg-args="dx, bx, ax" */
+extern uint32_t save_slot_calc_addr(int16_t element_index, int16_t *descriptor, uint16_t sub_offset);
+/* @casm-stub addr=0x09F6:0x0002 cc=far-callee reg-args="ax, dx" */
+extern uint8_t far *save_slot_format_number(int16_t value, int16_t digit_count, uint16_t buf_off, uint16_t buf_seg);
+/* @casm-stub addr=0x1A1F:0x0C9C cc=far-callee reg-args=ax,dx,bx */
+extern uint32_t save_slot_write_stream(int16_t size_lo, int16_t size_hi, uint16_t stream, uint32_t count, uint32_t far_buf);
+/* @casm-mem addr=0x2634 type=uint8[] */
+extern uint8_t save_slot_filename_prefix[];
+/* @casm-mem addr=0x2648 type=uint8[] */
+extern uint8_t save_slot_read_mode[];
+/* @casm-mem addr=0x263E type=uint8[10] */
+extern uint8_t save_slot_used_flags[10];
+/* @casm-stub addr=0x0D1D:0x07E4 */
+extern uint8_t *save_slot_strcpy(uint8_t *dst, uint8_t *src);
+/* @casm-stub addr=0x0D1D:0x04DA */
+extern uint16_t save_slot_fopen(uint8_t *path, uint8_t *mode);
+/* @casm-stub addr=0x09F6:0x0002 cc=far-callee reg-args="ax, dx" */
+extern uint8_t far *save_slot_format_number_far(int16_t value, int16_t digit_count, uint8_t far *buffer);
+/* @casm-stub addr=0x0B01:0x000E cc=far-callee reg-args=ax,dx,bx */
+extern uint32_t save_slot_read_stream(int16_t size_lo, int16_t size_hi, uint16_t stream, uint32_t count, uint32_t far_buf);
+/* @casm-stub addr=0x0D1D:0x0E4A */
+extern int16_t save_slot_delete_path(uint8_t *path_offset);
+/* @casm-stub addr=0x0BAA:0x0006 cc=far-callee reg-args=ax,dx,bx */
+extern int16_t blit_tiled_copy_huge(uint16_t source_offset, uint16_t source_row, uint16_t destination_offset, uint16_t row_count, uint16_t row_bytes, uint16_t destination_row, uint16_t destination_descriptor_word, uint16_t destination_stride, uint16_t destination_base_offset, uint16_t destination_base_segment, uint16_t source_descriptor_word, uint16_t source_stride, uint16_t source_base_offset, uint16_t source_base_segment);
+/* @casm-mem addr=0x27ED type=uint8[256] */
+extern uint8_t numeric_prefix_char_class[256];
+/* @casm-stub addr=0x109A:0x000A cc=far-caller reg-args=bx */
+extern uint16_t parse_hex_digits(uint8_t *text);
+/* @casm-stub addr=0x10A0:0x000E cc=far-caller reg-args=bx */
+extern uint16_t parse_binary_digits(uint8_t *text);
+/* @casm-stub addr=0x0D1D:0x08F6 cc=far-caller */
+extern uint16_t parse_decimal_digits(uint8_t *text);
+/* @casm-stub addr=0x1059:0x0063 cc=far-caller */
+extern void process_music_tick(void);
+/* @casm-mem addr=0x269E */
+extern uint8_t font_color_0;
+/* @casm-mem addr=0x269F */
+extern uint8_t font_color_1;
+/* @casm-mem addr=0x26A0 */
+extern uint8_t font_color_2;
+/* @casm-mem addr=0x26A1 */
+extern uint8_t font_color_3;
+/* @casm-mem addr=0x0806 */
+extern uint16_t vga_palette_burst_limit;
+
+#else /* Host 64-bit C99 */
+
 
 /* =========================================================================
  * Module-local data symbols (original DS offsets noted in comments)
@@ -201,16 +419,9 @@ extern int16_t seg003_bios_key_ready(void);                                  /* 
 /* =========================================================================
  * Forward declarations for intra-segment routines and typed helpers
  * ========================================================================= */
-void init_production_cache(void);
-int16_t draw_rect_scaled_4x(int16_t x, int16_t y, uint8_t color);
-int16_t draw_pixel_1x1(int16_t x, int16_t y, uint8_t color);
 void dispatch_field_07(int8_t *record);
 void process_timer_slots(void);
 void timer_isr_handler(void);
-void set_byte_0383(int16_t value);
-uint32_t get_timer_stack_ptr(void);
-uint16_t get_byte_0584(void);
-uint32_t get_cursor_buf_ptr(void);
 void wait_timer_tick(void);
 void set_cursor_position(int16_t x_pos, int16_t y_pos);
 void scale_cursor_position(uint16_t *x, uint16_t *y);
@@ -225,11 +436,8 @@ void reset_input_tracking(void);
 uint16_t get_stack_free_bytes(void);
 uint16_t count_stack_dirty_bytes(void);
 int16_t check_keyboard_ready(void);
-void append_newline_to_string(uint8_t *text);
 int16_t read_string_from_stream(struct CrtStream *stream, uint8_t *buffer);
-uint8_t *extract_filename_from_path(uint8_t *src, uint8_t *dst);
 uint32_t get_game_timer_count(void);
-void process_pending_events(void);
 void wait_vblank(void);
 
 static uint32_t seg003_calc_array_element_addr(uint16_t sub_offset, int16_t element_index, const int16_t *descriptor);
@@ -251,41 +459,70 @@ static void seg003_format_string_to_buf_ptr(uint8_t *dest, const uint8_t *src);
  * 1..5: Colony helpers & nation bit flag
  * ========================================================================= */
 
+typedef struct {
+    int16_t name_resource_index;
+    int16_t pad[6];
+} Seg003UnitTypeNameEntry;
+
+#define primary_clip_height seg003_primary_clip_height
+#define primary_clip_stride seg003_primary_clip_stride
+#define primary_clip_offset seg003_primary_clip_offset
+#define primary_clip_segment seg003_primary_clip_segment
+#define back_buffer_offset seg003_back_buffer_offset
+#define back_buffer_segment seg003_back_buffer_segment
+#define dispatch_table_2dba_entries seg003_dispatch_table_words
+#define recall_unit_x_bytes ((uint8_t *)(void *)Unit)
+#define UnitTypeNameRecord ((const Seg003UnitTypeNameEntry *)(const void *)seg003_unit_type_name_table)
+#define unit_info_nation_index_word seg003_unit_info_nation_index_word
+#define unit_info_nation_text_ids seg003_unit_info_nation_text_ids
+#define timer_animation_enabled seg003_timer_animation_enabled
+#define timer_animation_mode seg003_timer_animation_mode
+#define timer_palette_entry_count seg003_timer_palette_entry_count
+#define timer_slot_timestamps seg003_timer_slot_timestamps
+#define timer_active_slot_count seg003_num_active_timer_slots
+#define TimerAnimationSlot seg003_timer_slots
+#define file_extension_separator seg003_file_extension_separator
+
+int16_t find_nth_active_colony(int16_t rank);
+int16_t init_production_cache(void);
+int16_t init_colony_state_full(void);
+int16_t get_nation_bit_flag(int16_t nation_id, int16_t bit_index);
+int16_t draw_rect_scaled_4x(int16_t x, int16_t y, uint8_t color);
+int16_t draw_pixel_1x1(int16_t x, int16_t y, uint8_t color);
+int16_t draw_sprite_to_offscreen(int16_t x, int16_t color);
+int16_t draw_fill_offscreen(uint8_t color);
+int16_t set_viewport_target(int16_t x, int16_t y);
+int16_t check_viewport_scroll(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t flag);
+int16_t call_draw_self_rect(int16_t a, int16_t b);
+int16_t scroll_viewport_by_direction(int16_t direction_idx);
+int16_t draw_text_and_wait(int16_t str_id, int16_t y, int16_t color);
+int16_t dispatch_table_2DBA(int16_t index);
+int16_t show_message_box(int16_t str_ptr, int16_t color);
+int16_t init_display_and_redraw(void);
+void show_unit_info_b(int16_t unit_idx);
+void show_unit_info_c(int16_t unit_idx);
+int16_t random_in_range(int16_t min_val, int16_t max_val);
+int16_t init_timer_slots(int16_t mode);
+void set_byte_0383(int16_t value);
+int16_t set_word_92F6(int16_t value);
+uint32_t get_timer_stack_ptr(void);
+uint16_t get_byte_0584(void);
+uint32_t get_cursor_buf_ptr(void);
+void set_color_nibbles(int16_t first, int16_t second);
+int16_t poll_mouse_button(void);
+uint8_t far *find_and_truncate_at_newline(uint8_t far *text);
+void append_newline_to_string(uint16_t str_off, uint16_t str_seg);
+void append_file_extension(uint16_t extension_offset, uint16_t extension_segment, uint16_t name_offset, uint16_t name_segment);
+uint8_t far *extract_filename_from_path(uint8_t far *src, uint8_t far *dst);
+uint8_t far *extract_directory_from_path(uint8_t far *src, uint8_t far *dst);
+int16_t process_pending_events(void);
+
 /* 1. find_nth_active_colony (0x09798)
  * Scans buildable indices 0..48 and returns the Nth index that passes
  * check_unit_buildable, or -2 if fewer than rank+1 entries pass. */
-int16_t find_nth_active_colony(uint8_t rank) {
-    int16_t result = -2;
-    int16_t matched_rank = -1;
-    int16_t colony_index = -1;
-
-    while (result < -1) {
-        if (colony_index >= 49) {
-            break;
-        }
-        if (check_unit_buildable((uint8_t)colony_index) != 0) {
-            ++matched_rank;
-            if (matched_rank == (int16_t)rank) {
-                result = colony_index;
-            }
-        }
-        ++colony_index;
-    }
-    return result;
-}
-
 /* 2. init_production_cache (0x097E0)
  * Rebuilds the per-colony tile bonus cache, entity grid, unassigned worker
  * placement, and scored unit count. */
-void init_production_cache(void) {
-    build_tile_bonus_cache();
-    clear_colony_entity_grid();
-    reassign_unassigned_workers();
-    scored_unit_count = count_scored_units_at_colony();
-    production_cache_scratch_a = 0;
-    production_cache_scratch_b = 0;
-}
-
 /* 3. run_census_and_plan (0x097FC)
  * Runs the per-colony census, then derives the AI resource plan. */
 int16_t run_census_and_plan(void) {
@@ -295,110 +532,23 @@ int16_t run_census_and_plan(void) {
 
 /* 4. init_colony_state_full (0x09806)
  * Full colony initialization: production cache, census, and AI resource plan. */
-int16_t init_colony_state_full(void) {
-    init_production_cache();
-    return run_census_and_plan();
-}
-
 /* 5. get_nation_bit_flag (0x09810)
  * Tests a single Founding Father / nation bit in Nation[nation_id].father_flag_bytes. */
-int16_t get_nation_bit_flag(uint8_t nation_id, uint8_t bit_index) {
-    int16_t signed_bit = (int16_t)(int8_t)bit_index;
-    if (signed_bit < 0) {
-        return 1;
-    }
-    if (nation_id >= 4) {
-        return 0;
-    }
-    /* DOS indexes the packed record, including bytes following the bitmap. */
-    const uint8_t *record = (const uint8_t *)&Nation[nation_id];
-    uint8_t byte_value = record[offsetof(struct Nation, father_flag_bytes) + (signed_bit >> 3)];
-    uint8_t mask = (uint8_t)(1u << (signed_bit & 7));
-    return (int16_t)(byte_value & mask);
-}
-
 /* =========================================================================
  * 6..15: Basic offscreen draws & map viewport scrolling / cursor
  * ========================================================================= */
 
 /* 6. draw_rect_scaled_4x (0x0984E)
  * Draws a 4x4 scaled rectangle at (x*4, y*4) onto the primary clip surface. */
-int16_t draw_rect_scaled_4x(int16_t x, int16_t y, uint8_t color) {
-    return fill_rect_register_entry(
-        (int16_t)(x << 2),
-        (int16_t)(y << 2),
-        4,
-        color,
-        4,
-        seg003_primary_clip_height,
-        seg003_primary_clip_stride,
-        seg003_primary_clip_offset,
-        seg003_primary_clip_segment
-    );
-}
-
 /* 7. draw_pixel_1x1 (0x09880)
  * Draws a 1x1 pixel at (x, y) onto the primary clip surface. */
-int16_t draw_pixel_1x1(int16_t x, int16_t y, uint8_t color) {
-    return fill_rect_register_entry(
-        x,
-        y,
-        1,
-        color,
-        1,
-        seg003_primary_clip_height,
-        seg003_primary_clip_stride,
-        seg003_primary_clip_offset,
-        seg003_primary_clip_segment
-    );
-}
-
 /* 8. draw_sprite_to_offscreen (0x098AA)
  * Draws a 1x3 color bar at (x + 315, 197) in the offscreen back buffer and
  * refreshes the status region clip rect. */
-int16_t draw_sprite_to_offscreen(uint8_t x, uint8_t color) {
-    seg003_fill_rect_solid_16(
-        (int16_t)(x + 315),
-        197,
-        1,
-        color,
-        3,
-        screen_height,
-        screen_width,
-        seg003_back_buffer_offset,
-        seg003_back_buffer_segment
-    );
-    return restore_draw_clip(315, 197, 315, 3, 5, 197);
-}
-
 /* 9. draw_fill_offscreen (0x098EA)
  * Fills the 5x3 indicator box at (315, 197) in the offscreen back buffer. */
-int16_t draw_fill_offscreen(uint8_t color) {
-    fill_rect_register_entry(
-        315,
-        197,
-        5,
-        color,
-        3,
-        screen_height,
-        screen_width,
-        seg003_back_buffer_offset,
-        seg003_back_buffer_segment
-    );
-    return restore_draw_clip(315, 197, 315, 3, 5, 197);
-}
-
 /* 10. set_viewport_target (0x09928)
  * Validates (x, y) against map bounds and updates the viewport target tile. */
-int16_t set_viewport_target(uint8_t x, uint8_t y) {
-    int16_t valid = check_bounds_2d(x, y);
-    if (valid != 0) {
-        viewport_target_x = (int16_t)x;
-        viewport_target_y = (int16_t)y;
-    }
-    return valid;
-}
-
 /* 11. render_viewport_cursor (0x0994A)
  * Toggles cursor blink visibility, updates target from active unit in unit mode,
  * redraws the tile/overlay, and composites the cursor sprite if on-screen. */
@@ -486,7 +636,7 @@ int16_t render_viewport_cursor(void) {
 /* 12. update_viewport_position (0x09ADE)
  * Validates (x, y), erases/redraws cursor if in view mode, updates cached
  * viewport coordinates, and triggers a map redraw. */
-int16_t update_viewport_position(uint8_t x, uint8_t y, uint8_t flag) {
+int16_t update_viewport_position(int16_t x, int16_t y, int16_t flag) {
     if (check_bounds_2d(x, y) == 0) {
         return 0;
     }
@@ -509,81 +659,18 @@ int16_t update_viewport_position(uint8_t x, uint8_t y, uint8_t flag) {
 /* 13. check_viewport_scroll (0x09B3C)
  * Checks whether the bounding box of (x1,y1)-(x2,y2) is within 2 tiles of any
  * scrollable viewport edge; if so, recenters the viewport on (x1,y1). */
-int16_t check_viewport_scroll(uint8_t x1, uint8_t y1, uint8_t x2, uint8_t y2, uint8_t flag) {
-    int16_t result = 0;
-    int16_t min_x = (x2 < x1) ? (int16_t)x2 : (int16_t)x1;
-    int16_t max_x = (x2 > x1) ? (int16_t)x2 : (int16_t)x1;
-    int16_t min_y = (y2 < y1) ? (int16_t)y2 : (int16_t)y1;
-    int16_t max_y = (y2 > y1) ? (int16_t)y2 : (int16_t)y1;
-
-    if (min_x < viewport_left + 2 && viewport_left > 1) {
-        result = 1;
-    }
-    if (min_y < viewport_top + 2 && viewport_top > 1) {
-        result = 1;
-    }
-    if (max_x > viewport_right - 2 && viewport_right < (int16_t)map_size_x - 2) {
-        result = 1;
-    }
-    if (max_y > viewport_bottom - 2 && viewport_bottom < (int16_t)map_size_y - 2) {
-        result = 1;
-    }
-
-    if (result != 0) {
-        update_viewport_position(x1, y1, flag);
-    }
-    return result;
-}
-
 /* 14. call_draw_self_rect (0x09BF2)
  * Checks if single tile (a, b) requires viewport scrolling (flag = 0). */
-int16_t call_draw_self_rect(uint8_t a, uint8_t b) {
-    return check_viewport_scroll(a, b, a, b, 0);
-}
-
 /* 15. scroll_viewport_by_direction (0x09C0A)
  * Moves the viewport target one step in direction_idx (0..7), scrolls if near
  * an edge, and redraws the viewport cursor. */
-int16_t scroll_viewport_by_direction(uint8_t direction_idx) {
-    int16_t old_x = viewport_target_x;
-    int16_t old_y = viewport_target_y;
-    int16_t new_x = (int16_t)(old_x + x_offsets[direction_idx]);
-    int16_t new_y = (int16_t)(old_y + y_offsets[direction_idx]);
-
-    if (check_bounds_2d((uint8_t)new_x, (uint8_t)new_y) != 0) {
-        check_viewport_scroll((uint8_t)old_x, (uint8_t)old_y, (uint8_t)old_x, (uint8_t)old_y, 1);
-        set_viewport_target((uint8_t)new_x, (uint8_t)new_y);
-        render_viewport_cursor();
-        return 1;
-    }
-    return 0;
-}
-
 /* =========================================================================
  * 16..29: Message boxes, display buffer init, unit info, key thunks, format
  * ========================================================================= */
 
-/* 16. draw_text_and_wait (0x09C7A) */
-int16_t draw_text_and_wait(uint8_t str_id, uint8_t y, uint8_t color) {
-    init_and_poll_timer(str_id, y, color);
-    return render_text_dialog(1, 0, 0);
-}
-
-/* 17. dispatch_table_2DBA (0x09C9A) */
-int16_t dispatch_table_2DBA(uint8_t index) {
-    return call_chain_0062_020E((uint8_t)seg003_dispatch_table_words[index]);
-}
-
-/* 18. show_message_box (0x09CAE) */
-int16_t show_message_box(uint8_t str_ptr, uint8_t color) {
-    display_and_wait(1);
-    dispatch_table_2DBA(str_ptr);
-    return draw_text_and_wait(color, 120, 0);
-}
-
 /* 19. setup_display_buffer (0x09CD0)
  * Clears the top bar / menu strip and optionally blits it to screen. */
-int16_t setup_display_buffer(uint8_t flag) {
+int16_t setup_display_buffer(int16_t flag) {
     if (sound_playing != 0) {
         render_text_dialog(0, 0, 0);
     } else {
@@ -606,15 +693,6 @@ int16_t setup_display_buffer(uint8_t flag) {
     return 0;
 }
 
-/* 20. init_display_and_redraw (0x09D36) */
-int16_t init_display_and_redraw(void) {
-    set_quad_2CCA(0, 0, 320, 7);
-    setup_display_buffer(0);
-    redraw_entire_map(0);
-    turn_overlay_init_display(0, 0);
-    return restore_draw_clip(0, 0, 0, 200, 320, 0);
-}
-
 /* Shared helper for show_unit_info_a/b/c (0x09D7A / 0x09DF8 / 0x09E76). */
 static void seg003_show_unit_info_common(uint8_t unit_idx, uint8_t dispatch_code) {
     uint8_t owner_nibble = (uint8_t)(Unit[unit_idx].owner & 0x0F);
@@ -630,19 +708,9 @@ static void seg003_show_unit_info_common(uint8_t unit_idx, uint8_t dispatch_code
 }
 
 /* 21. show_unit_info_a (0x09D7A) */
-int16_t show_unit_info_a(uint8_t unit_idx) {
+int16_t show_unit_info_a(int16_t unit_idx) {
     seg003_show_unit_info_common(unit_idx, 5);
     return 0;
-}
-
-/* 22. show_unit_info_b (0x09DF8) */
-void show_unit_info_b(uint8_t unit_idx) {
-    seg003_show_unit_info_common(unit_idx, 7);
-}
-
-/* 23. show_unit_info_c (0x09E76) */
-void show_unit_info_c(uint8_t unit_idx) {
-    seg003_show_unit_info_common(unit_idx, 6);
 }
 
 /* 24a. return_zero (0x09EF4) */
@@ -658,7 +726,7 @@ int16_t read_key_and_dispatch(void) {
 }
 
 /* 24c. dispatch_key_code (0x09F0A) */
-int16_t dispatch_key_code(uint8_t key_code) {
+int16_t dispatch_key_code(int16_t key_code) {
     uint16_t masked = (uint16_t)key_code & 0x7FFFu;
     crt_srand_and_rand(masked);
     return (int16_t)masked;
@@ -671,12 +739,6 @@ int16_t read_and_dispatch_key(void) {
 
 /* 25. random_in_range (0x09F22)
  * Returns a pseudo-random integer uniformly distributed in [min_val, max_val]. */
-int16_t random_in_range(int16_t min_val, int16_t max_val) {
-    int16_t random_word = rand();
-    int16_t range = (int16_t)((uint16_t)max_val - (uint16_t)min_val + 1u);
-    return (int16_t)((uint16_t)(((int32_t)range * (int32_t)random_word) >> 15) + (uint16_t)min_val);
-}
-
 /* 26. format_number_to_buf (0x09F62)
  * Appends `digit_count` zero-padded decimal digits of `value` to `buffer`. */
 static uint8_t *seg003_format_number_to_buf_16(int16_t digit_count, int16_t value, uint8_t *buffer) {
@@ -709,7 +771,7 @@ static uint8_t *seg003_format_number_to_buf_16(int16_t digit_count, int16_t valu
     return buffer;
 }
 
-uint8_t *format_number_to_buf(uint8_t digit_count, uint8_t value, uint8_t *buffer) {
+uint8_t *format_number_to_buf(int16_t digit_count, int16_t value, uint8_t *buffer) {
     return seg003_format_number_to_buf_16((int16_t)digit_count, (int16_t)value, buffer);
 }
 
@@ -728,7 +790,7 @@ static void seg003_format_string_to_buf_ptr(uint8_t *dest, const uint8_t *src) {
     }
 }
 
-uint32_t format_string_to_buffer(uint8_t dest_ptr, uint8_t dest_seg, uint8_t src_ptr, uint8_t src_seg) {
+uint32_t format_string_to_buffer(int16_t dest_ptr, int16_t dest_seg, int16_t src_ptr, int16_t src_seg) {
     uint16_t src_off = src_ptr;
     uint16_t dst_off = dest_ptr;
     uint8_t *src = dos_make_far_ptr(src_seg, src_off);
@@ -747,7 +809,7 @@ uint32_t format_string_to_buffer(uint8_t dest_ptr, uint8_t dest_seg, uint8_t src
 /* 28a. render_formatted_string (0x0A05A)
  * Expands a path/string into an 80-byte local buffer and opens/forwards it
  * with the mode word held in BX. */
-int16_t render_formatted_string(uint8_t src_ptr, uint8_t src_seg) {
+int16_t render_formatted_string(int16_t src_ptr, int16_t src_seg) {
     uint8_t formatted[80];
     uint8_t *src = dos_make_far_ptr(src_seg, src_ptr);
     seg003_format_string_to_buf_ptr(formatted, src);
@@ -774,27 +836,6 @@ int16_t fwd_0B22(uint8_t *filename) {
  * Snapshots the current timer tick into all 8 animation slots, sums total
  * animated palette entries, sets frame-skip mode (3 if > 16 else 0), and
  * stores the animation enable flag. */
-int16_t init_timer_slots(uint8_t mode) {
-    uint32_t current_tick = get_timer_count_indirect();
-    int16_t slot;
-
-    for (slot = 0; slot < 8; ++slot) {
-        seg003_timer_slot_timestamps[slot] = current_tick;
-    }
-
-    seg003_timer_palette_entry_count = 0;
-    for (slot = 0; slot < seg003_num_active_timer_slots; ++slot) {
-        seg003_timer_palette_entry_count = (int16_t)(
-            seg003_timer_palette_entry_count + (int16_t)seg003_timer_slots[slot].total_frames
-        );
-        seg003_timer_slots[slot].current_frame = 0;
-    }
-
-    seg003_timer_animation_mode = (seg003_timer_palette_entry_count <= 16) ? 0 : 3;
-    seg003_timer_animation_enabled = (int16_t)mode;
-    return seg003_timer_animation_enabled;
-}
-
 /* 31. process_timer_slots (0x0A11A)
  * Advances palette-cycling animation slots based on elapsed ticks and uploads
  * the rotated palette range to VGA hardware whenever any slot advances. */
@@ -881,7 +922,7 @@ void process_timer_slots(void) {
 /* 32. swap_video_buffers (0x0A246)
  * Copies a 96-byte scratch region between VGA offscreen offsets A000:FD50 and
  * A000:FF00 (direction != 0 copies FD50->FF00; direction == 0 copies FF00->FD50). */
-int16_t swap_video_buffers(uint8_t direction) {
+int16_t swap_video_buffers(int16_t direction) {
     if (direction != 0) {
         crt_far_memcpy(seg003_vga_scratch_a, seg003_vga_scratch_b, 96);
     } else {
@@ -981,11 +1022,6 @@ void timer_isr_handler(void) {
     seg003_chain_int08_handler(seg003_saved_int08_segment, seg003_saved_int08_offset);
 }
 
-/* 34. set_byte_0383 (0x0A3DF) */
-void set_byte_0383(int16_t value) {
-    raw_byte_0383 = (uint8_t)value;
-}
-
 /* 35. install_timer_isr (0x0A3EB)
  * Resets timer counters/dividers, saves the original INT 08h vector, installs
  * timer_isr_handler, reprograms PIT channel 0 to divisor 0x07A8 (~608.8 Hz),
@@ -1027,16 +1063,9 @@ int16_t uninstall_timer_isr(void) {
     return 0;
 }
 
-/* 37. set_word_92F6 (0x0A499) */
-int16_t set_word_92F6(uint8_t value) {
-    music_tick_flag = (uint16_t)value;
-    sound_tick_flag = 0;
-    return 0;
-}
-
 /* 38. set_mouse_callback (0x0A4AB)
  * Atomically registers or clears the periodic timer ISR callback far pointer. */
-int16_t set_mouse_callback(uint8_t callback_lo, uint8_t callback_hi) {
+int16_t set_mouse_callback(int16_t callback_lo, int16_t callback_hi) {
     uint16_t prior_flags = casm_save_flags();
     casm_cli();
 
@@ -1049,16 +1078,6 @@ int16_t set_mouse_callback(uint8_t callback_lo, uint8_t callback_hi) {
 
     casm_restore_flags(prior_flags);
     return (int16_t)seg003_timer_callback_enabled;
-}
-
-/* 39. get_timer_stack_ptr (0x0A4DB) */
-uint32_t get_timer_stack_ptr(void) {
-    return dos_relocated_address(0x1B5A, 0x0384);
-}
-
-/* 40. get_byte_0584 (0x0A4E2) */
-uint16_t get_byte_0584(void) {
-    return (uint16_t)raw_byte_0584;
 }
 
 /* =========================================================================
@@ -1134,11 +1153,6 @@ int16_t clip_rect_to_viewport(
     return 0;
 }
 
-/* 43. get_cursor_buf_ptr (0x0A586) */
-uint32_t get_cursor_buf_ptr(void) {
-    return dos_relocated_address(0x1B5A, 0x05CC);
-}
-
 /* =========================================================================
  * 44..66: Mouse driver (INT 33h), software cursor sprite engine, input poll
  * ========================================================================= */
@@ -1181,7 +1195,7 @@ int16_t hide_mouse_cursor(void) {
 /* 46. init_mouse_driver (0x0A60C)
  * Configures video mode, probes INT 33h mouse driver presence/sensitivity,
  * sets coordinate shift factors, and installs custom VGA cursor hooks. */
-int16_t init_mouse_driver(uint8_t use_mouse, uint8_t video_mode) {
+int16_t init_mouse_driver(int16_t use_mouse, int16_t video_mode) {
     int16_t detected = 0;
     uint16_t int33_seg = 0;
     uint16_t int33_off = 0;
@@ -1263,11 +1277,6 @@ int16_t init_mouse_driver(uint8_t use_mouse, uint8_t video_mode) {
 
 /* 47. set_color_nibbles (0x0A759)
  * Stores cursor hotspot/nibble offsets (masked to 0..15) in DS:0x0590/0x0592. */
-void set_color_nibbles(uint8_t first, uint8_t second) {
-    cursor_nibble_0590 = (uint16_t)(first & 0x0Fu);
-    cursor_nibble_0592 = (uint16_t)(second & 0x0Fu);
-}
-
 /* 48. wait_timer_tick (0x0A772)
  * Waits until the BIOS 18.2 Hz tick counter at 0040:006C changes. */
 void wait_timer_tick(void) {
@@ -1415,14 +1424,6 @@ int16_t get_cursor_position(int16_t *out_x, int16_t *out_y) {
     *out_x = (int16_t)cur_x;
     *out_y = (int16_t)cur_y;
     return (int16_t)(buttons | (uint16_t)cursor_button_mask);
-}
-
-/* 55. poll_mouse_button (0x0A94E) */
-int16_t poll_mouse_button(void) {
-    if (turn_processing != 0 && mouse_capture_busy[0] == 0) {
-        enable_mouse_capture();
-    }
-    return 0;
 }
 
 /* 56. update_cursor_sprite (0x0A962)
@@ -1587,7 +1588,7 @@ static void seg003_set_far_ptr_05AE_16(uint16_t far_ptr_lo, uint16_t far_ptr_hi,
     seg003_cursor_scanline_stride = stride;
 }
 
-int16_t set_far_ptr_05AE(uint8_t far_ptr_lo, uint8_t far_ptr_hi, uint8_t extra) {
+int16_t set_far_ptr_05AE(int16_t far_ptr_lo, int16_t far_ptr_hi, int16_t extra) {
     seg003_set_far_ptr_05AE_16((uint16_t)far_ptr_lo, (uint16_t)far_ptr_hi, (uint16_t)extra);
     return 0;
 }
@@ -1608,7 +1609,7 @@ static void seg003_set_draw_rect_16(int16_t left, int16_t top, int16_t right, in
     );
 }
 
-int16_t set_draw_rect(uint8_t left, uint8_t top, uint8_t right, uint8_t bottom) {
+int16_t set_draw_rect(int16_t left, int16_t top, int16_t right, int16_t bottom) {
     seg003_set_draw_rect_16((int16_t)left, (int16_t)top, (int16_t)right, (int16_t)bottom);
     return 0;
 }
@@ -1622,7 +1623,7 @@ static void seg003_set_draw_origin_16(int16_t x, int16_t y) {
     seg003_cursor_buffer_start = (uint16_t)(linear + seg003_cursor_save_buffer_offset);
 }
 
-int16_t set_draw_origin(uint8_t x, uint8_t y) {
+int16_t set_draw_origin(int16_t x, int16_t y) {
     seg003_set_draw_origin_16((int16_t)x, (int16_t)y);
     return 0;
 }
@@ -1901,7 +1902,7 @@ static void seg003_upload_vga_palette_ptr(const uint8_t *palette) {
     palette_update_active = 0;
 }
 
-int16_t upload_vga_palette(uint8_t palette_ptr_lo, uint8_t palette_ptr_hi) {
+int16_t upload_vga_palette(int16_t palette_ptr_lo, int16_t palette_ptr_hi) {
     const uint8_t *palette = dos_make_far_ptr((uint16_t)palette_ptr_hi, (uint16_t)palette_ptr_lo);
     seg003_upload_vga_palette_ptr(palette);
     return 0;
@@ -2005,29 +2006,13 @@ static int16_t seg003_translate_scancode_i16(int16_t scancode) {
     }
 }
 
-int16_t translate_scancode_to_ascii(uint8_t scancode) {
+int16_t translate_scancode_to_ascii(int16_t scancode) {
     return seg003_translate_scancode_i16((int16_t)scancode);
 }
 
 /* =========================================================================
  * 71..81: String newline helpers, buffered/direct file I/O, path manipulation
  * ========================================================================= */
-
-/* 71. find_and_truncate_at_newline (0x0AFBE) */
-uint8_t *find_and_truncate_at_newline(uint8_t *text) {
-    uint8_t *match = crt_far_strrchr(text, '\n');
-    if (match != 0) {
-        match[0] = 0;
-    }
-    return match;
-}
-
-/* 72. append_newline_to_string (0x0AFEC) */
-void append_newline_to_string(uint8_t *text) {
-    uint16_t len = crt_far_strlen_and_helpers(text);
-    text[len] = '\n';
-    text[len + 1u] = 0;
-}
 
 /* 73a. write_to_file_handle (0x0B01E)
  * Reads `item_count * count` bytes from `stream` into the far buffer
@@ -2222,29 +2207,16 @@ int16_t print_string_chars(void) {
 /* 76. append_file_extension (0x0B32E)
  * If `name` does not already contain '.', appends "." and `extension`, then
  * uppercases the resulting filename in place. */
-void append_file_extension(
-    uint16_t extension_offset,
-    uint16_t extension_segment,
-    uint16_t name_offset,
-    uint16_t name_segment
-) {
-    if (extension_find_character(name_offset, name_segment, '.') == 0) {
-        extension_append_separator(name_offset, name_segment, seg003_file_extension_separator);
-        extension_append_words(name_offset, name_segment, extension_offset, extension_segment);
-    }
-    extension_uppercase_words(name_offset, name_segment);
-}
-
 /* 77. build_file_path_string (0x0B37C)
  * Copies directory (`dst`) to output (`ext`) if distinct, truncates at any '.',
  * appends "\\" and filename (`src`), and uppercases the result. */
 int16_t build_file_path_string(
-    uint8_t src_off,
-    uint8_t src_seg,
-    uint8_t dst_off,
-    uint8_t dst_seg,
-    uint8_t ext_off,
-    uint8_t ext_seg
+    int16_t src_off,
+    int16_t src_seg,
+    int16_t dst_off,
+    int16_t dst_seg,
+    int16_t ext_off,
+    int16_t ext_seg
 ) {
     uint8_t *filename = dos_make_far_ptr((uint16_t)src_seg, (uint16_t)src_off);
     uint8_t *directory = dos_make_far_ptr((uint16_t)dst_seg, (uint16_t)dst_off);
@@ -2269,44 +2241,9 @@ int16_t build_file_path_string(
 /* 78. extract_filename_from_path (0x0B3F4)
  * Extracts the basename after the last '\\' (or whole path if none), copies
  * to `dst`, uppercases `dst`, and returns `dst`. */
-uint8_t *extract_filename_from_path(uint8_t *src, uint8_t *dst) {
-    uint8_t buffer[82];
-    uint8_t *match;
-
-    crt_copy_far_string(buffer, src);
-    match = crt_far_strrchr(buffer, '\\');
-    if (match != 0) {
-        ++match;
-    } else {
-        match = buffer;
-    }
-    crt_copy_far_string(dst, match);
-    crt_far_strupr(dst);
-    return dst;
-}
-
 /* 79. extract_directory_from_path (0x0B45E)
  * Extracts the directory prefix up to the last '\\' (preserving a trailing '\\'),
  * copies to `dst`, uppercases `dst`, and returns `dst`. */
-uint8_t *extract_directory_from_path(uint8_t *src, uint8_t *dst) {
-    uint8_t buffer[82];
-    uint8_t *match;
-
-    crt_copy_far_string(buffer, src);
-    match = crt_far_strrchr(buffer, '\\');
-    if (match != 0) {
-        if (match[1] != 0) {
-            match[0] = 0;
-        }
-        crt_copy_far_string(dst, buffer);
-        match[0] = '\\';
-    } else {
-        crt_copy_far_string(dst, buffer);
-    }
-    crt_far_strupr(dst);
-    return dst;
-}
-
 /* 80. build_path_with_trailing_slash (0x0B4E4)
  * Copies `directory`, ensures a trailing '\\', appends `filename`, uppercases
  * `destination`, and returns `destination`. */
@@ -2349,7 +2286,7 @@ void strip_leading_whitespace(uint8_t *text) {
  * Renders cursor sprite `sprite_index` into a 17x17 transparent buffer, scans
  * the sentinel column 0 and row 16 to detect the cursor hotspot, and blits the
  * 16x16 cursor mask to DS:0x06D4 (updating cursor visibility/hotspot if moved). */
-int16_t render_cursor_to_buffer(uint8_t sprite_index, uint8_t cursor_seg, uint8_t cursor_off) {
+int16_t render_cursor_to_buffer(int16_t sprite_index, int16_t cursor_seg, int16_t cursor_off) {
     uint8_t buffer[17 * 17];
     struct Seg003SurfaceDesc local_surface;
     int16_t last_row = 0;
@@ -2448,10 +2385,10 @@ int16_t load_and_draw_image(
  * computes the sprite center from its 12-byte table header, and updates the
  * cursor mask buffer at DS:0x06D4. */
 int16_t render_sprite_with_shadow(
-    uint8_t sprite_index,
-    uint8_t shadow_flag,
-    uint8_t sprite_off,
-    uint8_t sprite_seg
+    int16_t sprite_index,
+    int16_t shadow_flag,
+    int16_t sprite_off,
+    int16_t sprite_seg
 ) {
     uint8_t pixel_buffer[256];
     struct Seg003SurfaceDesc local_surface;
@@ -2537,11 +2474,11 @@ uint16_t blit_rect_between_buffers(
     uint16_t start_row,
     uint16_t start_offset,
     uint16_t row_count,
-    uint8_t destination_descriptor_word,
+    int16_t destination_descriptor_word,
     uint16_t destination_stride,
     uint16_t destination_base_offset,
     uint16_t destination_base_segment,
-    uint8_t source_descriptor_word,
+    int16_t source_descriptor_word,
     uint16_t source_stride,
     uint16_t source_base_offset,
     uint16_t source_base_segment
@@ -2637,12 +2574,12 @@ int16_t fill_rect_solid(
     int16_t x,
     int16_t y,
     int16_t fill_width,
-    uint8_t color,
-    uint8_t height,
-    uint8_t surface_height,
-    uint8_t stride,
-    uint8_t buffer_offset,
-    uint8_t buffer_segment
+    int16_t color,
+    int16_t height,
+    int16_t surface_height,
+    int16_t stride,
+    int16_t buffer_offset,
+    int16_t buffer_segment
 ) {
     return seg003_fill_rect_solid_16(
         x,
@@ -2668,11 +2605,11 @@ uint16_t copy_huge_memory_block(
     uint16_t row_count,
     uint16_t row_bytes,
     uint16_t destination_row,
-    uint8_t destination_descriptor_word,
+    int16_t destination_descriptor_word,
     uint16_t destination_stride,
     uint16_t destination_base_offset,
     uint16_t destination_base_segment,
-    uint8_t source_descriptor_word,
+    int16_t source_descriptor_word,
     uint16_t source_stride,
     uint16_t source_base_offset,
     uint16_t source_base_segment
@@ -2943,16 +2880,16 @@ int16_t draw_rect_outline(
  * Scans a rectangular region of pixels and replaces every pixel equal to
  * `old_color` with `new_color` (used for nationality sprite recoloring). */
 int16_t replace_color_in_sprite(
-    uint8_t x,
-    uint8_t y,
-    uint8_t width,
-    uint8_t new_color,
-    uint8_t old_color,
-    uint8_t height,
-    uint8_t surface_width,
-    uint8_t pitch,
-    uint8_t data_off,
-    uint8_t data_seg
+    int16_t x,
+    int16_t y,
+    int16_t width,
+    int16_t new_color,
+    int16_t old_color,
+    int16_t height,
+    int16_t surface_width,
+    int16_t pitch,
+    int16_t data_off,
+    int16_t data_seg
 ) {
     int16_t desc[4];
     uint32_t addr;
@@ -2993,11 +2930,11 @@ int16_t replace_color_in_sprite(
  * `record_count` records of `record_size` bytes from the array descriptor,
  * and returns the allocated slot index (0..9) or -1 on failure. */
 int16_t find_free_save_slot_and_write(
-    uint8_t array_x,
-    uint8_t first_record,
-    uint8_t array_descriptor,
-    uint8_t record_count,
-    uint8_t record_size
+    int16_t array_x,
+    int16_t first_record,
+    int16_t array_descriptor,
+    int16_t record_count,
+    int16_t record_size
 ) {
     uint8_t filename[40];
     int16_t selected_slot = -1;
@@ -3059,13 +2996,13 @@ int16_t find_free_save_slot_and_write(
  * `record_size` bytes into the array descriptor, closes the stream, and
  * releases/deletes the slot file unless `preserve_empty_slot` is nonzero. */
 int16_t read_save_slot_records(
-    uint8_t save_slot,
-    uint8_t preserve_empty_slot,
-    uint8_t array_descriptor,
-    uint8_t record_count,
-    uint8_t record_size,
-    uint8_t buf_off,
-    uint8_t buf_seg
+    int16_t save_slot,
+    int16_t preserve_empty_slot,
+    int16_t array_descriptor,
+    int16_t record_count,
+    int16_t record_size,
+    int16_t buf_off,
+    int16_t buf_seg
 ) {
     uint8_t filename[40];
     struct CrtStream *stream;
@@ -3113,20 +3050,20 @@ int16_t read_save_slot_records(
  * Fills a destination rectangle (dest_x, dest_y, dest_width, dest_height) by
  * tiling a repeating source pattern aligned to (pattern_x, pattern_y). */
 int16_t blit_tiled_region(
-    uint8_t source_seg,
-    uint8_t source_off,
-    uint8_t source_aux_seg,
-    uint8_t source_aux_off,
-    uint8_t tile_height,
-    uint8_t tile_width,
-    uint8_t source_x,
-    uint8_t source_y,
-    uint8_t dest_x,
-    uint8_t dest_y,
-    uint8_t dest_width,
-    uint8_t dest_height,
-    uint8_t pattern_x,
-    uint8_t pattern_y
+    int16_t source_seg,
+    int16_t source_off,
+    int16_t source_aux_seg,
+    int16_t source_aux_off,
+    int16_t tile_height,
+    int16_t tile_width,
+    int16_t source_x,
+    int16_t source_y,
+    int16_t dest_x,
+    int16_t dest_y,
+    int16_t dest_width,
+    int16_t dest_height,
+    int16_t pattern_x,
+    int16_t pattern_y
 ) {
     int16_t pat_h = (int16_t)tile_height;
     int16_t pat_w = (int16_t)tile_width;
@@ -3236,7 +3173,12 @@ uint16_t parse_numeric_string(void) {
 
 /* 100. get_timer_count_indirect (0x0C0C6) */
 uint32_t get_timer_count_indirect(void) {
+#ifdef NATIVE39_BUILD
+    extern uint32_t dos_hal_pit_ticks(void);
+    return dos_hal_pit_ticks();
+#else
     return timer_counter_ptr->ticks;
+#endif
 }
 
 /* 101. get_bios_timer_count (0x0C0D2) */
@@ -3252,14 +3194,6 @@ uint32_t get_vsync_timer_count(void) {
 /* 103. get_game_timer_count (0x0C0EA) */
 uint32_t get_game_timer_count(void) {
     return ((uint32_t)timer_tick_hi << 16) | (uint32_t)timer_tick_lo;
-}
-
-/* 104. process_pending_events (0x0C0F2) */
-void process_pending_events(void) {
-    install_timer_isr();
-    process_music_tick();
-    init_interrupt_vectors();
-    uninstall_timer_isr();
 }
 
 /* 105. set_pit_divisor (0x0C108)
@@ -3407,20 +3341,22 @@ static int16_t seg003_render_font_string_impl(
 }
 
 int16_t render_font_string(
-    uint8_t render_x,
-    uint8_t render_y,
-    uint8_t descriptor,
-    uint8_t spacing,
-    uint8_t dest_off,
-    uint8_t dest_seg,
-    uint8_t str_off,
-    uint8_t str_seg
+    int16_t render_x,
+    int16_t render_y,
+    int16_t descriptor,
+    int16_t spacing,
+    int16_t dest_off,
+    int16_t dest_seg,
+    int16_t str_off,
+    int16_t str_seg
 ) {
-    (void)descriptor;
+    int16_t *desc_ptr = (descriptor != 0)
+        ? (int16_t *)(void *)dos_make_far_ptr(dos_get_ds(), (uint16_t)descriptor)
+        : seg003_reg_descriptor;
     return seg003_render_font_string_impl(
         (int16_t)render_x,
         (int16_t)render_y,
-        seg003_reg_descriptor,
+        desc_ptr,
         (int16_t)spacing,
         dos_make_far_ptr((uint16_t)dest_seg, (uint16_t)dest_off),
         dos_make_far_ptr((uint16_t)str_seg, (uint16_t)str_off)
@@ -3457,11 +3393,11 @@ static int16_t seg003_calc_string_pixel_width_impl(
 }
 
 int16_t calc_string_pixel_width(
-    uint8_t spacing,
-    uint8_t str_off,
-    uint8_t str_seg,
-    uint8_t font_off,
-    uint8_t font_seg
+    int16_t spacing,
+    int16_t str_off,
+    int16_t str_seg,
+    int16_t font_off,
+    int16_t font_seg
 ) {
     return seg003_calc_string_pixel_width_impl(
         (int16_t)spacing,
@@ -3517,10 +3453,10 @@ static void seg003_set_vga_palette_range_impl(
 }
 
 int16_t set_vga_palette_range(
-    uint8_t start_index,
-    uint8_t color_count,
-    uint8_t pal_off,
-    uint8_t pal_seg
+    int16_t start_index,
+    int16_t color_count,
+    int16_t pal_off,
+    int16_t pal_seg
 ) {
     seg003_set_vga_palette_range_impl(
         (uint16_t)start_index,
@@ -3698,20 +3634,22 @@ static int16_t seg003_draw_sprite_clipped_impl(
 }
 
 int16_t draw_sprite_clipped(
-    uint8_t sprite_index,
-    uint8_t x_pos,
-    uint8_t buffer_desc,
-    uint8_t y_pos,
-    uint8_t dest_off,
-    uint8_t dest_seg
+    int16_t sprite_index,
+    int16_t x_pos,
+    int16_t buffer_desc,
+    int16_t y_pos,
+    int16_t dest_off,
+    int16_t dest_seg
 ) {
     struct Seg003SurfaceDesc surface;
-    (void)buffer_desc;
-    if (seg003_reg_descriptor != 0) {
-        surface.height = (uint16_t)seg003_reg_descriptor[0];
-        surface.stride = (uint16_t)seg003_reg_descriptor[1];
-        surface.data_offset = (uint16_t)seg003_reg_descriptor[2];
-        surface.data_segment = (uint16_t)seg003_reg_descriptor[3];
+    const int16_t *desc_ptr = (buffer_desc != 0)
+        ? (const int16_t *)(const void *)dos_make_far_ptr(dos_get_ds(), (uint16_t)buffer_desc)
+        : seg003_reg_descriptor;
+    if (desc_ptr != 0) {
+        surface.height = (uint16_t)desc_ptr[0];
+        surface.stride = (uint16_t)desc_ptr[1];
+        surface.data_offset = (uint16_t)desc_ptr[2];
+        surface.data_segment = (uint16_t)desc_ptr[3];
     } else {
         surface = seg003_back_surface;
     }
@@ -3940,21 +3878,23 @@ static int16_t seg003_draw_sprite_scaled_impl(
 }
 
 int16_t draw_sprite_scaled(
-    uint8_t sprite_index,
-    uint8_t x_pos,
-    uint8_t buffer_desc,
-    uint8_t scale_pct,
-    uint8_t y_pos,
-    uint8_t dest_off,
-    uint8_t dest_seg
+    int16_t sprite_index,
+    int16_t x_pos,
+    int16_t buffer_desc,
+    int16_t scale_pct,
+    int16_t y_pos,
+    int16_t dest_off,
+    int16_t dest_seg
 ) {
     struct Seg003SurfaceDesc surface;
-    (void)buffer_desc;
-    if (seg003_reg_descriptor != 0) {
-        surface.height = (uint16_t)seg003_reg_descriptor[0];
-        surface.stride = (uint16_t)seg003_reg_descriptor[1];
-        surface.data_offset = (uint16_t)seg003_reg_descriptor[2];
-        surface.data_segment = (uint16_t)seg003_reg_descriptor[3];
+    const int16_t *desc_ptr = (buffer_desc != 0)
+        ? (const int16_t *)(const void *)dos_make_far_ptr(dos_get_ds(), (uint16_t)buffer_desc)
+        : seg003_reg_descriptor;
+    if (desc_ptr != 0) {
+        surface.height = (uint16_t)desc_ptr[0];
+        surface.stride = (uint16_t)desc_ptr[1];
+        surface.data_offset = (uint16_t)desc_ptr[2];
+        surface.data_segment = (uint16_t)desc_ptr[3];
     } else {
         surface = seg003_back_surface;
     }
@@ -3968,3 +3908,3539 @@ int16_t draw_sprite_scaled(
         (uint16_t)dest_seg
     );
 }
+
+
+#endif /* __CASM__ */
+
+/* ── find_nth_active_colony.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09798 size=72 locals="colony_index, matched_rank, result" */
+int16_t find_nth_active_colony(int16_t rank) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ int16_t colony_index;
+  /* @casm loc=stack */ int16_t matched_rank;
+  /* @casm loc=stack */ int16_t result;
+  /* @casm loc=ax */ int16_t initial;
+  /* @casm loc=ax */ int16_t requested;
+  result = -2;
+  initial = -1;
+  matched_rank = initial;
+  colony_index = initial;
+  goto scan_test;
+scan_loop:
+  if (colony_index >= 49) goto finish;
+  if (/* @casm form=or */ check_unit_buildable(colony_index) == 0) goto next_colony;
+  requested = rank;
+  /* @casm form=inc */ ++matched_rank;
+  if (/* @casm form=dir-rm */ matched_rank != requested) goto next_colony;
+  result = colony_index;
+next_colony:
+  /* @casm form=inc */ ++colony_index;
+scan_test:
+  if (result < -1) goto scan_loop;
+finish:
+  /* @casm pad=nop */ return result;
+}
+
+/* ── init_production_cache.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x097E0 size=28 note="Init production cache: tile bonuses, entity grid, worker assignment, unit scores." no-prologue */
+void init_production_cache(void)
+#else
+int16_t init_production_cache(void)
+#endif
+{
+  build_tile_bonus_cache();
+  clear_colony_entity_grid();
+  reassign_unassigned_workers();
+  scored_unit_count = count_scored_units_at_colony();
+  /* @casm loc=ax form=sub-zero */
+  int16_t initial = 0;
+  production_cache_scratch_a = initial;
+  production_cache_scratch_b = initial;
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+#ifdef __CASM__
+<include>../routines/run_census_and_plan.casm</include>
+#endif
+
+/* ── init_colony_state_full.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09806 size=10 note="Full init: production cache + census + AI resource plan." no-prologue */
+void init_colony_state_full(void)
+#else
+int16_t init_colony_state_full(void)
+#endif
+{
+  init_production_cache();
+  run_census_and_plan();
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+
+/* ── get_nation_bit_flag.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09810 seg=0x0981 size=62 save-regs=si note="Tests a bit in per-nation bitmap (stride 316, base DS:0x880F)." */
+int16_t get_nation_bit_flag(int16_t nation_id, int16_t bit_index) {
+  if (bit_index < 0) {
+    return 1;
+  }
+  if (nation_id >= 4) {
+    /* @casm form=sub-zero pad=nop */
+    return 0;
+  }
+  /* @casm loc=bx */
+  int16_t byte_index;
+  /* @casm loc=al */
+  uint8_t flags = (/* @casm form=imul loc=si */ Nation[nation_id]).father_flag_bytes[(byte_index = bit_index >> 3)];
+  /* @casm loc=cl */
+  uint8_t shift = (uint8_t)bit_index;
+  shift &= 7;
+  /* @casm loc=dx */
+  int16_t mask = 1 << shift;
+  flags &= (uint8_t)mask;
+  /* @casm pad=nop */
+  return flags;
+}
+
+/* ── draw_rect_scaled_4x.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0984E size=50 locals="slot_02, slot_04" note="Draws a 4x4 scaled rectangle at (x*4, y*4) using color." */
+int16_t draw_rect_scaled_4x(int16_t x, int16_t y, uint8_t color) {
+  /* @casm save=none */
+  /* @casm loc=ax */
+  int16_t scaled_y = y << 2;
+  return /* @casm order=rtl */ fill_rect_register_entry(x << 2, scaled_y, 4, color, 4,
+      primary_clip_height, primary_clip_stride, primary_clip_offset, primary_clip_segment);
+}
+
+/* ── draw_pixel_1x1.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09880 size=42 note="Draw 1x1 pixel via primary clip rect." */
+int16_t draw_pixel_1x1(int16_t x, int16_t y, uint8_t color) {
+  /* @casm pad=nop */
+  return fill_rect_register_entry(x, y, 1, color, 1,
+      primary_clip_height, primary_clip_stride, primary_clip_offset, primary_clip_segment);
+}
+
+/* ── draw_sprite_to_offscreen.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x098AA seg=0x0984 size=64 note="Draw sprite to offscreen buffer with clip restore." */
+void draw_sprite_to_offscreen(int16_t x, uint8_t color)
+#else
+int16_t draw_sprite_to_offscreen(int16_t x, int16_t color)
+#endif
+{
+  fill_rect_register_entry(x + 315, 197, 1, color, 3,
+      screen_height, screen_width, back_buffer_offset, back_buffer_segment);
+  restore_draw_clip(315, 197, 315, 3, 5, 197);
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── draw_fill_offscreen.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x098EA seg=0x0984 size=62 note="Fill offscreen buffer at fixed position with clip restore." */
+int16_t draw_fill_offscreen(uint8_t color) {
+  fill_rect_register_entry(315, 197, 5, color, 3,
+      screen_height, screen_width, back_buffer_offset, back_buffer_segment);
+  /* @casm pad=nop */
+  return restore_draw_clip(315, 197, 315, 3, 5, 197);
+}
+
+/* ── set_viewport_target.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09928 size=34 */
+void set_viewport_target(int16_t x, int16_t y)
+#else
+int16_t set_viewport_target(int16_t x, int16_t y)
+#endif
+{
+  if (/* @casm form=or */ (/* @casm form=reset-sp */ check_bounds_2d(x, y)) != 0) {
+    viewport_target_x = x;
+    viewport_target_y = y;
+  }
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── render_viewport_cursor.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0994A size=404 locals="int16_t pixel_x, int16_t unused_04, int16_t pixel_y, int16_t unused_08, int16_t unused_0a, int16_t unused_0c, int16_t unused_0e" compact=v2 note="Render viewport cursor sprite at target position." */
+void render_viewport_cursor(void)
+#else
+int16_t render_viewport_cursor(void)
+#endif
+{
+  /* @casm frame=enter save=none */
+  /* @casm loc=stack */ int16_t pixel_x;
+  /* @casm loc=stack */ int16_t pixel_y;
+  viewport_cursor_visibility = (uint16_t)(viewport_cursor_visibility < 1u);
+  if (viewport_cursor_game_mode == 0) {
+    /* @casm loc=bx */
+    int16_t unit_off = /* @casm form=imul */ active_unit * 28;
+    /* @casm loc=ax */
+    uint16_t unit_y = desu_unit_x[unit_off + 1];
+    (/* @casm order=rtl */ set_viewport_target(
+        (int16_t)(uint16_t)desu_unit_x[unit_off],
+        (int16_t)unit_y));
+  }
+  if (turn_display_word != 0) {
+    refresh_viewport_overlay(1);
+  }
+  if (/* @casm form=or */ check_viewport_bounds_far(viewport_target_x, viewport_target_y) != 0) {
+    int16_t nation = unit_render_show_all != 0 ? -1 : unit_render_view_nation;
+    (/* @casm order=rtl */ draw_viewport_cursor_overlay(
+        viewport_target_x, viewport_target_y, 1, 1, 1,
+        nation, viewport_cursor_visibility));
+  }
+  {
+    /* @casm loc=ax */
+    int16_t tx = viewport_target_x;
+    /* @casm branch=near form=dir-rm */
+    if (viewport_left > tx) goto done;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t right_edge = (int16_t)scroll_x + viewport_left;
+    /* @casm branch=near */
+    if (right_edge <= viewport_target_x) goto done;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t ty = viewport_target_y;
+    /* @casm branch=near form=dir-rm */
+    if (viewport_top > ty) goto done;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t bottom_edge = viewport_top + (int16_t)scroll_y;
+    /* @casm branch=near */
+    if (bottom_edge <= viewport_target_y) goto done;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t rd_tmp = viewport_target_y - viewport_top;
+    /* @casm loc=cx */
+    int16_t row_delta = rd_tmp;
+    /* @casm loc=ax */
+    int16_t px = (viewport_target_x - viewport_left + cursor_grid_offset_x) * animation_tile_width;
+    pixel_x = px;
+    /* @casm loc=dx */
+    int16_t px_tmp = px;
+    /* @casm loc=ax */
+    int16_t py_in = row_delta + cursor_grid_offset_y;
+    /* @casm loc=cx */
+    int16_t saved_px = px_tmp;
+    /* @casm loc=ax */
+    int16_t py = py_in * animation_tile_height;
+    pixel_y = py;
+    /* @casm loc=dx */
+    int16_t src_row = py;
+    /* @casm loc=ax */
+    int16_t dst_row = py + 8;
+    /* @casm loc=ax */
+    uint16_t src_off = (uint16_t)saved_px;
+    /* @casm loc=bx */
+    uint16_t dst_off = (uint16_t)saved_px;
+    (/* @casm stage=after-push order=rtl */ copy_huge_memory_block(
+        dst_off, (uint16_t)src_row, src_off,
+        (uint16_t)animation_tile_height, (uint16_t)animation_tile_width,
+        (uint16_t)dst_row,
+        (int16_t)screen_height, screen_width, back_buffer_offset, back_buffer_segment,
+        (int16_t)viewport_src_surface_height, viewport_src_surface_stride,
+        viewport_src_surface_offset, viewport_src_surface_segment));
+  }
+  if (viewport_cursor_game_mode == 0) {
+    update_cursor_toggle_overlay((uint16_t)(viewport_cursor_visibility < 1u));
+  } else {
+    (/* @casm order=rtl */ animation_refresh_tiles(viewport_target_x, viewport_target_y, 1, 1));
+  }
+  if (viewport_cursor_game_mode != 0 && viewport_cursor_visibility != 0) {
+    /* @casm loc=ax */
+    int16_t py_cur = pixel_y;
+    /* @casm loc=ax */
+    int16_t sp_idx = viewport_cursor_zoom + 19;
+    /* @casm loc=dx */
+    int16_t px_cur = pixel_x;
+    /* @casm loc=bx form=lea */
+    int16_t surf_ptr = (int16_t)(uint16_t)&screen_height;
+    (/* @casm stage=after-push order=rtl */ draw_sprite_clipped(
+        sp_idx, px_cur, surf_ptr,
+        py_cur + 8, sprite_resource_offset, sprite_resource_segment));
+  }
+  {
+    /* @casm loc=ax */
+    int16_t py_out = pixel_y + 8;
+    (/* @casm stage=after-push order=rtl */ turn_present_display_rect(
+        pixel_x, py_out, pixel_x,
+        animation_tile_height, animation_tile_width, py_out));
+  }
+done:
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+#endif
+
+/* ── update_viewport_position.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x09ADE size=94 note="Validate and update viewport position with cursor rendering." */
+void update_viewport_position(int16_t x, int16_t y, int16_t flag)
+#else
+int16_t update_viewport_position(int16_t x, int16_t y, int16_t flag)
+#endif
+{
+  if (/* @casm form=or */ (/* @casm form=reset-sp */ check_bounds_2d(x, y)) == 0) goto done;
+  if (viewport_cursor_game_mode != 1) goto save_target;
+  if (flag == 0) goto change_target;
+  if (viewport_cursor_visibility == 0) goto change_target;
+  render_viewport_cursor();
+change_target:
+  (/* @casm form=reset-sp */ set_viewport_target(x, y));
+  if (flag == 0) goto save_target;
+  viewport_cursor_visibility = 0;
+  render_viewport_cursor();
+save_target:
+  turn_viewport_cache_x = (uint16_t)x;
+  turn_viewport_cache_y = (uint16_t)y;
+  (/* @casm form=reset-sp */ redraw_entire_map(1));
+done:
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+#endif
+
+/* ── check_viewport_scroll.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09B3C seg=0x0984 size=182 locals="result, scratch, min_y, max_x, max_y" note="Check if viewport scroll needed, update if so." */
+int16_t check_viewport_scroll(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t flag) {
+  int16_t result = 0;
+  int16_t min_y, max_x, max_y;
+  {
+
+    /* @casm loc=ax */
+    int16_t min_x = x2;
+    if (min_x > x1) {
+      min_x = x1;
+    }
+    /* @casm loc=cx */
+    int16_t coordinate = x2;
+    if (coordinate < x1) {
+      coordinate = x1;
+    }
+
+    max_x = coordinate;
+    coordinate = y2;
+    if (coordinate > y1) {
+      coordinate = y1;
+    }
+
+    min_y = coordinate;
+    coordinate = y2;
+    if (coordinate < y1) {
+      coordinate = y1;
+    }
+
+    max_y = coordinate;
+    coordinate = viewport_left;
+    /* @casm form=inc */
+    ++coordinate;
+    /* @casm form=inc */
+    ++coordinate;
+    if (min_x < coordinate && viewport_left > 1) {
+      result = 1;
+    }
+  }
+  {
+    /* @casm loc=ax */
+    int16_t edge = viewport_top;
+    /* @casm form=inc */
+    ++edge;
+    /* @casm form=inc */
+    ++edge;
+    if (edge > min_y && viewport_top > 1) {
+      result = 1;
+    }
+    edge = viewport_right;
+    /* @casm form=dec */
+    --edge;
+    /* @casm form=dec */
+    --edge;
+    if (edge < max_x) {
+      edge = map_size_x;
+      /* @casm form=dec */
+      --edge;
+      /* @casm form=dec */
+      --edge;
+      if (edge > viewport_right) {
+        result = 1;
+      }
+    }
+    edge = viewport_bottom;
+    /* @casm form=dec */
+    --edge;
+    /* @casm form=dec */
+    --edge;
+    if (edge < max_y) {
+      edge = map_size_y;
+      /* @casm form=dec */
+      --edge;
+      /* @casm form=dec */
+      --edge;
+      if (edge > viewport_bottom) {
+        result = 1;
+      }
+    }
+  }
+  if (result != 0) {
+
+    update_viewport_position(x1, y1, flag);
+  }
+  return result;
+}
+
+/* ── call_draw_self_rect.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09BF2 size=24 */
+void call_draw_self_rect(int16_t a, int16_t b)
+#else
+int16_t call_draw_self_rect(int16_t a, int16_t b)
+#endif
+{
+  check_viewport_scroll(a, b, a, b, 0);
+  /* @casm pad=nop */
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── scroll_viewport_by_direction.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09C0A size=112 locals="valid, old_x, old_y, new_x, new_y" note="Scroll viewport by direction delta, validate and render." */
+void scroll_viewport_by_direction(int16_t direction_idx)
+#else
+int16_t scroll_viewport_by_direction(int16_t direction_idx)
+#endif
+{
+  /* @casm loc=stack */ int16_t valid;
+  /* @casm loc=stack */ int16_t old_x;
+  /* @casm loc=stack */ int16_t old_y;
+  /* @casm loc=stack */ int16_t new_x;
+  /* @casm loc=stack */ int16_t new_y;
+  valid = 1;
+  old_x = viewport_target_x;
+  /* @casm loc=cx */
+  int16_t candidate_y = viewport_target_y;
+  old_y = candidate_y;
+  /* @casm loc=dx */
+  int16_t candidate_x;
+  {
+    /* @casm loc=bx */
+    int16_t dir = direction_idx;
+    /* @casm loc=ax */
+    int16_t translated_x = x_offsets[dir];
+    translated_x += viewport_target_x;
+    new_x = translated_x;
+    candidate_x = translated_x;
+    candidate_y += y_offsets[dir];
+  }
+  new_y = candidate_y;
+  {
+    /* @casm loc=ax */
+    int16_t in_bounds = check_bounds_2d(candidate_x, candidate_y);
+    /* @casm form=or */
+    if (in_bounds == 0) {
+      valid = in_bounds;
+    }
+  }
+  if (valid != 0) {
+    check_viewport_scroll(old_x, old_y, old_x, old_y, 1);
+    set_viewport_target(new_x, new_y);
+    render_viewport_cursor();
+  }
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── draw_text_and_wait.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09C7A size=32 note="Draw text string and wait for input." */
+void draw_text_and_wait(int16_t str_id, int16_t y, int16_t color)
+#else
+int16_t draw_text_and_wait(int16_t str_id, int16_t y, int16_t color)
+#endif
+{
+  (/* @casm form=reset-sp */ init_and_poll_timer(str_id, y, color));
+#ifdef __CASM__
+  render_text_dialog(1, 0, 0);
+  return;
+#else
+  return render_text_dialog(1, 0, 0);
+#endif
+}
+
+/* ── dispatch_table_2DBA.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09C9A size=20 */
+void dispatch_table_2DBA(int16_t index)
+#else
+int16_t dispatch_table_2DBA(int16_t index)
+#endif
+{
+  (/* @casm form=reset-sp order=rtl */ call_chain_0062_020E(dispatch_table_2dba_entries[index]));
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+
+/* ── show_message_box.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09CAE size=34 note="Show message box with text and wait." */
+void show_message_box(int16_t str_ptr, int16_t color)
+#else
+int16_t show_message_box(int16_t str_ptr, int16_t color)
+#endif
+{
+  (/* @casm form=reset-sp */ display_and_wait(1));
+  (/* @casm form=reset-sp */ dispatch_table_2DBA(str_ptr));
+#ifdef __CASM__
+  draw_text_and_wait(color, 120, 0);
+  return;
+#else
+  return draw_text_and_wait(color, 120, 0);
+#endif
+}
+
+/* ── setup_display_buffer.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x09CD0 size=102 compact=v2 note="Setup display buffer or clear screen." */
+void setup_display_buffer(int16_t flag)
+#else
+int16_t setup_display_buffer(int16_t flag)
+#endif
+{
+  if (sound_playing == 0) goto clear_offscreen;
+  (/* @casm form=shared-call-reset-sp order=rtl */ render_text_dialog(0, 0, 0));
+  /* @casm pad=nop */ goto after_clear;
+clear_offscreen:
+  draw_rect_outline(-1, -1, 320, 0, 7,
+      screen_height, screen_width, back_buffer_offset, back_buffer_segment);
+  (/* @casm form=shared-call-reset-sp order=rtl */ set_display_screen_inner(display_screen_arg_pair, 0, 0, 0));
+after_clear:
+  if (flag != 0) {
+    restore_draw_clip(0, 0, 0, 7, 320, 0);
+  }
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+#endif
+
+/* ── init_display_and_redraw.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09D36 seg=0x0984 size=68 note="Initialize display and trigger full screen redraw." no-prologue */
+void init_display_and_redraw(void)
+#else
+int16_t init_display_and_redraw(void)
+#endif
+{
+  /* @casm frame=none */
+  set_quad_2CCA(0, 0, 320, 7);
+  setup_display_buffer(0);
+  redraw_entire_map(0);
+  turn_overlay_init_display(0, 0);
+  restore_draw_clip(0, 0, 0, 200, 320, 0);
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+
+/* ── show_unit_info_a.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09D7A size=126 save-regs=si note="Show unit info with dispatch code 5." */
+void show_unit_info_a(int16_t unit_idx) {
+  unit_info_display_wait(1);
+  /* @casm loc=bx form=imul */
+  uint16_t record_offset = (uint16_t)unit_idx * 28;
+  /* @casm loc=ax */
+  uint16_t saved_offset = record_offset;
+  /* @casm loc=bl */
+  uint8_t owner_byte = ((struct Unit *)(recall_unit_x_bytes + record_offset))->owner;
+  /* @casm loc=bx */
+  uint16_t nation_idx = (uint16_t)owner_byte & 15;
+  /* @casm loc=si */
+  uint16_t unit_offset = saved_offset;
+  (/* @casm stage=after-push order=rtl */ unit_info_append_text(nation_display_words[nation_idx]));
+  {
+    /* @casm loc=bx */
+    uint16_t utype = ((struct Unit *)(recall_unit_x_bytes + unit_offset))->type;
+    (/* @casm order=rtl */ unit_info_append_text(
+        (int16_t)(/* @casm form=shift-add */ UnitTypeNameRecord[utype]).name_resource_index));
+  }
+  dispatch_table_2DBA(5);
+  {
+    /* @casm loc=bx */
+    uint16_t active_nation = unit_info_nation_index_word;
+    (/* @casm order=rtl */ unit_info_append_text(unit_info_nation_text_ids[active_nation]));
+  }
+  draw_text_and_wait(1, 120, 0);
+  setup_display_buffer(1);
+  /* @casm pad=nop */ return;
+}
+#endif
+
+/* ── show_unit_info_b.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09DF8 size=126 save-regs=si note="Show unit info with dispatch code 7." */
+void show_unit_info_b(int16_t unit_idx) {
+  unit_info_display_wait(1);
+  /* @casm loc=bx form=imul */
+  uint16_t record_offset = (uint16_t)unit_idx * 28;
+  /* @casm loc=ax */
+  uint16_t saved_offset = record_offset;
+  /* @casm loc=bl */
+  uint8_t owner_byte = ((struct Unit *)(recall_unit_x_bytes + record_offset))->owner;
+  /* @casm loc=bx */
+  uint16_t nation_idx = (uint16_t)owner_byte & 15;
+  /* @casm loc=si */
+  uint16_t unit_offset = saved_offset;
+  (/* @casm stage=after-push order=rtl */ unit_info_append_text(nation_display_words[nation_idx]));
+  {
+    /* @casm loc=bx */
+    uint16_t utype = ((struct Unit *)(recall_unit_x_bytes + unit_offset))->type;
+    (/* @casm order=rtl */ unit_info_append_text(
+        (int16_t)(/* @casm form=shift-add */ UnitTypeNameRecord[utype]).name_resource_index));
+  }
+  dispatch_table_2DBA(7);
+  {
+    /* @casm loc=bx */
+    uint16_t active_nation = unit_info_nation_index_word;
+    (/* @casm order=rtl */ unit_info_append_text(unit_info_nation_text_ids[active_nation]));
+  }
+  draw_text_and_wait(1, 120, 0);
+  setup_display_buffer(1);
+  /* @casm pad=nop */ return;
+}
+
+/* ── show_unit_info_c.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09E76 size=126 save-regs=si note="Show unit info with dispatch code 6." */
+void show_unit_info_c(int16_t unit_idx) {
+  unit_info_display_wait(1);
+  /* @casm loc=bx form=imul */
+  uint16_t record_offset = (uint16_t)unit_idx * 28;
+  /* @casm loc=ax */
+  uint16_t saved_offset = record_offset;
+  /* @casm loc=bl */
+  uint8_t owner_byte = ((struct Unit *)(recall_unit_x_bytes + record_offset))->owner;
+  /* @casm loc=bx */
+  uint16_t nation_idx = (uint16_t)owner_byte & 15;
+  /* @casm loc=si */
+  uint16_t unit_offset = saved_offset;
+  (/* @casm stage=after-push order=rtl */ unit_info_append_text(nation_display_words[nation_idx]));
+  {
+    /* @casm loc=bx */
+    uint16_t utype = ((struct Unit *)(recall_unit_x_bytes + unit_offset))->type;
+    (/* @casm order=rtl */ unit_info_append_text(
+        (int16_t)(/* @casm form=shift-add */ UnitTypeNameRecord[utype]).name_resource_index));
+  }
+  dispatch_table_2DBA(6);
+  {
+    /* @casm loc=bx */
+    uint16_t active_nation = unit_info_nation_index_word;
+    (/* @casm order=rtl */ unit_info_append_text(unit_info_nation_text_ids[active_nation]));
+  }
+  draw_text_and_wait(1, 120, 0);
+  setup_display_buffer(1);
+  /* @casm pad=nop */ return;
+}
+
+#ifdef __CASM__
+<include>../routines/input_key_thunks.casm</include>
+#endif
+
+/* ── random_in_range.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x09F22 seg=0x09EF size=64 locals=4 note="Returns a random integer in [min_val, max_val]." */
+int16_t random_in_range(int16_t min_val, int16_t max_val) {
+  /* @casm loc=cx */
+  int16_t random_word = rand();
+  /* @casm loc=ax */
+  int16_t range = (/* @casm form=inc */ ((uint16_t)max_val - (uint16_t)min_val + 1));
+  /* @casm pad=nop */
+  return (int16_t)((uint16_t)(((int32_t)range * random_word) >> 15) + (uint16_t)min_val);
+}
+
+/* ── format_number_to_buf.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x09F62 seg=0x09F6 size=174 cc=far-callee reg-args="dx, ax" spill-args="digit_count, value" save-regs="di, si" locals="digit, write_index, highest_place" reg-locals="place_or_remainder=di, index_or_divisor=si" note="Formats a number into a far buffer with zero-padding." */
+uint8_t far *format_number_to_buf(int16_t digit_count, int16_t value, uint8_t far *buffer) {
+  /* @casm loc=stack */ int16_t digit;
+  /* @casm loc=stack */ int16_t write_index;
+  /* @casm loc=stack */ int16_t highest_place;
+  /* @casm loc=di */ int16_t place_or_remainder;
+  /* @casm loc=si */ int16_t index_or_divisor;
+    /* @casm loc=dx */
+    int16_t initial_count = digit_count;
+    place_or_remainder = 1;
+    /* @casm form=sub-zero */
+    index_or_divisor = 0;
+    /* @casm polarity=fallthrough-else */
+    if (initial_count <= index_or_divisor) goto padded;
+  pad_digit:;
+    /* @casm polarity=fallthrough-else */
+    if (/* @casm form=or */ index_or_divisor <= 0) goto append_digit;
+    /* @casm loc=ax */
+    int16_t ten = 10;
+    place_or_remainder = ten * place_or_remainder;
+  append_digit:;
+    crt_far_strcat(buffer, decimal_zero_padding);
+    /* @casm form=inc */
+    ++index_or_divisor;
+    /* @casm polarity=fallthrough-else */
+    if (index_or_divisor < digit_count) goto pad_digit;
+  padded:;
+    /* @casm loc=ax */
+    int16_t scratch;
+    highest_place = place_or_remainder;
+    index_or_divisor = crt_far_strlen_and_helpers(buffer);
+    index_or_divisor -= digit_count;
+    scratch = crt_far_strlen_and_helpers(buffer);
+    /* @casm polarity=fallthrough-else */
+    if ((uint16_t)scratch <= (uint16_t)index_or_divisor) goto done;
+    write_index = index_or_divisor;
+    index_or_divisor = highest_place;
+    place_or_remainder = value;
+  write_digit:;
+    /* @casm polarity=fallthrough-else */
+    if (index_or_divisor > place_or_remainder) goto next_digit;
+    scratch = place_or_remainder / index_or_divisor;
+    digit = scratch;
+    scratch = scratch * index_or_divisor;
+    place_or_remainder -= scratch;
+    buffer[write_index] += (uint8_t)digit;
+  next_digit:;
+    /* @casm loc=cx */
+    int16_t radix = 10;
+    index_or_divisor = index_or_divisor / radix;
+    scratch = crt_far_strlen_and_helpers(buffer);
+    /* @casm form=inc */
+    ++write_index;
+    /* @casm polarity=fallthrough-else */
+    if ((uint16_t)scratch > (uint16_t)write_index) goto write_digit;
+  done:;
+    /* @casm pad=nop */
+    return buffer;
+}
+#endif
+
+/* ── format_string_to_buffer.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A010 seg=0x09F6 size=74 save-regs=di,si note="Format/copy string to destination buffer." */
+uint32_t format_string_to_buffer(uint16_t dest_ptr, uint16_t dest_seg, uint16_t src_ptr, uint16_t src_seg) {
+  /* @casm loc=si */
+  uint16_t src_offset;
+  /* @casm form=dir-r */
+  src_offset = src_ptr;
+  /* @casm loc=di */
+  uint16_t dst_offset;
+  dos_set_es(src_seg);
+  if (dos_es_load8(src_offset) == 42) {
+    /* @casm form=inc */ ++src_offset;
+    /* @casm loc=ax */
+    uint16_t es_copy = dos_get_es();
+  }
+  if (format_locale_mode != 0) goto locale_copy;
+  dst_offset = dest_ptr;
+  (/* @casm form=far */ format_copy_string_words(dst_offset, dest_seg, src_offset, dos_get_es()));
+  goto done;
+locale_copy:
+  dst_offset = dest_ptr;
+  format_join_path_words(src_offset, dos_get_es(), (uint16_t)format_directory_offset, dos_get_ds(), dst_offset, dest_seg);
+done:
+  /* @casm pad=nop */ return ((uint32_t)dest_seg << 16) | dst_offset;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/render_formatted_string.casm</include>
+#endif
+
+/* ── fwd_0B22.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A098 size=12 reg-args=bx */
+int16_t fwd_0B22(uint8_t *filename) {
+  /* @casm pad=nop */
+  return check_file_exists(filename);
+}
+#endif
+
+/* ── init_timer_slots.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A0A4 size=118 locals="uint32_t current_tick, int16_t slot_06" note="Initializes 8 timer slots and sets timer mode." */
+void init_timer_slots(int16_t mode)
+#else
+int16_t init_timer_slots(int16_t mode)
+#endif
+{
+  /* @casm frame=enter */
+  /* @casm wide=stack */ uint32_t current_tick;
+  /* @casm loc=stack */ int16_t slot_06;
+  current_tick = get_timer_count_indirect();
+  slot_06 = 0;
+  do {
+    /* @casm wide=dx:ax */
+    uint32_t ts = current_tick;
+    timer_slot_timestamps[slot_06] = ts;
+    /* @casm form=inc */ ++slot_06;
+  } while (slot_06 < 8);
+  {
+    /* @casm loc=ax form=sub-zero */
+    int16_t zero = 0;
+    timer_palette_entry_count = zero;
+    slot_06 = zero;
+  }
+  /* @casm loc=ax init=uninit */
+  int16_t cur_slot;
+  /* @casm pad=nop */ goto check_active_slots;
+sum_slot:
+  {
+    /* @casm loc=bx */
+    int16_t slot_idx = cur_slot;
+    /* @casm loc=ax */
+    uint16_t frames = TimerAnimationSlot[slot_idx].total_frames;
+    timer_palette_entry_count += (int16_t)frames;
+    /* @casm loc=ah */
+    uint8_t zero_hi = (uint8_t)(frames >> 8);
+    TimerAnimationSlot[slot_idx].current_frame = zero_hi;
+    /* @casm form=inc */ ++slot_06;
+  }
+check_active_slots:
+  cur_slot = slot_06;
+  if (timer_active_slot_count > cur_slot) goto sum_slot;
+  timer_animation_mode = 3;
+  if (timer_palette_entry_count <= 16) {
+    timer_animation_mode = 0;
+  }
+  timer_animation_enabled = mode;
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── process_timer_slots.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A11A size=300 save-regs=di,si locals="int16_t slot_02, int16_t slot_04, int16_t slot_06, int16_t slot_08, uint16_t slot_0a, uint32_t current_tick" compact=v2 note="Process timer slots and update animation frames." */
+void process_timer_slots(void) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t slot_02;
+  /* @casm loc=stack */ int16_t slot_04;
+  /* @casm loc=stack */ int16_t slot_06;
+  /* @casm loc=stack */ int16_t slot_08;
+  /* @casm loc=stack */ uint16_t slot_0a;
+  /* @casm wide=stack */ uint32_t current_tick;
+  if (timer_animation_enabled == 0) {
+    /* @casm branch=near */
+    goto timer_exit;
+  }
+  {
+    /* @casm loc=ax */ int16_t skip_threshold = timer_animation_mode;
+    /* @casm form=inc */ ++timer_frame_skip_counter;
+    if ((int16_t)timer_frame_skip_counter < skip_threshold) {
+      /* @casm branch=near */
+      goto timer_exit;
+    }
+  }
+  if (palette_update_active != 0) {
+    /* @casm branch=near */
+    goto timer_exit;
+  }
+  current_tick = get_timer_count_indirect();
+  {
+    /* @casm loc=ax form=sub-zero */ int16_t zero = 0;
+    slot_02 = zero;
+    slot_08 = zero;
+  }
+  /* @casm loc=ax init=uninit */ int16_t slot_cur;
+  /* @casm branch=near */
+  goto check_slot_loop;
+slot_loop_body:
+  {
+    /* @casm loc=bx */ uint16_t idx4 = (uint16_t)slot_cur;
+    idx4 <<= 2;
+    {
+      /* @casm wide=dx:ax */ uint32_t next_tick = (uint32_t)(/* @casm form=sub-zero */ (uint16_t)((uint8_t *)0x92A3)[idx4]) + *(uint32_t *)((uint8_t *)0x92C4 + idx4);
+      if ((int16_t)(next_tick >> 16) > (int16_t)(current_tick >> 16)) {
+        /* @casm branch=near */
+        goto advance_slot;
+      }
+      if ((/* @casm flags=reuse */ (int16_t)(next_tick >> 16) >= (int16_t)(current_tick >> 16)) &&
+          (uint16_t)next_tick > (uint16_t)current_tick) {
+        /* @casm branch=near */
+        goto advance_slot;
+      }
+    }
+    {
+      /* @casm wide=dx:ax */ uint32_t snap = current_tick;
+      *(uint32_t *)((uint8_t *)0x92C4 + idx4) = snap;
+    }
+    /* @casm loc=ax */ uint16_t frames = (/* @casm form=sub-zero */ (uint16_t)((uint8_t *)0x92A0)[idx4]);
+    slot_04 = (int16_t)frames;
+    /* @casm loc=cx */ uint16_t pal_off = (/* @casm form=sub-zero */ (uint16_t)((uint8_t *)0x92A2)[idx4]);
+    slot_06 = (int16_t)pal_off;
+    {
+      /* @casm loc=ch */ uint8_t zero_ch = (uint8_t)(pal_off >> 8);
+      /* @casm loc=cl */ uint8_t cur_fr = ((uint8_t *)0x92A1)[idx4];
+      slot_0a = casm_make16(zero_ch, cur_fr);
+    }
+    slot_02 = 1;
+    if ((int16_t)frames > 1) {
+      dos_set_direction_flag();
+      dos_push_ds();
+      dos_set_es(dos_get_ds());
+      /* @casm loc=ax */ uint16_t end_off = (uint16_t)slot_04;
+      end_off += (uint16_t)slot_06;
+      /* @casm form=shl1 */ end_off <<= 1;
+      end_off += (uint16_t)slot_04;
+      end_off += (uint16_t)slot_06;
+      /* @casm loc=bx */ uint16_t span_bytes = (uint16_t)slot_04;
+      /* @casm form=shl1 */ span_bytes <<= 1;
+      span_bytes += (uint16_t)slot_04;
+      /* @casm loc=di */ uint16_t tmp_dst = 0x2D06;
+      /* @casm form=imm8 */ tmp_dst += 2;
+      /* @casm loc=si */ uint16_t pal_src = dos_lds_ds(0x036E);
+      pal_src += end_off;
+      /* @casm form=imm8 */ pal_src -= 1;
+      dos_stack_push16(tmp_dst);
+      dos_stack_push16(pal_src);
+      {
+        /* @casm wide=si:di */ uint32_t r1 = casm_rep_movsb(tmp_dst, pal_src, 3);
+        pal_src = (uint16_t)(r1 >> 16);
+        tmp_dst = dos_stack_pop16();
+        dos_set_es(dos_get_ds());
+        /* @casm loc=cx */ uint16_t shift_len = span_bytes;
+        /* @casm form=imm8 */ shift_len -= 3;
+        /* @casm wide=si:di */ uint32_t r2 = casm_rep_movsb(tmp_dst, pal_src, shift_len);
+        tmp_dst = (uint16_t)r2;
+        pal_src = dos_stack_pop16();
+        dos_pop_ds();
+        /* @casm wide=si:di */ uint32_t r3 = casm_rep_movsb(tmp_dst, pal_src, 3);
+        (void)r3;
+      }
+      dos_clear_direction_flag();
+      /* @casm form=inc */ ++slot_0a;
+      if (slot_0a >= (uint16_t)slot_04) {
+        slot_0a = 0;
+      }
+    }
+    {
+      /* @casm loc=al */ uint8_t updated_fr = (uint8_t)slot_0a;
+      TimerAnimationSlot[slot_08].current_frame = updated_fr;
+    }
+  }
+advance_slot:
+  /* @casm form=inc */ ++slot_08;
+check_slot_loop:
+  slot_cur = slot_08;
+  if (timer_active_slot_count > slot_cur) {
+    /* @casm branch=near */
+    goto slot_loop_body;
+  }
+  if (slot_02 != 0) {
+    /* @casm loc=ax */ uint16_t start_idx = (/* @casm form=sub-zero */ (uint16_t)timer_palette_start_index);
+    /* @casm loc=dx */ int16_t count = timer_palette_entry_count;
+    (/* @casm stage=after-push */ set_vga_palette_range((int16_t)start_idx, count, timer_palette_data_off, timer_palette_data_seg));
+  }
+  timer_frame_skip_counter = 0;
+timer_exit:
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/swap_video_buffers.casm</include>
+<include>../routines/timer_isr_handler.casm</include>
+#endif
+
+/* ── set_byte_0383.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0A3DF size=12 locals=0 note="Sets [0x0383] = low byte of value." */
+void set_byte_0383(int16_t value) {
+  int16_t input = value;
+  raw_byte_0383 = input;
+  return;
+}
+
+/* ── install_timer_isr.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A3EB seg=0x0A29 size=118 note="Saves original INT 08h vector and installs custom timer ISR." no-prologue */
+void install_timer_isr(void) {
+  /* @casm frame=none */
+  music_tick_flag = 0;
+  sound_tick_flag = 0;
+  timer_divider_0376 = 1;
+  timer_divider_0377 = 1;
+  timer_byte_0378 = 1;
+  timer_tick_lo = 0;
+  timer_tick_hi = 0;
+  raw_timer_tick_lo = 0;
+  raw_timer_tick_hi = 0;
+  timer_callback_running = 0;
+  {
+    /* @casm loc=bx */ uint16_t old_off = (/* @casm form=al-ah */ dos_int_bx(0x21, 0x3508u));
+    dos_cs_store16(0, old_off);
+    /* @casm loc=bx */ uint16_t old_seg = dos_get_es();
+    dos_cs_store16(2, old_seg);
+  }
+  dos_push_ds();
+  {
+    /* @casm loc=dx */ uint16_t isr_off = 4;
+    dos_ds_from_cs();
+    (/* @casm form=al-ah */ dos_int_ax_dx(0x21, 0x2508u, isr_off));
+  }
+  dos_pop_ds();
+  set_pit_divisor(0x07A8);
+  {
+    /* @casm loc=ax */ uint16_t timer_seg = (uint16_t)(dos_relocated_address(0x1B5A, 0) >> 16);
+    active_timer_segment = timer_seg;
+    /* @casm loc=ax */ uint16_t timer_off = 0x92E8u;
+    active_timer_offset = timer_off;
+  }
+  timer_install_flag = 0xFFFFu;
+  return;
+}
+#endif
+
+/* ── uninstall_timer_isr.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A461 seg=0x0A29 size=56 note="Restores saved INT 08h vector and resets tick counter source." no-prologue */
+void uninstall_timer_isr(void) {
+  /* @casm frame=none */
+  if (timer_install_flag == 0) goto clear_install_flag;
+  dos_push_ds();
+  {
+    /* @casm loc=dx */ uint16_t handler_segment = dos_cs_load16(2);
+    dos_set_ds(handler_segment);
+  }
+  {
+    /* @casm loc=dx */ uint16_t handler_offset = dos_cs_load16(0);
+    (/* @casm form=al-ah */ dos_int_ax_dx(0x21, 0x2508u, handler_offset));
+  }
+  dos_pop_ds();
+  set_pit_divisor(0);
+  {
+    /* @casm loc=ax */ uint16_t bios_timer_word = 0x0040;
+    active_timer_segment = bios_timer_word;
+    bios_timer_word = 0x006C;
+    active_timer_offset = bios_timer_word;
+  }
+clear_install_flag:
+  timer_install_flag = 0;
+  return;
+}
+#endif
+
+/* ── set_word_92F6.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A499 size=18 locals=0 note="Sets [0x92F6] = value, [0x92F4] = 0." */
+void set_word_92F6(int16_t value)
+#else
+int16_t set_word_92F6(int16_t value)
+#endif
+{
+  music_tick_flag = value;
+  sound_tick_flag = 0;
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── set_mouse_callback.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A4AB size=48 locals=0 */
+void set_mouse_callback(uint16_t callback_lo, uint16_t callback_hi) {
+  /* @casm frame=enter save=es,di */
+  /* @casm loc=di */
+  uint16_t cb_off = callback_lo;
+  dos_set_es(callback_hi);
+  /* @casm loc=ax */
+  uint16_t cb_seg = dos_get_es();
+  dos_pushf();
+  casm_cli();
+  timer_callback_offset = cb_off;
+  timer_callback_segment = cb_seg;
+  cb_seg |= cb_off;
+  timer_callback_running = 0;
+  timer_callback_reentrant_count = 0;
+  timer_callback_pending = 0;
+  timer_callback_enabled = cb_seg;
+  dos_popf();
+  return;
+}
+#endif
+
+/* ── get_timer_stack_ptr.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0A4DB size=7 note="Returns DX:AX = segment:offset of timer stack." no-prologue */
+uint32_t get_timer_stack_ptr(void) {
+  return dos_relocated_address(0x1B5A, 0x0384);
+}
+
+/* ── get_byte_0584.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0A4E2 size=6 note="Returns byte [0x0584] in AX." no-prologue */
+uint16_t get_byte_0584(void) {
+  /* @casm form=xor-zero */
+  return raw_byte_0584;
+}
+
+/* ── calc_array_element_addr.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A4E8 seg=0x0A4E size=20 reg-args=ax,dx,bx save-regs=si no-prologue */
+uint32_t calc_array_element_addr(uint16_t sub_offset, int16_t element_index, int16_t *descriptor) {
+  /* @casm frame=none save=si */
+  /* @casm loc=cx */ uint16_t addend = sub_offset;
+  /* @casm loc=ax */ int16_t stride = descriptor[1];
+  /* @casm loc=si */ int16_t index = element_index;
+  /* @casm loc=ax */ uint16_t offset = (uint16_t)((int32_t)stride * index);
+  offset += (uint16_t)descriptor[2];
+  /* @casm loc=dx */ uint16_t segment = (uint16_t)descriptor[3];
+  offset += addend;
+  return ((uint32_t)segment << 16) | offset;
+}
+#endif
+
+/* ── clip_rect_to_viewport.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A4FC seg=0x0A4E size=138 cc=far-callee reg-args=ax,dx,bx spill-args=origin_b,origin_a,bounds_input save-regs=di,si locals="int16_t unused, int16_t clipped_right" note="Clips rectangle to viewport bounds and adjusts dimensions." */
+int16_t clip_rect_to_viewport(int16_t *origin_a, int16_t *origin_b, int16_t *bounds_input, int16_t *width_out, int16_t *height_out) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t clipped_right;
+  /* @casm loc=ax */ int16_t bottom;
+  /* @casm loc=cx */ int16_t right;
+  /* @casm loc=dx */ int16_t limit;
+  /* @casm loc=bx */ int16_t *target = origin_a;
+  /* @casm loc=si */ int16_t *size_ptr;
+  /* @casm loc=di */ int16_t *bounds;
+  if (*target < 0) {
+    right = *target;
+    size_ptr = height_out;
+    *size_ptr += right;
+    *target = 0;
+  }
+  target = origin_b;
+  if (*target < 0) {
+    bottom = *target;
+    size_ptr = width_out;
+    *size_ptr += bottom;
+    *target = 0;
+  }
+
+  /* Compute inclusive bottom and right edges, then clamp to bounds. */
+  target = height_out;
+  bottom = *target;
+  size_ptr = origin_a;
+  bottom += *size_ptr;
+  /* @casm form=dec */ --bottom;
+  bounds = bounds_input;
+  right = bounds[1];
+  /* @casm form=dec */ --right;
+  if (bottom > right) bottom = right;
+  target = width_out;
+  right = *target;
+  target = origin_b;
+  right += *target;
+  /* @casm form=dec */ --right;
+  limit = *bounds;
+  /* @casm form=dec */ --limit;
+  if (right > limit) right = limit;
+  clipped_right = right;
+
+  /* Convert the clipped edges back to output dimensions. */
+  bottom -= *size_ptr;
+  /* @casm form=inc */ ++bottom;
+  size_ptr = height_out;
+  *size_ptr = bottom;
+  bottom = clipped_right;
+  bottom -= *target;
+  /* @casm form=inc */ ++bottom;
+  target = width_out;
+  *target = bottom;
+  if (*size_ptr <= 0) goto outside_viewport;
+  if (/* @casm form=or */ bottom > 0) goto visible;
+outside_viewport:
+  bottom = 1;
+  return bottom;
+visible:
+  /* @casm form=sub-zero */ bottom = 0;
+  return bottom;
+}
+#endif
+
+/* ── get_cursor_buf_ptr.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0A586 size=7 note="Returns DX:AX = segment:offset of cursor buffer (DS:0x05CC)." no-prologue */
+uint32_t get_cursor_buf_ptr(void) {
+  return dos_relocated_address(0x1B5A, 0x05CC);
+}
+
+#ifdef __CASM__
+<include>../routines/show_mouse_cursor.casm</include>
+<include>../routines/hide_mouse_cursor.casm</include>
+<include>../routines/init_mouse_driver.casm</include>
+#endif
+
+/* ── set_color_nibbles.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0A759 seg=0x0A58 size=25 locals=0 note="Sets [0x0590] = first & 0x0F, [0x0592] = second & 0x0F." */
+void set_color_nibbles(int16_t first, int16_t second) {
+  /* @casm loc=ax */
+  int16_t first_nibble = first & 15;
+  /* @casm loc=bx */
+  int16_t second_nibble = second & 15;
+  cursor_nibble_0590 = first_nibble;
+  cursor_nibble_0592 = second_nibble;
+  return;
+}
+
+/* ── wait_timer_tick.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A772 size=21 note="Polls BIOS data area timer until it changes." no-prologue */
+void wait_timer_tick(void) {
+  /* @casm frame=none save=ds,si */
+  {
+    /* @casm loc=ax */
+    uint16_t bda_seg = 0x0040;
+    dos_set_ds(bda_seg);
+  }
+  /* @casm loc=si */
+  uint16_t tick_off = 0x006C;
+  /* @casm loc=ax */
+  uint16_t initial_tick = dos_ds_load16(tick_off);
+  /* @casm loc=bx */
+  uint16_t current_tick;
+  do {
+    current_tick = dos_ds_load16(tick_off);
+  } while (current_tick == initial_tick);
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/mouse_event_handler.casm</include>
+#endif
+
+/* ── enable_mouse_capture.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0A84E seg=0x0A58 size=18 note="Sets capture mode flags for custom mouse handler." no-prologue */
+void enable_mouse_capture(void)
+#else
+int16_t enable_mouse_capture(void)
+#endif
+{
+  if (turn_processing != 0) {
+    mouse_deferred_dirty = 0;
+    mouse_deferred_mode = 0xff;
+  }
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/get_mouse_state.casm</include>
+<include>../routines/set_cursor_position.casm</include>
+<include>../routines/scale_cursor_position.casm</include>
+<include>../routines/get_cursor_position.casm</include>
+#endif
+
+/* ── poll_mouse_button.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0A94E seg=0x0A58 size=20 note="Checks mouse button via custom cursor handler or DOS driver." no-prologue */
+void poll_mouse_button(void)
+#else
+int16_t poll_mouse_button(void)
+#endif
+{
+  if (turn_processing != 0) {
+    if (mouse_capture_busy[0] == 0) {
+      (/* @casm form=far */ enable_mouse_capture());
+    }
+  }
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+#ifdef __CASM__
+<include>../routines/update_cursor_sprite.casm</include>
+<include>../routines/hide_cursor_sprite.casm</include>
+<include>../routines/show_cursor_sprite.casm</include>
+<include>../routines/copy_sprite_block.casm</include>
+<include>../routines/apply_cursor_mask.casm</include>
+#endif
+
+/* ── set_far_ptr_05AE.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0AACF seg=0x0A58 size=25 locals=0 note="Stores far ptr offset→[0x05AE], segment→[0x05AC], extra→[0x05B0]." */
+void set_far_ptr_05AE(uint16_t far_ptr_lo, uint16_t far_ptr_hi, uint16_t extra) {
+  /* @casm frame=enter save=es */
+  /* @casm loc=ax */
+  uint16_t off = far_ptr_lo;
+  dos_set_es(far_ptr_hi);
+  cursor_save_buffer_offset = off;
+  /* @casm loc=ax */
+  uint16_t seg = dos_get_es();
+  cursor_save_buffer_segment = seg;
+  /* @casm loc=ax */
+  uint16_t stride = extra;
+  cursor_scanline_stride = stride;
+  return;
+}
+#endif
+
+/* ── set_draw_rect.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0AAE8 seg=0x0A58 size=49 locals=0 */
+void set_draw_rect(int16_t left, int16_t top, int16_t right, int16_t bottom) {
+  /* @casm frame=enter save=es,di */
+  /* @casm loc=cx */ uint16_t start_x = (uint16_t)left;
+  draw_rect_left = (int16_t)start_x;
+  /* @casm loc=dx */ uint16_t start_y = (uint16_t)top;
+  draw_rect_top = (int16_t)start_y;
+  draw_rect_right = right;
+  draw_rect_bottom = bottom;
+  /* @casm loc=di */ uint16_t vga_off = calc_vga_offset(start_y, start_x);
+  draw_rect_video_offset = vga_off;
+  draw_rect_video_column = start_x;
+  return;
+}
+#endif
+
+/* ── set_draw_origin.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0AB19 seg=0x0A58 size=37 locals=0 note="Sets draw origin: [0x05BA]=x, [0x05BC]=y, computes y*stride+x." */
+void set_draw_origin(int16_t x, int16_t y)
+#else
+int16_t set_draw_origin(int16_t x, int16_t y)
+#endif
+{
+  /* @casm frame=enter */
+  /* @casm loc=bx */ int16_t origin_x = x;
+  draw_origin_x = origin_x;
+  /* @casm loc=ax */ uint16_t linear = (uint16_t)y;
+  /* @casm form=moffs */ draw_origin_y = (int16_t)linear;
+  /* @casm loc=dx */ uint16_t stride = cursor_scanline_stride;
+  linear *= stride;
+  /* @casm form=dir-r */ linear += origin_x;
+  /* @casm form=moffs */ draw_origin_linear_offset = linear;
+  linear += cursor_save_buffer_offset;
+  /* @casm form=moffs */ cursor_buffer_start = linear;
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/save_cursor_background.casm</include>
+<include>../routines/poll_mouse_input_state.casm</include>
+#endif
+
+/* ── wait_for_mouse_release.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0ADCA size=26 reg-args=dx note="Waits for the recorded timer sample to change when button_state is nonzero." */
+void wait_for_mouse_release(uint16_t button_state) {
+  /* @casm form=or */
+  if (button_state != 0) {
+    do {} while (get_timer_count_indirect() == mouse_sample_tick);
+  }
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/upload_vga_palette.casm</include>
+#endif
+
+/* ── read_key.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0AE86 seg=0x0AE7 size=22 note="BIOS keyboard read. Normal keys: ah=0/al=ASCII. Special: ah=1/al=scan." */
+uint16_t read_key(void) {
+  /* @casm frame=bp-r ret=leave */
+  /* @casm loc=ax */
+  uint16_t key = bios_key_read();
+  if (/* @casm form=or */ (uint8_t)key != 0) {
+    /* @casm loc=al */
+    uint8_t lo = (uint8_t)key;
+    /* @casm loc=ah form=xor-zero */
+    uint8_t zero = 0;
+    /* @casm pad=nop */
+    return casm_make16(zero, lo);
+  }
+  /* @casm loc=al */
+  uint8_t out_lo = (uint8_t)(key >> 8);
+  /* @casm loc=ah */
+  uint8_t out_hi = 1;
+  return casm_make16(out_hi, out_lo);
+}
+#endif
+
+/* ── flush_keyboard_buffer.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0AE9C size=16 note="Loops calling key-check then key-consume until buffer is empty." no-prologue */
+void flush_keyboard_buffer(void)
+#else
+int16_t flush_keyboard_buffer(void)
+#endif
+{
+  /* @casm loop=bottom-test form=or */
+  while (keyboard_buffer_has_key() != 0) {
+    read_key();
+  }
+  /* @casm pad=nop */
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+#endif
+
+/* ── translate_scancode_to_ascii.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0AEAC seg=0x0AEA size=274 reg-args=ax spill-args=scancode note="Maps extended scancodes using a 35-word head switch and uppercases lowercase ASCII in the default path." */
+int16_t translate_scancode_to_ascii(int16_t scancode) {
+    /* @casm loc=dx */
+    int16_t input = scancode;
+    /* @casm loc=ax */
+    int16_t result;
+    /* @casm switch=dense form=switch-head */
+    switch (scancode) {
+default:
+        /* @casm polarity=fallthrough-else */
+        if (input < 97) goto unchanged;
+        /* @casm polarity=fallthrough-else */
+        if (input > 122) goto unchanged;
+        result = input - 32;
+        /* @casm branch=near */
+        goto done;
+      unchanged:;
+        result = input;
+        /* @casm branch=near pad=nop */
+        goto done;
+      case 0x110: // Q
+        result = 81;
+        /* @casm branch=near */
+        goto done;
+      case 0x111: // W
+        result = 87;
+        /* @casm branch=near */
+        goto done;
+      case 0x112: // E
+        result = 69;
+        /* @casm branch=near */
+        goto done;
+      case 0x113: // R
+        result = 82;
+        /* @casm branch=near pad=nop2 */
+        goto done;
+      case 0x114: // T
+        result = 84;
+        /* @casm pad=nop */
+        goto done;
+      case 0x115: // Y
+        result = 89;
+        /* @casm pad=nop */
+        goto done;
+      case 0x116: // U
+        result = 85;
+        /* @casm pad=nop */
+        goto done;
+      case 0x117: // I
+        result = 73;
+        /* @casm pad=nop */
+        goto done;
+      case 0x118: // O
+        result = 79;
+        /* @casm pad=nop */
+        goto done;
+      case 0x119: // P
+        result = 80;
+        /* @casm pad=nop */
+        goto done;
+      case 0x11E: // A
+        result = 65;
+        /* @casm pad=nop */
+        goto done;
+      case 0x11F: // S
+        result = 83;
+        /* @casm pad=nop */
+        goto done;
+      case 0x120: // D
+        result = 68;
+        /* @casm pad=nop */
+        goto done;
+      case 0x121: // F
+        result = 70;
+        /* @casm pad=nop */
+        goto done;
+      case 0x122: // G
+        result = 71;
+        /* @casm pad=nop */
+        goto done;
+      case 0x123: // H
+        result = 72;
+        /* @casm pad=nop */
+        goto done;
+      case 0x124: // J
+        result = 74;
+        /* @casm pad=nop */
+        goto done;
+      case 0x125: // K
+        result = 75;
+        /* @casm pad=nop */
+        goto done;
+      case 0x126: // L
+        result = 76;
+        /* @casm pad=nop */
+        goto done;
+      case 0x12C: // Z
+        result = 90;
+        /* @casm pad=nop */
+        goto done;
+      case 0x12D: // X
+        /* @casm pad=nop */
+        return 88;
+      case 0x12E: // C
+        /* @casm pad=nop */
+        return 67;
+      case 0x12F: // V
+        /* @casm pad=nop */
+        return 86;
+      case 0x130: // B
+        /* @casm pad=nop */
+        return 66;
+      case 0x131: // N
+        /* @casm pad=nop */
+        return 78;
+      case 0x132: // M
+        result = 77;
+    }
+  done:;
+    /* @casm pad=nop */
+    return result;
+}
+#endif
+
+/* ── find_and_truncate_at_newline.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0AFBE size=46 cc=far-callee save-regs=si locals="uint8_t far *match @split=si, uint16_t _pad" note="Finds newline in far string and null-terminates there." */
+uint8_t far *find_and_truncate_at_newline(uint8_t far *text) {
+  /* @casm wide=stack:si */
+  uint8_t far *match = crt_far_strrchr(text, 10);
+  if (/* @casm form=or */ match != 0) {
+    match[0] = 0;
+  }
+  /* @casm pad=nop */
+  return match;
+}
+
+/* ── append_newline_to_string.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0AFEC size=50 cc=far-callee save-regs=di locals="uint16_t _pad1, uint16_t _pad2, uint16_t saved_segment, uint16_t saved_offset" note="Appends newline and null to a far string." */
+void append_newline_to_string(uint16_t str_off, uint16_t str_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t saved_segment;
+  /* @casm loc=stack */ uint16_t saved_offset;
+  /* @casm loc=di */
+  uint16_t text_offset = str_off;
+  /* @casm loc=ax */
+  uint16_t segment_val = str_seg;
+  saved_offset = text_offset;
+  saved_segment = segment_val;
+  /* @casm loc=bx */
+  uint16_t end_offset = (/* @casm form=far stage=after-push */ text_buffer_strlen_words(text_offset, segment_val));
+  end_offset += saved_offset;
+  dos_set_es(saved_segment);
+  dos_es_store8(end_offset, 10);
+  /* @casm form=inc */ ++end_offset;
+  dos_es_store8(end_offset, 0);
+  /* @casm pad=nop */ return;
+}
+
+#ifdef __CASM__
+<include>../routines/write_to_file_handle.casm</include>
+<include>../routines/check_file_exists.casm</include>
+#endif
+
+/* ── print_string_chars.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0B300 size=46 reg-args=ax,bx save-regs=di,si locals="uint16_t _pad1, uint16_t _pad2, int16_t emitted_char" note="Outputs string characters one by one via overlay call." */
+void print_string_chars(uint16_t destination, uint16_t source_offset) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ int16_t emitted_char;
+  /* @casm loc=si */
+  uint16_t src = source_offset;
+  /* @casm loc=di */
+  uint16_t dst = destination;
+  do {
+    dos_stack_push16(dst);
+    /* @casm wide=si:ax */
+    uint32_t loaded = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(loaded >> 16);
+    /* @casm loc=ax */
+    int16_t ch = (int16_t)(int8_t)(uint8_t)loaded;
+    dos_stack_push16((uint16_t)ch);
+    emitted_char = ch;
+    uint16_t a_ch = dos_stack_pop16();
+    uint16_t a_dst = dos_stack_pop16();
+    (/* @casm stage=after-push */ stream_putc_far((int16_t)a_ch, a_dst));
+  } while (emitted_char != 0);
+  (/* @casm order=rtl */ stream_putc_far(26, dst));
+  return;
+}
+#endif
+
+/* ── append_file_extension.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0B32E seg=0x0B32 size=78 cc=far-callee save-regs=si */
+void append_file_extension(uint16_t extension_offset, uint16_t extension_segment, uint16_t name_offset, uint16_t name_segment) {
+  /* @casm frame=bp-r save=si ret=leave */
+  /* @casm loc=ax */
+  uint16_t segment;
+  /* @casm loc=si */
+  uint16_t cursor = name_offset;
+  /* @casm wide=dx:ax */
+  uint8_t far *dot = extension_find_character(cursor, name_segment, 46);
+  if (/* @casm form=or */ dot == 0) {
+    extension_append_separator(cursor, name_segment, file_extension_separator);
+    extension_append_words(cursor, name_segment, extension_offset, extension_segment);
+  }
+  segment = name_segment;
+  extension_uppercase_words(cursor, segment);
+  /* @casm pad=nop */
+  return;
+}
+
+/* ── build_file_path_string.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0B37C size=120 cc=far-callee save-regs=di,si locals="uint16_t match_seg, uint16_t unused" note="Builds file path by joining directory and filename components." */
+void build_file_path_string(uint16_t src_off, uint16_t src_seg, uint16_t dst_off, uint16_t dst_seg, uint16_t ext_off, uint16_t ext_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t match_seg;
+  /* @casm loc=cx */
+  uint16_t text_offset = dst_off;
+  /* @casm loc=si */
+  uint16_t dest_offset = ext_off;
+  /* @casm loc=ax */
+  uint16_t text_segment = dst_seg;
+  /* @casm loc=dx */
+  uint16_t dest_segment = ext_seg;
+  if (text_offset != dest_offset || text_segment != dest_segment) {
+    format_copy_string_words(dest_offset, dest_segment, text_offset, text_segment);
+  }
+  {
+    /* @casm wide=dx:ax */
+    uint32_t dot = path_far_strrchr_words(dest_offset, ext_seg, 46);
+    /* @casm loc=di */
+    uint16_t dot_off = (uint16_t)dot;
+    match_seg = (uint16_t)(dot >> 16);
+    if (/* @casm form=or */ dot != 0) {
+      dos_set_es(match_seg);
+      dos_es_store8(dot_off, 0);
+    }
+  }
+  {
+    /* @casm loc=ax */
+    uint16_t out_seg_tmp = ext_seg;
+    /* @casm loc=di */
+    uint16_t out_seg = out_seg_tmp;
+    (/* @casm stage=after-push order=rtl */ path_far_strcat_literal(dest_offset, out_seg_tmp, path_backslash_str_2628));
+    path_far_strcat_words(dest_offset, out_seg, src_off, src_seg);
+    path_far_strupr_words(dest_offset, out_seg);
+  }
+  /* @casm pad=nop */ return;
+}
+#endif
+
+/* ── extract_filename_from_path.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0B3F4 size=106 cc=far-callee save-regs=si locals="uint8_t far *match @split=si, uint8_t buffer[82]" note="Extracts filename from path by finding last backslash, copies to dst with strupr." */
+uint8_t far *extract_filename_from_path(uint8_t far *src, uint8_t far *dst) {
+  uint8_t buffer[82];
+    crt_copy_far_string(buffer, src);
+    /* @casm wide=stack:si */
+    uint8_t far *match = crt_far_strrchr(buffer, 92);
+    /* @casm polarity=fallthrough-else */
+    if (/* @casm form=or */ match == 0) goto use_buffer;
+    /* @casm form=inc seg=reload */
+    ++match;
+    goto copy;
+  use_buffer:;
+    match = buffer;
+  copy:;
+    crt_copy_far_string(dst, match);
+    crt_far_strupr(dst);
+    /* @casm pad=nop */
+    return dst;
+}
+
+/* ── extract_directory_from_path.casm ───────────────────────────────────────────── */
+/* @casm-func addr=0x0B45E size=134 cc=far-callee save-regs=di locals="uint8_t far *match @split=di, uint8_t buffer[82]" note="Extracts directory portion from path by truncating at backslash." */
+uint8_t far *extract_directory_from_path(uint8_t far *src, uint8_t far *dst) {
+  uint8_t buffer[82];
+    crt_copy_far_string(buffer, src);
+    /* @casm wide=stack:di */
+    uint8_t far *match = crt_far_strrchr(buffer, 92);
+    /* @casm polarity=fallthrough-else */
+    if (/* @casm form=or */ match == 0) goto no_separator;
+    // Preserve a trailing separator; truncate only a filename tail.
+    /* @casm polarity=fallthrough-else */
+    if (/* @casm form=cmp-zero */ match[1] == 0) goto separator_copy;
+    /* @casm seg=reuse */
+    match[0] = 0;
+  separator_copy:;
+    crt_copy_far_string(dst, buffer);
+    match[0] = 92;
+    goto finish;
+  no_separator:;
+    crt_copy_far_string(dst, buffer);
+  finish:;
+    crt_far_strupr(dst);
+    return dst;
+}
+
+/* ── build_path_with_trailing_slash.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0B4E4 seg=0x0B4E size=142 cc=far-callee save-regs=si locals="uint16_t segment_scratch, uint8_t buffer[82]" note="Builds file path: ensures directory has trailing backslash, then appends filename." */
+uint8_t far *build_path_with_trailing_slash(uint8_t far *filename, uint8_t far *directory, uint8_t far *destination) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t segment_scratch;
+  uint8_t buffer[82];
+  (/* @casm order=rtl */ crt_copy_far_string(dos_make_far_ptr(dos_get_ss(), (uint16_t)buffer), directory));
+  {
+    /* @casm loc=ax */
+    uint16_t buf_start = (uint16_t)buffer;
+    /* @casm loc=si */
+    uint16_t end_off = buf_start;
+    segment_scratch = dos_get_ss();
+    /* @casm loc=bx */
+    uint16_t first_off = buf_start;
+    if (dos_ss_load8(first_off) == (uint8_t)0) goto check_slash;
+    dos_set_es(segment_scratch);
+    do {
+      /* @casm form=inc */ ++end_off;
+    } while (dos_es_load8(end_off) != (uint8_t)0);
+check_slash:
+    dos_set_es(segment_scratch);
+    /* @casm loc=bx */
+    uint16_t last_off = (/* @casm form=lea */ (end_off + (uint16_t)-1));
+    if (dos_es_load8(last_off) != (uint8_t)'\\') {
+      (/* @casm order=rtl */ crt_strcat(buffer, (uint8_t *)0x262A));
+    }
+  }
+  (/* @casm order=rtl */ crt_copy_far_string(destination, dos_make_far_ptr(dos_get_ss(), (uint16_t)buffer)));
+  (/* @casm order=rtl */ crt_far_strcat(destination, filename));
+  crt_far_strupr(destination);
+  /* @casm pad=nop */
+  return destination;
+}
+#endif
+
+/* ── strip_leading_whitespace.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0B572 size=110 cc=far-callee save-regs=di,si locals="uint16_t suffix_seg, uint8_t buffer[258]" note="Strips leading spaces and tabs from a far string in place." */
+void strip_leading_whitespace(uint16_t text_off, uint16_t text_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t suffix_seg;
+  uint8_t buffer[258];
+  /* @casm loc=di */
+  uint16_t orig_off = text_off;
+  strip_trim_trailing_words(orig_off, text_seg);
+  /* @casm loc=si */
+  uint8_t *cursor;
+  {
+    /* @casm loc=ax */
+    uint16_t seg = text_seg;
+    /* @casm loc=cx */
+    uint16_t tmp_off = orig_off;
+    cursor = (uint8_t *)tmp_off;
+    suffix_seg = seg;
+    dos_set_es(seg);
+    /* @casm loc=bx */
+    uint16_t first_off = orig_off;
+    if (dos_es_load8(first_off) == (uint8_t)0) goto do_copy;
+    dos_set_ds(seg);
+scan_loop:
+    if (*cursor == (uint8_t)' ') goto skip_char;
+    if (*cursor == (uint8_t)'\t') goto skip_char;
+restore_ds:
+    dos_set_ds(0x1B5A);
+    /* @casm branch=short pad=nop */ goto do_copy;
+skip_char:
+    /* @casm form=inc */ ++cursor;
+    if (*cursor != (uint8_t)0) goto scan_loop;
+    /* @casm branch=short */ goto restore_ds;
+  }
+do_copy:
+  (/* @casm order=rtl */ strip_copy_far_dst_ptr(
+      dos_make_far_ptr(dos_get_ss(), (uint16_t)buffer),
+      (uint16_t)cursor, suffix_seg));
+  {
+    /* @casm loc=ax */
+    uint16_t buf_off2 = (uint16_t)buffer;
+    /* @casm loc=ax */
+    uint16_t dst_seg = text_seg;
+    (/* @casm order=rtl */ strip_copy_far_words(
+        orig_off, dst_seg,
+        buf_off2, dos_get_ss()));
+  }
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/render_cursor_to_buffer.casm</include>
+#endif
+
+/* ── load_and_draw_image.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0B73A seg=0x0B70 size=70 cc=far-callee reg-args=bx,ax,dx spill-args="destination_x, source_x" save-regs=di,si */
+void load_and_draw_image(uint16_t destination_x, uint16_t source_x, uint16_t source_row, uint16_t height, uint16_t width, uint16_t destination_y)
+#else
+int16_t load_and_draw_image(uint16_t destination_x, uint16_t source_x, uint16_t source_row, uint16_t height, uint16_t width, uint16_t destination_y)
+#endif
+{
+  /* @casm frame=bp save=di,si */
+  /* @casm loc=di */ uint16_t saved_source_row = source_row;
+  /* @casm loc=si */ int16_t cursor_was_drawn;
+  enable_mouse_capture();
+  cursor_was_drawn = save_cursor_background();
+  blit_display_descriptor_to_vga((uint16_t far *)&screen_height, source_x, saved_source_row,
+                                destination_x, destination_y, width, height);
+  if (/* @casm form=or */ cursor_was_drawn != 0) restore_cursor_background_after_blit();
+  get_mouse_state();
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/render_sprite_with_shadow.casm</include>
+#endif
+
+/* ── draw_filled_rect.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0B8D4 size=34 cc=far-callee reg-args=ax */
+void draw_filled_rect(uint16_t color, uint16_t height, uint16_t width, uint16_t y, uint16_t x) {
+  fill_rect_solid(0, 0, (int16_t)width, color, height, height, width, y, x);
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/blit_rect_between_buffers.casm</include>
+#endif
+
+/* ── fill_rect_solid.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0B9EA seg=0x0B9E size=188 cc=far-callee reg-args=ax,dx,bx spill-args=fill_width,y,x save-regs=di,si locals="int16_t stride_adjust, uint16_t normalized_segment, uint16_t normalized_offset, int16_t result" note="Fill rectangle with solid color in banked video buffer. retf 0x0C." */
+int16_t fill_rect_solid(int16_t x, int16_t y, int16_t fill_width, int16_t color, int16_t height, int16_t surface_height, int16_t stride, uint16_t buffer_offset, uint16_t buffer_segment) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t stride_adjust;
+  /* @casm loc=stack */ uint16_t normalized_segment;
+  /* @casm loc=stack */ uint16_t normalized_offset;
+  /* @casm loc=stack init=uninit */ int16_t result;
+  {
+    /* @casm loc=bx */ int16_t *surf = &surface_height;
+    /* @casm loc=ax */ int16_t *x_ptr = &x;
+    /* @casm loc=dx */ int16_t *y_ptr = &y;
+    if (/* @casm form=or */ (/* @casm stage=after-push */ clip_rect_to_viewport(x_ptr, y_ptr, surf, &height, &fill_width)) != 0) {
+      /* @casm branch=near */
+      goto exit_fill;
+    }
+  }
+  {
+    /* @casm loc=ax */ int16_t diff = stride;
+    diff -= fill_width;
+    stride_adjust = diff;
+  }
+  {
+    /* @casm loc=ax */ uint16_t valid = buffer_segment;
+    valid |= buffer_offset;
+    if (/* @casm flags=reuse */ valid != 0) {
+      valid = 1;
+    } else {
+      /* @casm form=sub-zero */
+      valid = 0;
+    }
+    result = (int16_t)valid;
+    if (/* @casm form=or */ valid == 0) {
+      goto exit_fill;
+    }
+  }
+  {
+    /* @casm loc=bx */ int16_t *surf = &surface_height;
+    /* @casm loc=ax */ uint16_t col = (uint16_t)x;
+    /* @casm loc=dx */ int16_t row = y;
+    uint32_t raw_addr = calc_array_element_addr(col, row, surf);
+    uint32_t norm = (/* @casm order=rtl */ normalize_far_pointer((uint16_t)raw_addr, (uint16_t)(raw_addr >> 16)));
+    normalized_offset = (uint16_t)norm;
+    normalized_segment = (uint16_t)(norm >> 16);
+  }
+  {
+    /* @casm loc=di */ uint16_t dst = normalized_offset;
+    dos_set_es(normalized_segment);
+    /* @casm loc=al */ uint8_t color_lo = (uint8_t)color;
+    /* @casm loc=si */ int16_t rows = height;
+    if (/* @casm form=or */ rows == 0) {
+      /* @casm branch=short pad=nop */
+      goto exit_fill;
+    }
+    /* @casm loc=dx */ uint16_t words = (uint16_t)fill_width;
+    /* @casm loc=bx */ uint16_t gap = (uint16_t)stride_adjust;
+    /* @casm loc=ah */ uint8_t color_hi = color_lo;
+    /* @casm loc=ax */ uint16_t fill_word = casm_make16(color_hi, color_lo);
+    uint16_t is_odd = words & 1;
+    words >>= 1;
+    if (is_odd != 0) {
+      do {
+        if (/* @casm form=or */ words != 0) {
+          /* @casm loc=cx */ uint16_t cnt = words;
+          dst = (/* @casm form=no-cld */ casm_rep_stosw(dst, fill_word, cnt));
+        }
+        dst = (/* @casm form=no-cld */ casm_stosb(dst, (uint8_t)fill_word));
+        dst += gap;
+        if (/* @casm flags=reuse */ (int16_t)dst < 0) {
+          dst -= 0x8000u;
+          /* @casm loc=cx */ uint16_t seg = dos_get_es();
+          seg += 0x0800u;
+          dos_set_es(seg);
+        }
+        /* @casm form=dec */ --rows;
+      } while (/* @casm flags=reuse */ rows != 0);
+      /* @casm branch=short */
+      goto exit_fill;
+    }
+    if (/* @casm flags=reuse */ words == 0) {
+      goto exit_fill;
+    }
+    do {
+      /* @casm loc=cx */ uint16_t cnt = words;
+      dst = (/* @casm form=no-cld */ casm_rep_stosw(dst, fill_word, cnt));
+      dst += gap;
+      if (/* @casm flags=reuse */ (int16_t)dst < 0) {
+        dst -= 0x8000u;
+        /* @casm loc=cx */ uint16_t seg = dos_get_es();
+        seg += 0x0800u;
+        dos_set_es(seg);
+      }
+      /* @casm form=dec */ --rows;
+    } while (/* @casm flags=reuse */ rows != 0);
+  }
+exit_fill:
+  return result;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/copy_huge_memory_block.casm</include>
+#endif
+
+/* ── write_pixel_at_coords.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0BB9A size=28 cc=far-callee reg-args=ax,dx,bx save-regs=di */
+void write_pixel_at_coords(uint16_t sub_offset, int16_t element_index, uint16_t pixel, uint16_t height, uint16_t stride, uint16_t offset, uint16_t segment) {
+  /* @casm loc=di */
+  uint16_t saved_pixel = pixel;
+  /* @casm wide=dx:ax */
+  uint32_t addr = (/* @casm form=far */ calc_array_element_addr(sub_offset, element_index, (int16_t *)&height));
+  dos_set_es((uint16_t)(addr >> 16));
+  /* @casm loc=bx */
+  uint16_t byte_off = (uint16_t)addr;
+  /* @casm loc=ax */
+  uint16_t px = saved_pixel;
+  dos_es_store8(byte_off, (uint8_t)px);
+  return;
+}
+#endif
+
+/* ── read_pixel_at_coords.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0BBB6 size=22 cc=far-callee reg-args=ax,dx */
+uint8_t read_pixel_at_coords(uint16_t sub_offset, int16_t element_index, uint16_t height, uint16_t stride, uint16_t offset, uint16_t segment) {
+  /* @casm wide=dx:ax */
+  uint32_t addr = (/* @casm form=far */ calc_array_element_addr(sub_offset, element_index, (int16_t *)&height));
+  dos_set_es((uint16_t)(addr >> 16));
+  /* @casm loc=bx */
+  uint16_t byte_off = (uint16_t)addr;
+  return dos_es_load8(byte_off);
+}
+#endif
+
+/* ── draw_hline_clipped.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0BBCC seg=0x0BBC size=106 cc=far-callee reg-args=ax,dx,bx spill-args=row,last_x,first_x save-regs=di locals="uint16_t buffer_stride, uint16_t buffer_offset, uint16_t buffer_segment" note="Draws a clipped horizontal line in a framebuffer." */
+void draw_hline_clipped(int16_t first_x, int16_t last_x, int16_t row, int16_t color, int16_t width, int16_t stride, uint16_t buf_off, uint16_t buf_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t buffer_stride;
+  /* @casm loc=stack */ uint16_t buffer_offset;
+  /* @casm loc=stack */ uint16_t buffer_segment;
+  /* @casm loc=bx */
+  int16_t row_val = row;
+  /* @casm loc=dx */
+  int16_t end_x = last_x;
+  if (/* @casm form=or */ row_val < 0) goto done;
+  {
+    /* @casm loc=ax */
+    int16_t w = width;
+    if (/* @casm form=dir-r */ row_val >= w) goto done;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t fx = first_x;
+    if (/* @casm form=or */ fx < 0) {
+      /* @casm form=sub-zero */ fx = 0;
+    }
+    first_x = fx;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t max_x = stride;
+    /* @casm form=dec */ --max_x;
+    if (max_x > end_x) max_x = end_x;
+    last_x = max_x;
+  }
+  buffer_segment = buf_seg;
+  buffer_offset = buf_off;
+  buffer_stride = (uint16_t)stride;
+  dos_push_es();
+  {
+    /* @casm loc=ax */
+    uint16_t seg = buffer_segment;
+    dos_set_es(seg);
+    /* @casm loc=ax */
+    uint16_t s = buffer_stride;
+    /* @casm loc=bx */
+    uint16_t r_mul = (uint16_t)row;
+    /* @casm loc=ax */
+    uint16_t prod = (uint16_t)((uint32_t)s * r_mul);
+    prod += (uint16_t)first_x;
+    /* @casm loc=di */
+    uint16_t offset = prod;
+    offset += buffer_offset;
+    /* @casm loc=cx */
+    uint16_t count = (uint16_t)last_x;
+    count -= (uint16_t)first_x;
+    /* @casm form=inc */ ++count;
+    /* @casm loc=al */
+    uint8_t pixel = (uint8_t)color;
+    do {
+      dos_es_store8(offset, pixel);
+      /* @casm form=inc */ ++offset;
+    } while (/* @casm form=loopnz */ --count != 0);
+  }
+  dos_pop_es();
+done:
+  return;
+}
+#endif
+
+/* ── draw_vline_clipped.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0BC36 seg=0x0BC3 size=108 cc=far-callee reg-args=ax,dx,bx spill-args=last_y,first_y,column save-regs=di locals="uint16_t slot_02, uint16_t slot_04, uint16_t slot_06" note="Draws a clipped vertical line with pixel stride." */
+void draw_vline_clipped(int16_t column, int16_t first_y, int16_t last_y, int16_t color, int16_t width, int16_t height, uint16_t stride_lo, uint16_t stride_hi) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t slot_02;
+  /* @casm loc=stack */ uint16_t slot_04;
+  /* @casm loc=stack */ uint16_t slot_06;
+  /* @casm loc=dx */
+  int16_t fy_in = first_y;
+  /* @casm loc=bx */
+  int16_t ly_in = last_y;
+  if (/* @casm form=or */ column < 0) goto done;
+  {
+    /* @casm loc=ax */
+    int16_t h = height;
+    if (/* @casm form=dir-rm */ column >= h) goto done;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t fy = fy_in;
+    if (/* @casm form=or */ fy < 0) {
+      /* @casm form=sub-zero */ fy = 0;
+    }
+    first_y = fy;
+  }
+  {
+    /* @casm loc=ax */
+    int16_t max_y = width;
+    /* @casm form=dec */ --max_y;
+    if (max_y > ly_in) max_y = ly_in;
+    last_y = max_y;
+  }
+  slot_06 = stride_hi;
+  slot_04 = stride_lo;
+  slot_02 = (uint16_t)height;
+  dos_push_es();
+  {
+    /* @casm loc=ax */
+    uint16_t seg = slot_06;
+    dos_set_es(seg);
+    /* @casm loc=ax */
+    uint16_t s = slot_02;
+    /* @casm loc=bx */
+    uint16_t fy_mul = (uint16_t)first_y;
+    /* @casm loc=ax */
+    uint16_t prod = (uint16_t)((uint32_t)s * fy_mul);
+    prod += (uint16_t)column;
+    /* @casm loc=di */
+    uint16_t offset = prod;
+    /* @casm loc=cx */
+    uint16_t count = (uint16_t)last_y;
+    count -= (uint16_t)first_y;
+    /* @casm form=inc */ ++count;
+    /* @casm loc=bx */
+    uint16_t step = slot_02;
+    /* @casm loc=al */
+    uint8_t pixel = (uint8_t)color;
+    do {
+      dos_es_store8(offset, pixel);
+      offset += step;
+    } while (/* @casm form=loopnz */ --count != 0);
+  }
+  dos_pop_es();
+done:
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── draw_rect_outline.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0BCA2 seg=0x0BCA size=164 cc=far-callee reg-args=ax,dx,bx spill-args=right,top,left note="Sorts endpoints, then draws four clipped rectangle edges." */
+void draw_rect_outline(int16_t left, int16_t top, int16_t right, int16_t color, int16_t bottom, int16_t surface_height, int16_t stride, int16_t buffer_offset, int16_t buffer_segment)
+#else
+int16_t draw_rect_outline(int16_t left, int16_t top, int16_t right, int16_t color, int16_t bottom, int16_t surface_height, int16_t stride, int16_t buffer_offset, int16_t buffer_segment)
+#endif
+{
+  /* @casm loc=ax */ int16_t position = left;
+  /* @casm loc=bx */ int16_t other_edge = right;
+  /* @casm loc=dx */ int16_t swap_value;
+  /* @casm form=dir-r */ if (other_edge < position) {
+    swap_value = position;
+    position = other_edge;
+    left = position;
+    right = swap_value;
+  }
+  position = top;
+  /* @casm form=dir-rm */ if (bottom < position) {
+    swap_value = position;
+    position = bottom;
+    top = position;
+    bottom = swap_value;
+  }
+  (/* @casm order=rtl */ draw_outline_hline(left, right, top, (uint8_t)color,
+      surface_height, stride, (uint16_t)buffer_offset, (uint16_t)buffer_segment));
+  (/* @casm order=rtl */ draw_outline_hline(left, right, bottom, (uint8_t)color,
+      surface_height, stride, (uint16_t)buffer_offset, (uint16_t)buffer_segment));
+  (/* @casm order=rtl */ draw_outline_vline(left, top, bottom, (uint8_t)color,
+      surface_height, stride, (uint16_t)buffer_offset, (uint16_t)buffer_segment));
+  (/* @casm order=rtl */ draw_outline_vline(right, top, bottom, (uint8_t)color,
+      surface_height, stride, (uint16_t)buffer_offset, (uint16_t)buffer_segment));
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+#endif
+
+/* ── replace_color_in_sprite.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0BD46 size=140 cc=far-callee reg-args=ax,dx,bx spill-args=width,y,x save-regs=di,si locals="uint16_t row_padding, uint16_t buffer_seg, uint16_t buffer_off, int16_t valid, int16_t x_pos, int16_t y_pos" compact=v2 note="Replaces old_color with new_color in pixel data for nationality recoloring." */
+int16_t replace_color_in_sprite(int16_t x, int16_t y, int16_t width, int16_t new_color, int16_t old_color, int16_t height, int16_t surface_width, int16_t pitch, uint16_t data_off, uint16_t data_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t row_padding;
+  /* @casm loc=stack */ uint16_t buffer_seg;
+  /* @casm loc=stack */ uint16_t buffer_off;
+  /* @casm loc=stack */ int16_t valid;
+  /* @casm loc=stack */ int16_t x_pos;
+  /* @casm loc=stack */ int16_t y_pos;
+  {
+    /* @casm loc=bx */
+    int16_t gap = width;
+    gap -= pitch;
+    gap = -gap;
+    row_padding = (uint16_t)gap;
+  }
+  x_pos = x;
+  y_pos = y;
+  {
+    /* @casm loc=cx */
+    uint16_t base_bits = data_seg | data_off;
+    /* @casm loc=ax */
+    int16_t is_valid;
+    if (base_bits != 0) {
+      is_valid = 1;
+    } else {
+      /* @casm form=sub-zero */ is_valid = 0;
+    }
+    valid = is_valid;
+    if (/* @casm form=or */ is_valid == 0) goto finish;
+  }
+  {
+    /* @casm loc=bx */
+    int16_t *desc = &surface_width;
+    /* @casm loc=ax */
+    uint16_t col = (uint16_t)x_pos;
+    /* @casm loc=dx */
+    int16_t row = y_pos;
+    uint32_t raw_addr = calc_array_element_addr(col, row, desc);
+    uint32_t norm_addr = (/* @casm order=rtl */ normalize_far_pointer((uint16_t)raw_addr, (uint16_t)(raw_addr >> 16)));
+    buffer_off = (uint16_t)norm_addr;
+    buffer_seg = (uint16_t)(norm_addr >> 16);
+  }
+  {
+    /* @casm loc=di */
+    uint16_t dst = buffer_off;
+    dos_set_es(buffer_seg);
+    /* @casm loc=ah */
+    uint8_t find_c = (uint8_t)old_color;
+    /* @casm loc=al */
+    uint8_t repl_c = (uint8_t)new_color;
+    /* @casm loc=si */
+    int16_t rows = height;
+    if (/* @casm form=or */ rows == 0) {
+      /* @casm branch=short */ goto finish;
+    }
+    /* @casm loc=dx */
+    uint16_t row_w = (uint16_t)width;
+    do {
+      /* @casm loc=cx */
+      uint16_t count = row_w;
+      do {
+        /* @casm loc=bl */
+        uint8_t px = dos_es_load8(dst);
+        if (px == find_c) {
+          dos_es_store8(dst, repl_c);
+        }
+        /* @casm form=inc */ ++dst;
+      } while (/* @casm form=loop */ --count != 0);
+      dst += row_padding;
+      if (/* @casm flags=reuse */ (int16_t)dst < 0) {
+        dst -= 0x8000;
+        /* @casm loc=cx */
+        uint16_t seg = dos_get_es();
+        seg += 0x0800;
+        dos_set_es(seg);
+      }
+      /* @casm form=dec */ --rows;
+    } while (/* @casm flags=reuse */ rows != 0);
+    /* @casm branch=short */ goto finish;
+  }
+finish:
+  /* @casm pad=nop */
+  return valid;
+}
+#endif
+
+/* ── find_free_save_slot_and_write.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0BDD2 size=222 cc=far-callee reg-args=ax,dx,bx spill-args=first_record,array_x,array_descriptor save-regs=di,si locals="uint16_t opened_handle, int16_t selected_slot, uint8_t filename[40]" note="Finds free save slot, opens file, writes records." */
+int16_t find_free_save_slot_and_write(uint16_t array_x, int16_t first_record, int16_t *array_descriptor, int16_t record_count, int16_t record_size) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t opened_handle;
+  /* @casm loc=stack */ int16_t selected_slot;
+  uint8_t filename[40];
+  selected_slot = -1;
+  opened_handle = 0;
+  /* @casm loc=si form=sub-zero */
+  int16_t found = 0;
+  /* @casm loc=di */
+  int16_t attempts = found;
+  do {
+    /* @casm loc=ax */
+    int16_t next_slot = (int16_t)(uint16_t)save_slot_cursor;
+    /* @casm form=inc */ ++next_slot;
+    /* @casm loc=cx */
+    int16_t ten = 10;
+    /* @casm loc=dx */
+    int16_t rem = next_slot % ten;
+    /* @casm loc=dl */
+    uint8_t rem_b = (uint8_t)rem;
+    save_slot_cursor = rem_b;
+    save_slot_strcpy(filename, save_slot_filename_prefix);
+    {
+      /* @casm loc=ax */ uint8_t *fname = filename;
+      (/* @casm order=rtl */ save_slot_format_number((int16_t)(uint16_t)save_slot_cursor, 1, (uint16_t)fname, dos_get_ss()));
+    }
+    {
+      /* @casm loc=bx */
+      uint16_t slot = save_slot_cursor;
+      if (/* @casm form=dir-rm */ save_slot_used_flags[slot] == (uint8_t)0) {
+        found = -1;
+        /* @casm pad=nop */ goto check_found;
+      }
+    }
+    /* @casm form=inc */ ++attempts;
+    if (attempts > 10) {
+      attempts = (int16_t)opened_handle;
+      /* @casm pad=nop */ goto cleanup;
+    }
+  check_found:;
+  } while (/* @casm form=or */ found == 0);
+  save_slot_used_flags[save_slot_cursor] = 0xFF;
+  attempts = (int16_t)save_slot_fopen(filename, save_slot_write_mode);
+  if (/* @casm form=or */ attempts == 0) goto cleanup;
+  /* @casm form=sub-zero */
+  found = 0;
+  if (record_count > found) {
+    opened_handle = (uint16_t)attempts;
+    do {
+      /* @casm wide=dx:ax */
+      uint32_t addr = save_slot_calc_addr(first_record + found, array_descriptor, array_x);
+      /* @casm loc=ax */
+      int16_t rec_sz = record_size;
+      /* @casm loc=dx */
+      int16_t rec_hi = rec_sz >> 15;
+      /* @casm wide=dx:ax */
+      uint32_t write_ok = save_slot_write_stream(rec_sz, rec_hi, (uint16_t)attempts, 1, addr);
+      if (/* @casm form=or */ write_ok == 0) goto cleanup;
+      /* @casm form=inc */ ++found;
+    } while (record_count > found);
+  }
+  selected_slot = (int16_t)(uint16_t)save_slot_cursor;
+cleanup:
+  if (/* @casm form=or */ attempts != 0) {
+    save_slot_close_stream((uint16_t)attempts);
+  }
+  /* @casm pad=nop */ return selected_slot;
+}
+#endif
+
+/* ── read_save_slot_records.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0BEB0 size=160 cc=far-callee reg-args=ax,dx,bx spill-args=preserve_empty_slot,save_slot,array_descriptor save-regs=di,si locals="uint16_t slot_handle, uint8_t filename[40]" note="Reads records from save slot file, cleans up empty slots." */
+void read_save_slot_records(int16_t save_slot, int16_t preserve_empty_slot, int16_t *array_descriptor, int16_t record_count, int16_t record_size, int16_t buf_off, uint16_t buf_seg)
+#else
+int16_t read_save_slot_records(int16_t save_slot, int16_t preserve_empty_slot, int16_t *array_descriptor, int16_t record_count, int16_t record_size, int16_t buf_off, uint16_t buf_seg)
+#endif
+{
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t slot_handle;
+  uint8_t filename[40];
+  save_slot_strcpy(filename, save_slot_filename_prefix);
+  (/* @casm order=rtl */ save_slot_format_number_far(save_slot, 1, filename));
+  /* @casm loc=di */
+  uint16_t handle = save_slot_fopen(filename, save_slot_read_mode);
+  if (/* @casm form=or */ handle == 0) goto cleanup;
+  /* @casm loc=si form=sub-zero */
+  int16_t index = 0;
+  if (record_count <= index) goto cleanup;
+  slot_handle = handle;
+  do {
+    /* @casm wide=dx:ax */
+    uint32_t addr = save_slot_calc_addr(buf_off + index, array_descriptor, buf_seg);
+    /* @casm loc=ax */
+    int16_t rec_sz = record_size;
+    /* @casm loc=dx */
+    int16_t rec_hi = rec_sz >> 15;
+    /* @casm wide=dx:ax */
+    uint32_t read_ok = save_slot_read_stream(rec_sz, rec_hi, handle, 1, addr);
+    if (/* @casm form=or */ read_ok == 0) goto cleanup;
+    /* @casm form=inc */ ++index;
+  } while (record_count > index);
+cleanup:
+  if (/* @casm form=or */ handle != 0) {
+    save_slot_close_stream(handle);
+    if (preserve_empty_slot == 0) {
+      save_slot_used_flags[save_slot] = 0;
+      save_slot_delete_path(filename);
+    }
+  }
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+#endif
+
+/* ── blit_tiled_region.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+#ifdef __CASM__
+/* @casm-func addr=0x0BF50 seg=0x0BF5 size=260 save-regs=si locals="int16_t tile_x, int16_t source_column, int16_t tile_y, int16_t source_row, int16_t right_edge, int16_t bottom_edge, int16_t pattern_height, int16_t pattern_width, int16_t initial_column, int16_t slot_14, int16_t slot_16" note="Fills rectangular area by tiling a source pattern via overlay blit." */
+void blit_tiled_region(uint16_t source_seg, uint16_t source_off, uint16_t source_aux_seg, uint16_t source_aux_off, int16_t tile_height, int16_t tile_width, uint16_t source_x, uint16_t source_y, int16_t dest_x, int16_t dest_y, int16_t dest_width, int16_t dest_height, int16_t pattern_x, int16_t pattern_y)
+#else
+int16_t blit_tiled_region(uint16_t source_seg, uint16_t source_off, uint16_t source_aux_seg, uint16_t source_aux_off, int16_t tile_height, int16_t tile_width, uint16_t source_x, uint16_t source_y, int16_t dest_x, int16_t dest_y, int16_t dest_width, int16_t dest_height, int16_t pattern_x, int16_t pattern_y)
+#endif
+{
+  /* @casm frame=enter */
+  /* @casm loc=stack */ int16_t tile_x;
+  /* @casm loc=stack */ int16_t source_column;
+  /* @casm loc=stack */ int16_t tile_y;
+  /* @casm loc=stack */ int16_t source_row;
+  /* @casm loc=stack */ int16_t right_edge;
+  /* @casm loc=stack */ int16_t bottom_edge;
+  /* @casm loc=stack */ int16_t pattern_height;
+  /* @casm loc=stack */ int16_t pattern_width;
+  /* @casm loc=stack */ int16_t initial_column;
+  pattern_height = tile_height;
+  {
+    /* @casm loc=ax */
+    int16_t pw = tile_width;
+    pattern_width = pw;
+    /* @casm branch=near */
+    if (/* @casm form=or */ pw == 0) goto done;
+  }
+  /* @casm branch=near */
+  if (pattern_height == 0) goto done;
+  {
+    /* @casm loc=dx */
+    int16_t px = pattern_x;
+    /* @casm loc=ax */
+    int16_t dx_val = dest_x - px;
+    if (/* @casm form=or */ dx_val <= 0) {
+      /* @casm form=not-inc */ dx_val = -dx_val;
+    }
+    tile_x = dx_val;
+    /* @casm loc=dx */
+    int16_t rem_x = dx_val % pattern_width;
+    initial_column = rem_x;
+  }
+  {
+    /* @casm loc=bx */
+    int16_t dy_base = dest_y;
+    /* @casm loc=si */
+    int16_t py = pattern_y;
+    /* @casm loc=ax */
+    int16_t dy_val = dy_base - py;
+    if (/* @casm form=or */ dy_val <= 0) {
+      /* @casm form=not-inc */ dy_val = -dy_val;
+    }
+    tile_x = dy_val;
+    /* @casm loc=dx */
+    int16_t rem_y = dy_val % pattern_height;
+    source_row = rem_y;
+    /* @casm loc=si */
+    int16_t r_edge = dest_x + dest_width;
+    /* @casm loc=ax */
+    int16_t start_y = dy_base;
+    /* @casm loc=bx */
+    int16_t b_edge = dy_base + dest_height;
+    bottom_edge = b_edge;
+    tile_y = start_y;
+    /* @casm branch=near */
+    if (b_edge <= start_y) goto done;
+    right_edge = r_edge;
+  }
+next_row:
+  source_column = initial_column;
+  {
+    /* @casm loc=ax */
+    int16_t start_x = dest_x;
+    tile_x = start_x;
+    if (start_x >= right_edge) goto advance_row;
+  }
+next_col:
+  {
+    /* @casm loc=ax */
+    int16_t col_end = tile_x - source_column + pattern_width;
+    /* @casm loc=cx */
+    int16_t next_column = col_end;
+    if (col_end > right_edge) col_end = right_edge;
+    /* @casm loc=ax */
+    int16_t blit_w = col_end - tile_x;
+    /* @casm loc=ax */
+    int16_t row_end = tile_y - source_row + pattern_height;
+    if (row_end > bottom_edge) row_end = bottom_edge;
+    /* @casm loc=si */
+    int16_t saved_col = next_column;
+    (/* @casm stage=after-push order=rtl */ blit_tiled_copy_huge(
+        (uint16_t)source_column, (uint16_t)source_row, (uint16_t)tile_x,
+        (uint16_t)(row_end - tile_y), (uint16_t)blit_w, (uint16_t)tile_y,
+        source_seg, source_off, source_aux_seg, source_aux_off,
+        (uint16_t)tile_height, (uint16_t)tile_width, source_x, source_y));
+    tile_x = saved_col;
+    source_column = 0;
+    /* @casm loc=ax */
+    int16_t r_lim = right_edge;
+    if (saved_col < r_lim) goto next_col;
+  }
+advance_row:
+  tile_y += pattern_height - source_row;
+  source_row = 0;
+  {
+    /* @casm loc=ax */
+    int16_t b_lim = bottom_edge;
+    /* @casm branch=near form=dir-rm */
+    if (tile_y < b_lim) goto next_row;
+  }
+done:
+  #ifdef __CASM__
+  /* @casm pad=nop */ return;
+  #else
+  /* @casm pad=nop */ return 0;
+  #endif
+}
+#endif
+
+/* ── normalize_far_pointer.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C054 seg=0x0C05 size=24 cc=far-callee */
+uint32_t normalize_far_pointer(uint16_t offset, uint16_t segment) {
+  /* @casm loc=ax */
+  int16_t normalized_offset = offset;
+  /* @casm loc=dx */
+  int16_t normalized_segment = segment;
+  /* @casm loc=bx */
+  int16_t paragraphs = (uint16_t)normalized_offset >> 4;
+  normalized_segment += (uint16_t)paragraphs;
+  normalized_offset &= 15;
+  /* @casm pad=nop */ return ((uint32_t)(uint16_t)normalized_segment << 16) | (uint16_t)normalized_offset;
+}
+#endif
+
+/* ── parse_numeric_string.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C06C size=90 reg-args=bx save-regs=si locals="uint8_t specifier @bp-0x01, uint8_t unused @bp-0x02" note="Parses numeric string (hex/bin/dec) from pointer in bx." */
+uint16_t parse_numeric_string(uint8_t *text) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint8_t specifier;
+  /* @casm loc=si */
+  uint8_t *cursor = text;
+  if (*cursor == 0x30) {
+    /* @casm loc=bl */
+    uint8_t ch = cursor[1];
+    specifier = ch;
+    /* @casm loc=bx */
+    uint16_t idx = (uint16_t)ch;
+    if ((numeric_prefix_char_class[idx] & 2) != 0) {
+      specifier -= 32;
+    }
+    if (specifier == 0x58) {
+      /* @casm loc=bx form=lea */ uint8_t *hex_str = cursor + 2;
+      return parse_hex_digits(hex_str);
+    }
+    if (specifier == 0x42) {
+      /* @casm loc=bx form=lea */ uint8_t *bin_str = cursor + 2;
+      /* @casm pad=nop */ return parse_binary_digits(bin_str);
+    }
+    if (specifier == 0x44) {
+      /* @casm loc=ax form=lea */ uint8_t *dec_str = cursor + 2;
+      return (/* @casm form=shared-call order=rtl */ parse_decimal_digits(dec_str));
+    }
+  }
+  return (/* @casm form=shared-call order=rtl */ parse_decimal_digits(cursor));
+}
+#endif
+
+/* ── get_timer_count_indirect.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C0C6 seg=0x0C0C size=12 note="Returns DX:AX = dword at [0x267A] far pointer." no-prologue */
+uint32_t get_timer_count_indirect(void) {
+  return timer_counter_ptr->ticks;
+}
+#endif
+
+/* ── get_bios_timer_count.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C0D2 seg=0x0C0C size=16 note="Returns DX:AX = BIOS tick count at 0040:006C." no-prologue */
+uint32_t get_bios_timer_count(void) {
+  return dos_far_read32(0x0040, 0x006C);
+}
+#endif
+
+/* ── get_vsync_timer_count.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C0E2 seg=0x0C0C size=8 note="Returns DX:AX = dword at [0x8338]." no-prologue */
+uint32_t get_vsync_timer_count(void) {
+  /* @casm loc=ax */
+  int16_t low_word = raw_timer_tick_lo;
+  /* @casm loc=dx */
+  int16_t high_word = raw_timer_tick_hi;
+  return ((uint32_t)(uint16_t)high_word << 16) | (uint16_t)low_word;
+}
+#endif
+
+/* ── get_game_timer_count.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C0EA size=8 note="Returns DX:AX = dword at [0x92E8]." no-prologue */
+uint32_t get_game_timer_count(void) {
+  /* @casm loc=ax */
+  int16_t low_word = timer_tick_lo;
+  /* @casm loc=dx */
+  int16_t high_word = timer_tick_hi;
+  return ((uint32_t)(uint16_t)high_word << 16) | (uint16_t)low_word;
+}
+#endif
+
+/* ── process_pending_events.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C0F2 size=22 note="Chains calls to overlay/sound/input processing and returns." no-prologue */
+void process_pending_events(void)
+#else
+int16_t process_pending_events(void)
+#endif
+{
+  install_timer_isr();
+  process_music_tick();
+  init_interrupt_vectors();
+  uninstall_timer_isr();
+  /* @casm pad=nop */
+  #ifdef __CASM__
+  return;
+  #else
+  return 0;
+  #endif
+}
+
+/* ── set_pit_divisor.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C108 seg=0x0C10 size=20 */
+void set_pit_divisor(uint16_t divisor) {
+  dos_cli();
+  dos_out8(0x43, 0x36);
+  /* @casm loc=ax */
+  int16_t divisor_word = (int16_t)divisor;
+  dos_out8(0x40, (uint8_t)divisor_word);
+  dos_out8(0x40, (uint8_t)((uint16_t)divisor_word >> 8));
+  dos_sti();
+  return;
+}
+#endif
+
+#ifdef __CASM__
+<include>../routines/render_font_string.casm</include>
+#endif
+
+/* ── set_font_colors.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C28A seg=0x0C28 size=28 cc=far-callee reg-args=ax,dx,bx */
+void set_font_colors(uint16_t color0, uint16_t color1, uint16_t color2, uint16_t bg_color) {
+  /* @casm loc=cx */
+  uint16_t first = color0;
+  /* @casm loc=cl */
+  uint8_t first_byte = (uint8_t)first;
+  /* @casm loc=dl */
+  uint8_t second_byte;
+  /* @casm loc=ax */
+  uint16_t third;
+  /* @casm loc=al */
+  uint8_t third_byte;
+  /* @casm loc=al */
+  uint8_t background;
+  font_color_0 = first_byte;
+  second_byte = (uint8_t)color1;
+  font_color_1 = second_byte;
+  third = color2;
+  third_byte = (uint8_t)third;
+  font_color_2 = third_byte;
+  background = (uint8_t)bg_color;
+  font_color_3 = background;
+  return;
+}
+#endif
+
+/* ── calc_string_pixel_width.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C2A6 seg=0x0C2A size=72 cc=far-callee reg-args=ax spill-args=spacing save-regs=di,si locals="int16_t total_width" compact=v2 note="Sums character widths from font table for a string." */
+int16_t calc_string_pixel_width(int16_t spacing, uint16_t str_off, uint16_t str_seg, uint16_t font_off, uint16_t font_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ int16_t total_width;
+  /* @casm loc=si */
+  uint8_t *cursor = (uint8_t *)dos_lds_ptr(dos_make_far_ptr(str_seg, str_off));
+  total_width = 0;
+  if (*cursor != (uint8_t)0) {
+    dos_set_es(font_seg);
+    do {
+      /* @casm loc=ax */
+      int16_t ch = (int16_t)(int8_t)(*cursor);
+      /* @casm loc=di */
+      uint16_t glyph_idx = (uint16_t)ch;
+      /* @casm form=dec */ --glyph_idx;
+      /* @casm form=inc */ ++cursor;
+      glyph_idx += font_off;
+      /* @casm loc=cl */
+      uint8_t gw_byte = dos_es_load8((uint16_t)(glyph_idx + 2));
+      /* @casm loc=cx */
+      int16_t glyph_width = (int16_t)gw_byte;
+      if (/* @casm form=or */ glyph_width > 0) {
+        if (/* @casm form=dir-rm */ (*cursor != (uint8_t)0)) {
+          glyph_width += spacing;
+        }
+      }
+      total_width += glyph_width;
+    } while (*cursor != (uint8_t)0);
+  }
+  dos_set_ds(0x1B5A);
+  return total_width;
+}
+#endif
+
+/* ── wait_vblank.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C2EE size=20 */
+void wait_vblank(void) {
+    /* @casm loc=dx */
+    uint16_t port = 0x03DA;
+    /* @casm loc=ah */
+    uint8_t mask = 8;
+    /* @casm loc=al */
+    uint8_t sample;
+  wait_clear:;
+    sample = dos_in8(port);
+    sample &= mask;
+    /* @casm polarity=fallthrough-else */
+    if (sample != 0) goto wait_clear;
+  wait_set:;
+    sample = dos_in8(port);
+    sample &= mask;
+    /* @casm polarity=fallthrough-else */
+    if (sample == 0) goto wait_set;
+    return;
+}
+#endif
+
+/* ── set_vga_palette_range.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C302 seg=0x0C2E size=104 cc=far-callee reg-args=ax,dx spill-args=color_count,start_index save-regs=di,si locals="uint16_t start_byte, uint16_t total_bytes" note="Writes N VGA palette colors starting at index, vblank-synced in bursts." */
+void set_vga_palette_range(int16_t start_index, int16_t color_count, uint16_t pal_off, uint16_t pal_seg) {
+  /* @casm frame=enter */
+  /* @casm loc=stack */ uint16_t start_byte;
+  /* @casm loc=stack */ uint16_t total_bytes;
+  {
+    /* @casm loc=ax */
+    uint16_t sb = (uint16_t)start_index;
+    /* @casm loc=cx */
+    uint16_t sb_tmp = sb;
+    sb <<= 1;
+    sb += sb_tmp;
+    start_byte = sb;
+  }
+  {
+    /* @casm loc=dx */
+    uint16_t tb = (uint16_t)color_count;
+    /* @casm loc=ax */
+    uint16_t tb_tmp = tb;
+    tb <<= 1;
+    tb += tb_tmp;
+    total_bytes = tb;
+  }
+  palette_update_active = 1;
+  {
+    /* @casm loc=bx */
+    uint16_t chunk_limit = vga_palette_burst_limit;
+    /* @casm loc=di */
+    uint16_t remaining = total_bytes;
+    dos_push_ds();
+    /* @casm loc=si */
+    uint16_t src = dos_lds_ptr(dos_make_far_ptr(pal_seg, pal_off));
+    src += start_byte;
+    /* @casm loc=dx */
+    uint16_t port = 0x03C8;
+    {
+      /* @casm loc=ax */
+      uint16_t idx = (uint16_t)start_index;
+      casm_out8(port, (uint8_t)idx);
+    }
+    /* @casm form=inc */ ++port;
+    do {
+      dos_stack_push16(port);
+      port = 0x03DA;
+      {
+        /* @casm loc=ah */
+        uint8_t vblank_mask = 0x08;
+        /* @casm loc=al */
+        uint8_t status;
+        do {
+          status = casm_in8(port);
+          status &= vblank_mask;
+        } while (/* @casm flags=reuse */ status != 0);
+        do {
+          status = casm_in8(port);
+          status &= vblank_mask;
+        } while (/* @casm flags=reuse */ status == 0);
+      }
+      casm_cli();
+      port = dos_stack_pop16();
+      /* @casm loc=cx */
+      uint16_t chunk = remaining;
+      if (chunk > chunk_limit) chunk = chunk_limit;
+      dos_stack_push16(chunk);
+      do {
+        src = (/* @casm form=no-cld */ casm_outsb(port, src));
+      } while (/* @casm form=loop */ --chunk != 0);
+      casm_sti();
+      chunk = dos_stack_pop16();
+      remaining -= chunk;
+    } while (/* @casm flags=reuse */ remaining != 0);
+    dos_pop_ds();
+  }
+  palette_update_active = 0;
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── draw_sprite_clipped.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C36A seg=0x0C36 size=506 cc=far-callee reg-args=ax,dx,bx spill-args=x_pos,buffer_desc,sprite_index save-regs=di,si locals="int16_t scanline_stride, int16_t end_of_sprite, int16_t clipped_width, int16_t slot_08, int16_t clipped_height, uint16_t sprite_table_segment, uint16_t sprite_record_offset, int16_t pixel_direction, int16_t sprite_width, int16_t sprite_height, uint16_t buffer_segment, uint16_t buffer_offset, uint16_t pixel_data_segment, uint16_t pixel_data_offset, int16_t column_limit, int16_t right_boundary, int16_t column_start, int16_t row_limit, int16_t bottom_boundary, int16_t row_start" note="Draws RLE-compressed sprite with clipping and optional mirror." */
+void draw_sprite_clipped(int16_t sprite_index, int16_t x_pos, int16_t buffer_desc, int16_t y_pos, uint16_t dest_off, uint16_t dest_seg) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t scanline_stride;
+  /* @casm loc=stack */ int16_t end_of_sprite;
+  /* @casm loc=stack */ int16_t clipped_width;
+  /* @casm loc=stack */ int16_t clipped_height;
+  /* @casm loc=stack */ uint16_t sprite_table_segment;
+  /* @casm loc=stack */ uint16_t sprite_record_offset;
+  /* @casm loc=stack */ int16_t pixel_direction;
+  /* @casm loc=stack */ int16_t sprite_width;
+  /* @casm loc=stack */ int16_t sprite_height;
+  /* @casm loc=stack */ uint16_t buffer_segment;
+  /* @casm loc=stack */ uint16_t buffer_offset;
+  /* @casm loc=stack */ uint16_t pixel_data_segment;
+  /* @casm loc=stack */ uint16_t pixel_data_offset;
+  /* @casm loc=stack */ int16_t column_limit;
+  /* @casm loc=stack */ int16_t right_boundary;
+  /* @casm loc=stack */ int16_t column_start;
+  /* @casm loc=stack */ int16_t row_limit;
+  /* @casm loc=stack */ int16_t bottom_boundary;
+  /* @casm loc=stack */ int16_t row_start;
+  {
+    /* @casm loc=bx */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ int16_t v = (int16_t)desc[1];
+    /* @casm form=dec */ --v;
+    right_boundary = v;
+    v = (int16_t)desc[0];
+    /* @casm form=dec */ --v;
+    bottom_boundary = v;
+    /* @casm loc=dx */ int16_t dir = 1;
+    v = sprite_index;
+    v |= v;
+    if (v < 0) {
+      dir = -1;
+    }
+    pixel_direction = dir;
+    v &= 0x7FFF;
+    sprite_index = v;
+  }
+  {
+    /* @casm loc=bx */ uint16_t rec = (uint16_t)sprite_index;
+    /* @casm loc=ax */ uint16_t tmp = rec;
+    /* @casm form=shl1 */ rec <<= 1;
+    rec += tmp;
+    rec <<= 2;
+    rec += dest_off;
+    dos_set_es(dest_seg);
+    /* @casm form=imm8 */ rec += 54;
+    sprite_record_offset = rec;
+    sprite_table_segment = dos_get_es();
+    /* @casm loc=ax */ uint16_t p_off = dos_es_load16(rec);
+    /* @casm loc=dx */ uint16_t p_seg = dos_es_load16((uint16_t)(rec + 2));
+    pixel_data_offset = p_off;
+    pixel_data_segment = p_seg;
+    /* @casm loc=si */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ uint16_t b_off = desc[2];
+    /* @casm loc=dx */ uint16_t b_seg = desc[3];
+    buffer_offset = b_off;
+    buffer_segment = b_seg;
+    /* @casm loc=ax */ int16_t stride = (int16_t)desc[1];
+    scanline_stride = stride;
+    /* @casm loc=ax */ int16_t sw = (int16_t)dos_es_load16((uint16_t)(rec + 8));
+    sprite_width = sw;
+    /* @casm loc=ax */ int16_t sh = (int16_t)dos_es_load16((uint16_t)(rec + 10));
+    sprite_height = sh;
+  }
+  dos_push_ds();
+  /* Horizontal clipping */
+  {
+    /* @casm loc=bx */ int16_t vis = sprite_width;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    /* @casm loc=ax */ int16_t pos = x_pos;
+    /* @casm loc=dx */ int16_t edge = pos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ pos < 0) {
+      vis += pos;
+      skip -= pos;
+    }
+    edge -= right_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    column_start = skip;
+    clipped_width = vis;
+    skip += vis;
+    column_limit = skip;
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near */
+      goto done_sprite;
+    }
+    if (pixel_direction != 1) {
+      /* @casm loc=di */ int16_t mir = sprite_width;
+      pos += mir;
+      /* @casm form=dec */ --pos;
+      x_pos = pos;
+      mir -= skip;
+      mir = -mir;
+      column_start = mir;
+      mir = -mir;
+      mir += clipped_width;
+      column_limit = mir;
+    }
+  }
+  /* Vertical clipping */
+  /* @casm loc=ax */ int16_t ypos;
+  /* @casm loc=cx */ int16_t row_skip;
+  {
+    /* @casm loc=bx */ int16_t vis = sprite_height;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    ypos = y_pos;
+    /* @casm loc=dx */ int16_t edge = ypos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ ypos < 0) {
+      vis += ypos;
+      skip -= ypos;
+    }
+    edge -= bottom_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    row_start = skip;
+    clipped_height = vis;
+    dos_stack_push16((uint16_t)skip);
+    skip += vis;
+    row_limit = skip;
+    row_skip = (int16_t)dos_stack_pop16();
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near */
+      goto done_sprite;
+    }
+  }
+  /* Compute destination address */
+  /* @casm loc=bx */ uint16_t dst_off = buffer_offset;
+  dos_set_es(buffer_segment);
+  {
+    /* @casm loc=dx */ uint16_t dst_seg = dos_get_es();
+    /* @casm loc=di */ int16_t stride = scanline_stride;
+    row_skip += ypos;
+    if (/* @casm flags=reuse */ row_skip != 0) {
+      do {
+        dst_off += (uint16_t)stride;
+        if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+          dst_off -= 0x7000u;
+          dst_seg += 0x0700u;
+        }
+      } while (/* @casm form=loop */ --row_skip != 0);
+    }
+    dst_off += (uint16_t)x_pos;
+    dst_off += (uint16_t)column_start;
+    dos_set_es(dst_seg);
+  }
+  /* Load sprite pixel data */
+  /* @casm loc=si */ uint16_t src = dos_lds_ptr(dos_make_far_ptr(pixel_data_segment, pixel_data_offset));
+  /* @casm loc=cx */ int16_t col_lo;
+  {
+    /* @casm loc=ax */ int16_t cs = column_start;
+    /* @casm wide=dx:ax */ int32_t prod = (int32_t)cs * (int32_t)pixel_direction;
+    col_lo = (int16_t)prod;
+  }
+  /* @casm loc=di */ int16_t col_hi = column_limit;
+  /* @casm loc=dx */ int16_t cur_row = -1;
+
+row_loop:
+  end_of_sprite = 0;
+  /* @casm form=inc */ ++cur_row;
+  if (cur_row >= row_limit) {
+    /* @casm branch=near pad=nop */
+    goto done_sprite;
+  }
+  if (cur_row < row_start) {
+    /* @casm branch=near */
+    goto skip_row_tail;
+  }
+  dos_stack_push16(dst_off);
+  dos_stack_push16((uint16_t)cur_row);
+  /* @casm form=xor-zero */ cur_row = 0;
+  {
+    /* @casm wide=si:ax */ uint32_t cmd = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(cmd >> 16);
+    if ((uint8_t)cmd == (uint8_t)255) goto cmd_eos;
+    if ((uint8_t)cmd == (uint8_t)253) goto rle_mode_loop;
+    /* @casm branch=short pad=nop */
+    goto literal_loop;
+cmd_eos:
+    end_of_sprite = -1;
+    /* @casm branch=short pad=nop */
+    goto end_of_row;
+  }
+rle_mode_loop:
+  if (cur_row >= col_hi) {
+    /* @casm branch=short */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(r >> 16);
+    if ((uint8_t)r == (uint8_t)255) {
+mark_eos:
+      end_of_sprite = -1;
+      /* @casm branch=short */
+      goto end_of_row;
+    }
+    /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+    /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+    src = (uint16_t)(p >> 16);
+    /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+rle_run_loop:
+    if (cur_row >= col_lo && cur_row < col_hi) {
+      if ((uint8_t)p_word != (uint8_t)253) {
+        dos_es_store8(dst_off, (uint8_t)p_word);
+      }
+      dst_off += (uint16_t)pixel_direction;
+    }
+    /* @casm form=inc */ ++cur_row;
+    /* @casm form=dec */ p_word -= 0x0100u;
+    if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+      goto rle_run_done;
+    }
+    /* @casm branch=short */
+    goto rle_run_loop;
+rle_run_done:
+    /* @casm branch=short */
+    goto rle_mode_loop;
+  }
+
+literal_loop:
+  if (cur_row >= col_hi) {
+    /* @casm branch=short */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t tok = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(tok >> 16);
+    if ((uint8_t)tok == (uint8_t)255) goto lit_eos;
+    if ((uint8_t)tok == (uint8_t)254) goto lit_rle;
+    /* @casm branch=short pad=nop */
+    goto lit_single;
+lit_eos:
+    /* @casm branch=short */
+    goto mark_eos;
+lit_rle:
+    {
+      /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(r >> 16);
+      /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+      /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+      src = (uint16_t)(p >> 16);
+      /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+lit_rle_loop:
+      if (cur_row >= col_lo && cur_row < col_hi) {
+        if ((uint8_t)p_word != (uint8_t)253) {
+          dos_es_store8(dst_off, (uint8_t)p_word);
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+      /* @casm form=inc */ ++cur_row;
+      /* @casm form=dec */ p_word -= 0x0100u;
+      if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+        goto lit_rle_done;
+      }
+      /* @casm branch=short pad=nop */
+      goto lit_rle_loop;
+lit_rle_done:
+      /* @casm branch=short */
+      goto literal_loop;
+dead_rle_fallthrough:
+      /* @casm branch=short */
+      goto lit_inc;
+    }
+lit_single:
+    {
+      /* @casm loc=al */ uint8_t pix = (uint8_t)tok;
+      if (cur_row >= col_lo && cur_row < col_hi) {
+        if (pix != (uint8_t)253) {
+          dos_es_store8(dst_off, pix);
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+lit_inc:
+      /* @casm form=inc */ ++cur_row;
+      /* @casm branch=short pad=nop */
+      goto literal_loop;
+    }
+  }
+
+end_of_row:
+  cur_row = (int16_t)dos_stack_pop16();
+  dst_off = dos_stack_pop16();
+  dst_off += (uint16_t)scanline_stride;
+  if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+    dst_off -= 0x7000u;
+    /* @casm loc=ax */ uint16_t seg = dos_get_es();
+    seg += 0x0700u;
+    dos_set_es(seg);
+  }
+
+skip_row_tail:
+  if (end_of_sprite != -1) {
+    uint8_t b;
+    do {
+      /* @casm wide=si:ax */ uint32_t skipped_byte = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(skipped_byte >> 16);
+      b = (uint8_t)skipped_byte;
+    } while (b != (uint8_t)255);
+  }
+  /* @casm branch=near */
+  goto row_loop;
+
+done_sprite:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
+
+/* ── draw_sprite_scaled.casm ───────────────────────────────────────────── */
+#ifdef __CASM__
+/* @casm-func addr=0x0C564 seg=0x0C56 size=718 cc=far-callee reg-args=ax,dx,bx spill-args=x_pos,buffer_desc,sprite_index save-regs=di,si locals="int16_t scanline_stride, int16_t end_of_sprite, int16_t clipped_width, int16_t slot_08, int16_t clipped_height, uint16_t sprite_table_segment, uint16_t sprite_record_offset, int16_t pixel_direction, int16_t scaled_width, uint8_t visibility[320], int16_t scaled_height, uint16_t buffer_segment, uint16_t buffer_offset, uint16_t pixel_data_segment, uint16_t pixel_data_offset, int16_t sprite_width, int16_t column_limit, int16_t right_boundary, int16_t sprite_height, int16_t max_dimension, int16_t column_start, int16_t row_limit, int16_t bottom_boundary, int16_t row_start" note="Draws RLE sprite with Bresenham scaling (0-100%), clipping, and mirror." */
+void draw_sprite_scaled(int16_t sprite_index, int16_t x_pos, int16_t buffer_desc, int16_t scale_pct, int16_t y_pos, uint16_t dest_off, uint16_t dest_seg) {
+  /* @casm frame=enter save=di,si */
+  /* @casm loc=stack */ int16_t scanline_stride;
+  /* @casm loc=stack */ int16_t end_of_sprite;
+  /* @casm loc=stack */ int16_t clipped_width;
+  /* @casm loc=stack */ int16_t clipped_height;
+  /* @casm loc=stack */ uint16_t sprite_table_segment;
+  /* @casm loc=stack */ uint16_t sprite_record_offset;
+  /* @casm loc=stack */ int16_t pixel_direction;
+  /* @casm loc=stack */ int16_t scaled_width;
+  uint8_t visibility[320];
+  /* @casm loc=stack */ int16_t scaled_height;
+  /* @casm loc=stack */ uint16_t buffer_segment;
+  /* @casm loc=stack */ uint16_t buffer_offset;
+  /* @casm loc=stack */ uint16_t pixel_data_segment;
+  /* @casm loc=stack */ uint16_t pixel_data_offset;
+  /* @casm loc=stack */ int16_t sprite_width;
+  /* @casm loc=stack */ int16_t column_limit;
+  /* @casm loc=stack */ int16_t right_boundary;
+  /* @casm loc=stack */ int16_t sprite_height;
+  /* @casm loc=stack */ int16_t max_dimension;
+  /* @casm loc=stack */ int16_t column_start;
+  /* @casm loc=stack */ int16_t row_limit;
+  /* @casm loc=stack */ int16_t bottom_boundary;
+  /* @casm loc=stack */ int16_t row_start;
+  {
+    /* @casm loc=bx */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ int16_t v = (int16_t)desc[1];
+    /* @casm form=dec */ --v;
+    right_boundary = v;
+    v = (int16_t)desc[0];
+    /* @casm form=dec */ --v;
+    bottom_boundary = v;
+    /* @casm loc=dx */ int16_t dir = 1;
+    v = sprite_index;
+    v |= v;
+    if (v < 0) {
+      dir = -1;
+    }
+    pixel_direction = dir;
+    v &= 0x7FFF;
+    sprite_index = v;
+  }
+  {
+    /* @casm loc=bx */ uint16_t rec = (uint16_t)sprite_index;
+    /* @casm loc=ax */ uint16_t tmp = rec;
+    /* @casm form=shl1 */ rec <<= 1;
+    rec += tmp;
+    rec <<= 2;
+    rec += dest_off;
+    dos_set_es(dest_seg);
+    /* @casm form=imm8 */ rec += 54;
+    sprite_record_offset = rec;
+    sprite_table_segment = dos_get_es();
+    /* @casm loc=ax */ uint16_t p_off = dos_es_load16(rec);
+    /* @casm loc=dx */ uint16_t p_seg = dos_es_load16((uint16_t)(rec + 2));
+    pixel_data_offset = p_off;
+    pixel_data_segment = p_seg;
+    /* @casm loc=si */ uint16_t *desc = (uint16_t *)(uintptr_t)(uint16_t)buffer_desc;
+    /* @casm loc=ax */ uint16_t b_off = desc[2];
+    /* @casm loc=dx */ uint16_t b_seg = desc[3];
+    buffer_offset = b_off;
+    buffer_segment = b_seg;
+    /* @casm loc=ax */ int16_t stride = (int16_t)desc[1];
+    scanline_stride = stride;
+    /* @casm loc=ax */ int16_t sw = (int16_t)dos_es_load16((uint16_t)(rec + 8));
+    sprite_width = sw;
+    /* @casm loc=cx */ int16_t sh = (int16_t)dos_es_load16((uint16_t)(rec + 10));
+    sprite_height = sh;
+    if (sw < sh) sw = sh;
+    max_dimension = sw;
+  }
+  dos_push_ds();
+  /* Build row/column visibility table using Bresenham scaling */
+  {
+    /* @casm loc=di form=xor-zero */ int16_t idx = 0;
+    /* @casm loc=si */ int16_t pct = scale_pct;
+    /* @casm loc=ax form=xor-zero */ int16_t acc = 0;
+    scaled_width = acc;
+    scaled_height = acc;
+    acc = 50;
+    /* @casm loc=bx */ int16_t sw = sprite_width;
+    /* @casm loc=dx */ int16_t sh = sprite_height;
+    do {
+      acc += pct;
+      if (acc >= 100) {
+        visibility[idx] = 255;
+        acc -= 100;
+        if (idx < sw) {
+          /* @casm form=inc */ ++scaled_width;
+        }
+        if (idx >= sh) goto vis_next;
+        /* @casm form=inc */ ++scaled_height;
+        /* @casm branch=short pad=nop */
+        goto vis_next;
+      }
+      visibility[idx] = 0;
+vis_next:
+      /* @casm form=inc */ ++idx;
+    } while (idx < max_dimension);
+    /* Adjust X/Y position to center scaled sprite */
+    acc = scaled_width;
+    acc = (int16_t)((uint16_t)acc >> 1);
+    x_pos -= acc;
+    acc = scaled_height;
+    y_pos -= acc;
+    /* @casm form=inc */ ++y_pos;
+  }
+  /* Horizontal clipping with scaled dimensions */
+  {
+    /* @casm loc=bx */ int16_t vis = scaled_width;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    /* @casm loc=ax */ int16_t pos = x_pos;
+    /* @casm loc=dx */ int16_t edge = pos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ pos < 0) {
+      vis += pos;
+      skip -= pos;
+    }
+    edge -= right_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    column_start = skip;
+    clipped_width = vis;
+    skip += vis;
+    column_limit = skip;
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near pad=nop */
+      goto done_sprite;
+    }
+    if (pixel_direction != 1) {
+      /* @casm loc=di */ int16_t mir = scaled_width;
+      pos += mir;
+      /* @casm form=dec */ --pos;
+      x_pos = pos;
+      mir -= skip;
+      mir = -mir;
+      column_start = mir;
+      mir = -mir;
+      mir += clipped_width;
+      column_limit = mir;
+    }
+  }
+  /* Vertical clipping with scaled dimensions */
+  /* @casm loc=ax */ int16_t ypos;
+  /* @casm loc=cx */ int16_t row_skip;
+  {
+    /* @casm loc=bx */ int16_t vis = scaled_height;
+    /* @casm loc=cx form=xor-zero */ int16_t skip = 0;
+    ypos = y_pos;
+    /* @casm loc=dx */ int16_t edge = ypos;
+    edge += vis;
+    /* @casm form=dec */ --edge;
+    if (/* @casm form=or */ ypos < 0) {
+      vis += ypos;
+      skip -= ypos;
+    }
+    edge -= bottom_boundary;
+    if (/* @casm flags=reuse */ edge > 0) {
+      vis -= edge;
+    }
+    row_start = skip;
+    clipped_height = vis;
+    dos_stack_push16((uint16_t)skip);
+    skip += vis;
+    row_limit = skip;
+    row_skip = (int16_t)dos_stack_pop16();
+    if (/* @casm form=or */ vis <= 0) {
+      /* @casm branch=near pad=nop */
+      goto done_sprite;
+    }
+  }
+  /* Compute destination address */
+  /* @casm loc=bx */ uint16_t dst_off = buffer_offset;
+  dos_set_es(buffer_segment);
+  {
+    /* @casm loc=dx */ uint16_t dst_seg = dos_get_es();
+    /* @casm loc=di */ int16_t stride = scanline_stride;
+    row_skip += ypos;
+    if (/* @casm flags=reuse */ row_skip != 0) {
+      do {
+        dst_off += (uint16_t)stride;
+        if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+          dst_off -= 0x7000u;
+          dst_seg += 0x0700u;
+        }
+      } while (/* @casm form=loop */ --row_skip != 0);
+    }
+    dst_off += (uint16_t)x_pos;
+    dst_off += (uint16_t)column_start;
+    dos_set_es(dst_seg);
+  }
+  /* Load sprite pixel data */
+  /* @casm loc=si */ uint16_t src = dos_lds_ptr(dos_make_far_ptr(pixel_data_segment, pixel_data_offset));
+  {
+    /* @casm loc=ax */ int16_t cs = column_start;
+    /* @casm wide=dx:ax */ int32_t prod = (int32_t)cs * (int32_t)pixel_direction;
+    column_start = (int16_t)prod;
+  }
+  /* @casm loc=di */ int16_t src_idx = -1;
+  /* @casm loc=dx */ int16_t scaled_pos = -1;
+
+row_loop:
+  end_of_sprite = 0;
+  /* @casm form=inc */ ++src_idx;
+  if (src_idx >= sprite_height) {
+    /* @casm branch=near pad=nop */
+    goto done_sprite;
+  }
+  {
+    /* @casm loc=al */ uint8_t row_vis = visibility[src_idx];
+    if (/* @casm form=or */ row_vis == 0) {
+      /* @casm branch=near pad=nop */
+      goto skip_row_tail;
+    }
+  }
+  /* @casm form=inc */ ++scaled_pos;
+  if (scaled_pos >= row_limit) {
+    /* @casm branch=near */
+    goto done_sprite;
+  }
+  if (scaled_pos < row_start) {
+    /* @casm branch=near pad=nop */
+    goto skip_row_tail;
+  }
+  dos_stack_push16((uint16_t)src_idx);
+  /* @casm form=xor-zero */ src_idx = 0;
+  dos_stack_push16(dst_off);
+  dos_stack_push16((uint16_t)scaled_pos);
+  /* @casm form=xor-zero */ scaled_pos = 0;
+  {
+    /* @casm wide=si:ax */ uint32_t cmd = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(cmd >> 16);
+    if ((uint8_t)cmd == (uint8_t)255) goto cmd_eos;
+    if ((uint8_t)cmd == (uint8_t)253) goto rle_mode_loop;
+    /* @casm branch=short */
+    goto literal_loop;
+cmd_eos:
+    end_of_sprite = -1;
+    /* @casm branch=near */
+    goto end_of_row;
+  }
+
+rle_mode_loop:
+  if (scaled_pos >= column_limit) {
+    /* @casm branch=near pad=nop */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(r >> 16);
+    if ((uint8_t)r == (uint8_t)255) {
+mark_eos:
+      end_of_sprite = -1;
+      /* @casm branch=near pad=nop */
+      goto end_of_row;
+    }
+    /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+    /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+    src = (uint16_t)(p >> 16);
+    /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+rle_run_loop:
+    {
+      /* @casm loc=cl */ uint8_t col_vis = visibility[src_idx];
+      if (/* @casm form=or */ col_vis == 0) {
+        /* @casm branch=short pad=nop */
+        goto rle_col_skip;
+      }
+    }
+    if (scaled_pos >= column_start && scaled_pos < column_limit) {
+      if ((uint8_t)p_word != (uint8_t)253) {
+        dos_es_store8(dst_off, (uint8_t)p_word);
+      }
+      dst_off += (uint16_t)pixel_direction;
+    }
+    /* @casm form=inc */ ++scaled_pos;
+rle_col_skip:
+    /* @casm form=inc */ ++src_idx;
+    /* @casm form=dec */ p_word -= 0x0100u;
+    if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+      goto rle_run_done;
+    }
+    /* @casm branch=short */
+    goto rle_run_loop;
+rle_run_done:
+    /* @casm branch=short */
+    goto rle_mode_loop;
+  }
+
+literal_loop:
+  if (scaled_pos >= column_limit) {
+    /* @casm branch=short */
+    goto end_of_row;
+  }
+  {
+    /* @casm wide=si:ax */ uint32_t tok = (/* @casm form=no-cld */ casm_lodsb8(src));
+    src = (uint16_t)(tok >> 16);
+    if ((uint8_t)tok == (uint8_t)255) goto lit_eos;
+    if ((uint8_t)tok == (uint8_t)254) goto lit_rle;
+    /* @casm branch=short pad=nop */
+    goto lit_single;
+lit_eos:
+    /* @casm branch=short */
+    goto mark_eos;
+lit_rle:
+    {
+      /* @casm wide=si:ax */ uint32_t r = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(r >> 16);
+      /* @casm loc=ah */ uint8_t rlen = (uint8_t)r;
+      /* @casm wide=si:ax */ uint32_t p = (/* @casm form=no-cld */ casm_lodsb8_hi(src, rlen));
+      src = (uint16_t)(p >> 16);
+      /* @casm loc=ax */ uint16_t p_word = (uint16_t)p;
+lit_rle_loop:
+      {
+        /* @casm loc=cl */ uint8_t col_vis = visibility[src_idx];
+        if (/* @casm form=or */ col_vis == 0) {
+          /* @casm branch=short */
+          goto lit_rle_skip;
+        }
+      }
+      if (scaled_pos >= column_start && scaled_pos < column_limit) {
+        if ((uint8_t)p_word != (uint8_t)253) {
+          dos_es_store8(dst_off, (uint8_t)p_word);
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+      /* @casm form=inc */ ++scaled_pos;
+lit_rle_skip:
+      /* @casm form=inc */ ++src_idx;
+      /* @casm form=dec */ p_word -= 0x0100u;
+      if (/* @casm flags=reuse */ (p_word & 0xFF00u) == 0) {
+        goto lit_rle_done;
+      }
+      /* @casm branch=short */
+      goto lit_rle_loop;
+lit_rle_done:
+      /* @casm branch=short */
+      goto literal_loop;
+dead_rle_fallthrough:
+      /* @casm branch=short */
+      goto lit_inc;
+    }
+lit_single:
+    {
+      /* @casm loc=al */ uint8_t pix = (uint8_t)tok;
+      {
+        /* @casm loc=cl */ uint8_t col_vis = visibility[src_idx];
+        if (/* @casm form=or */ col_vis == 0) {
+          /* @casm branch=short */
+          goto lit_skip;
+        }
+      }
+      if (scaled_pos >= column_start && scaled_pos < column_limit) {
+        if (pix != (uint8_t)253) {
+          dos_es_store8(dst_off, pix);
+        }
+        dst_off += (uint16_t)pixel_direction;
+      }
+lit_inc:
+      /* @casm form=inc */ ++scaled_pos;
+lit_skip:
+      /* @casm form=inc */ ++src_idx;
+      /* @casm branch=short */
+      goto literal_loop;
+    }
+  }
+
+end_of_row:
+  scaled_pos = (int16_t)dos_stack_pop16();
+  dst_off = dos_stack_pop16();
+  src_idx = (int16_t)dos_stack_pop16();
+  dst_off += (uint16_t)scanline_stride;
+  if (/* @casm flags=reuse */ (int16_t)dst_off < 0) {
+    dst_off -= 0x7000u;
+    /* @casm loc=ax */ uint16_t seg = dos_get_es();
+    seg += 0x0700u;
+    dos_set_es(seg);
+  }
+
+skip_row_tail:
+  if (end_of_sprite != -1) {
+    uint8_t b;
+    do {
+      /* @casm wide=si:ax */ uint32_t skipped_byte = (/* @casm form=no-cld */ casm_lodsb8(src));
+      src = (uint16_t)(skipped_byte >> 16);
+      b = (uint8_t)skipped_byte;
+    } while (b != (uint8_t)255);
+  }
+  /* @casm branch=near pad=nop */
+  goto row_loop;
+
+done_sprite:
+  dos_pop_ds();
+  /* @casm pad=nop */
+  return;
+}
+#endif
