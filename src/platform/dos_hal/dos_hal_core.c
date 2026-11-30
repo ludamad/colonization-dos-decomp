@@ -312,6 +312,7 @@ int dos_hal_save_ppm(const char *path) {
 extern void *g_dos_ptr_slot_84FC __attribute__((weak));
 extern void *g_dos_ptr_slot_8542 __attribute__((weak));
 extern void *g_dos_ptr_slot_8D4A __attribute__((weak));
+extern void *g_dos_ptr_slot_8D4E __attribute__((weak));
 
 static void sync_near_slot(void **slot, uint16_t ds_off) {
     uint16_t off;
@@ -324,6 +325,7 @@ void dos_hal_sync_ptr_slots_from_ds(void) {
     sync_near_slot(&g_dos_ptr_slot_84FC, 0x84FCu);
     sync_near_slot(&g_dos_ptr_slot_8542, 0x8542u);
     sync_near_slot(&g_dos_ptr_slot_8D4A, 0x8D4Au);
+    sync_near_slot(&g_dos_ptr_slot_8D4E, 0x8D4Eu);
 }
 
 void *dos_hal_read_far_slot(uint16_t ds_off) {
@@ -712,11 +714,31 @@ static uint16_t key_event_to_bios16(const DosKeyEvent *ev) {
 
 static int s_peeked_valid = 0;
 static DosKeyEvent s_peeked_key;
-static uint16_t s_script_keys[1024];
+
+typedef struct {
+    uint8_t kind;   /* 0=key, 1=click, 2=drag */
+    uint8_t btn;    /* 1=left, 2=right */
+    uint16_t key;
+    uint16_t x1, y1;
+    uint16_t x2, y2;
+} ScriptEvent;
+
+#define MAX_SCRIPT_EVENTS 4096
+static ScriptEvent s_script_events[MAX_SCRIPT_EVENTS];
 static int s_script_count = 0;
 static int s_script_pos = 0;
 static int s_script_enabled = 0;
+static int s_script_quiet = 0;
 static char s_script_shot[1024] = "";
+static int s_mouse_phase = 0;
+static int s_mouse_wait_polls = 0;
+static uint16_t s_script_mouse_x = 160;
+static uint16_t s_script_mouse_y = 100;
+static uint32_t s_headless_ticks = 1u;
+
+void dos_hal_set_headless_seed(uint32_t seed) {
+    s_headless_ticks = seed ? seed : 1u;
+}
 
 static uint16_t parse_script_key_token(const char *tok) {
     if (strcmp(tok, "enter") == 0 || strcmp(tok, "ret") == 0) return 0x1C0Du;
@@ -761,22 +783,56 @@ void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot
     s_script_count = 0;
     s_script_pos = 0;
     s_script_enabled = 1;
+    s_script_quiet = getenv("NATIVE39_QUIET") ? 1 : 0;
+    s_mouse_phase = 0;
+    s_mouse_wait_polls = 0;
     if (exit_screenshot_path && exit_screenshot_path[0]) {
         snprintf(s_script_shot, sizeof(s_script_shot), "%s", exit_screenshot_path);
     }
     if (!keys_csv || !keys_csv[0]) return;
     const char *p = keys_csv;
-    while (*p && s_script_count < 1024) {
-        char tok[32];
+    while (*p && s_script_count < MAX_SCRIPT_EVENTS) {
+        char tok[48];
         size_t n = 0;
         while (*p && *p != ',' && n + 1 < sizeof(tok)) {
             tok[n++] = (char)tolower((unsigned char)*p++);
         }
         tok[n] = '\0';
         if (*p == ',') p++;
-        uint16_t k = parse_script_key_token(tok);
-        if (k) s_script_keys[s_script_count++] = k;
+        if (strncmp(tok, "click:", 6) == 0 || strncmp(tok, "rclick:", 7) == 0) {
+            unsigned int x = 0, y = 0;
+            int is_r = (tok[0] == 'r');
+            if (sscanf(tok + (is_r ? 7 : 6), "%u:%u", &x, &y) == 2) {
+                ScriptEvent *e = &s_script_events[s_script_count++];
+                memset(e, 0, sizeof(*e));
+                e->kind = 1;
+                e->btn = is_r ? 2 : 1;
+                e->x1 = (uint16_t)(x < 320u ? x : 319u);
+                e->y1 = (uint16_t)(y < 200u ? y : 199u);
+            }
+        } else if (strncmp(tok, "drag:", 5) == 0) {
+            unsigned int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            if (sscanf(tok + 5, "%u:%u:%u:%u", &x1, &y1, &x2, &y2) == 4) {
+                ScriptEvent *e = &s_script_events[s_script_count++];
+                memset(e, 0, sizeof(*e));
+                e->kind = 2;
+                e->btn = 1;
+                e->x1 = (uint16_t)(x1 < 320u ? x1 : 319u);
+                e->y1 = (uint16_t)(y1 < 200u ? y1 : 199u);
+                e->x2 = (uint16_t)(x2 < 320u ? x2 : 319u);
+                e->y2 = (uint16_t)(y2 < 200u ? y2 : 199u);
+            }
+        } else {
+            uint16_t k = parse_script_key_token(tok);
+            if (k) {
+                ScriptEvent *e = &s_script_events[s_script_count++];
+                memset(e, 0, sizeof(*e));
+                e->kind = 0;
+                e->key = k;
+            }
+        }
     }
+    if (s_script_count > 60) s_script_quiet = 1;
 }
 
 static int s_script_idle_polls = 0;
@@ -787,6 +843,15 @@ static int hal_key_ready(void) {
         if (s_script_pos < s_script_count) {
             if (s_script_cooldown > 0) {
                 s_script_cooldown--;
+                return 0;
+            }
+            if (s_script_events[s_script_pos].kind != 0) {
+                /* Wait for mouse poll to consume this click/drag; skip if game is keyboard-only */
+                if (++s_mouse_wait_polls > 6000) {
+                    s_script_pos++;
+                    s_mouse_phase = 0;
+                    s_mouse_wait_polls = 0;
+                }
                 return 0;
             }
             s_script_idle_polls = 0;
@@ -838,10 +903,15 @@ static int hal_key_ready(void) {
 static uint16_t hal_read_key(void) {
     DosKeyEvent ev;
     if (s_script_enabled) {
+        while (s_script_pos < s_script_count && s_script_events[s_script_pos].kind != 0) {
+            s_script_pos++;
+        }
         if (s_script_pos < s_script_count) {
-            uint16_t k = s_script_keys[s_script_pos++];
+            uint16_t k = s_script_events[s_script_pos++].key;
             s_script_cooldown = 2000;
-            fprintf(stderr, "[native39] Injecting key #%d: 0x%04X\n", s_script_pos, k);
+            if (!s_script_quiet) {
+                fprintf(stderr, "[native39] Injecting key #%d: 0x%04X\n", s_script_pos, k);
+            }
             if (getenv("NATIVE39_TRACE_KEYS")) {
                 void *frames[8];
                 int nf = backtrace(frames, 8);
@@ -1031,14 +1101,84 @@ void dos_hal_pump_vsync_timer(void) {
 
 void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t *out_y) {
     DosMouseState ms;
+    if (s_script_enabled && s_headless) {
+        if (s_script_pos < s_script_count && s_script_cooldown == 0 &&
+            s_script_events[s_script_pos].kind != 0) {
+            const ScriptEvent *e = &s_script_events[s_script_pos];
+            uint16_t bx = e->x1, by = e->y1, btn = 0;
+            s_script_idle_polls = 0;
+            s_mouse_wait_polls = 0;
+            if (e->kind == 1) {
+                /* Click: 2 hover polls, 3 press polls, 3 release polls */
+                if (s_mouse_phase < 2) {
+                    btn = 0;
+                } else if (s_mouse_phase < 5) {
+                    btn = e->btn;
+                } else {
+                    btn = 0;
+                }
+                s_mouse_phase++;
+                if (s_mouse_phase >= 8) {
+                    s_script_pos++;
+                    s_mouse_phase = 0;
+                    s_script_cooldown = 1500;
+                }
+            } else {
+                /* Drag: hover(2) -> grab(3) -> mid(3) -> target(3) -> release(3) */
+                if (s_mouse_phase < 2) {
+                    bx = e->x1; by = e->y1; btn = 0;
+                } else if (s_mouse_phase < 5) {
+                    bx = e->x1; by = e->y1; btn = 1;
+                } else if (s_mouse_phase < 8) {
+                    bx = (uint16_t)((e->x1 + e->x2) >> 1);
+                    by = (uint16_t)((e->y1 + e->y2) >> 1);
+                    btn = 1;
+                } else if (s_mouse_phase < 11) {
+                    bx = e->x2; by = e->y2; btn = 1;
+                } else {
+                    bx = e->x2; by = e->y2; btn = 0;
+                }
+                s_mouse_phase++;
+                if (s_mouse_phase >= 14) {
+                    s_script_pos++;
+                    s_mouse_phase = 0;
+                    s_script_cooldown = 1500;
+                }
+            }
+            s_script_mouse_x = bx;
+            s_script_mouse_y = by;
+            if (out_buttons) *out_buttons = btn;
+            if (out_x) *out_x = (uint16_t)(bx * 2u);
+            if (out_y) *out_y = by;
+            return;
+        }
+        if (out_buttons) *out_buttons = 0;
+        if (out_x) *out_x = (uint16_t)(s_script_mouse_x * 2u);
+        if (out_y) *out_y = s_script_mouse_y;
+        return;
+    }
     if (!dos_sdl_poll_events()) {
         dos_hal_shutdown();
         exit(0);
     }
+    {
+        static uint32_t s_last_mouse_present_ms = 0;
+        uint32_t now = dos_sdl_ms();
+        if (now - s_last_mouse_present_ms >= 16u) {
+            dos_hal_present_vga();
+            s_last_mouse_present_ms = now;
+        }
+    }
     dos_sdl_get_mouse(&ms);
-    if (out_buttons) *out_buttons = ms.buttons;
-    if (out_x) *out_x = (uint16_t)(ms.x * 2); /* Colonization uses 640x200 INT 33h scale */
-    if (out_y) *out_y = (uint16_t)ms.y;
+    if (ms.clicked) {
+        if (out_buttons) *out_buttons = ms.clicked;
+        if (out_x) *out_x = (uint16_t)(ms.click_x * 2);
+        if (out_y) *out_y = (uint16_t)ms.click_y;
+    } else {
+        if (out_buttons) *out_buttons = ms.buttons;
+        if (out_x) *out_x = (uint16_t)(ms.x * 2); /* Colonization uses 640x200 INT 33h scale */
+        if (out_y) *out_y = (uint16_t)ms.y;
+    }
 }
 
 int16_t seg003_dos_open_readonly(const uint8_t *path, uint16_t *out_handle) {
@@ -1067,7 +1207,14 @@ int16_t seg003_dos_rawread(int16_t handle, uint8_t *buffer, uint16_t count, uint
 
 void seg003_dos_set_int_vector(uint8_t vec, uint16_t seg, uint16_t off) { (void)vec; (void)seg; (void)off; }
 void seg003_dos_get_int_vector(uint8_t vec, uint16_t *out_seg, uint16_t *out_off) {
-    (void)vec;
+    if (vec == 0x33u) {
+        /* Report an active INT 33h mouse driver stub (first byte != 0xCF IRET)
+         * so seg003 init_mouse_driver() enables full mouse cursor & click handling! */
+        g_dos_ram[0xF0100u] = 0x90u;
+        if (out_seg) *out_seg = 0xF000u;
+        if (out_off) *out_off = 0x0100u;
+        return;
+    }
     if (out_seg) *out_seg = 0;
     if (out_off) *out_off = 0;
 }
@@ -1227,14 +1374,17 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
     int r;
 
     if (!tbl || !surface) return;
+    if (tbl + 6 > g_dos_ram + DOS_HAL_RAM_SIZE) return;
     count = rd16(tbl + 4);
     if (idx > count) return;
     entry = tbl + 54u + (size_t)idx * 12u;
+    if (entry + 12 > g_dos_ram + DOS_HAL_RAM_SIZE) return;
     pix_off = rd16(entry + 0);
     pix_seg = rd16(entry + 2);
     sw = (int16_t)rd16(entry + 8);
     sh = (int16_t)rd16(entry + 10);
     src = dos_make_far_ptr(pix_seg, pix_off);
+    const uint8_t *ram_end = g_dos_ram + DOS_HAL_RAM_SIZE;
     surf_h = (int16_t)surface[0];
     stride = (int16_t)surface[1];
     surf_base = dos_make_far_ptr(surface[3], surface[2]);
@@ -1244,11 +1394,12 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
         int dy = (int)y_pos + r;
         int col = 0;
         int row_ended = 0;
+        if (src >= ram_end) return;
         uint8_t cmd = *src++;
         if (cmd == 0xFFu) {
             row_ended = 1;
         } else if (cmd == 0xFDu) {
-            while (col < sw) {
+            while (col < sw && src + 1 < ram_end) {
                 uint8_t rl = *src++;
                 uint8_t px;
                 if (rl == 0xFFu) { row_ended = 1; break; }
@@ -1258,7 +1409,7 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
                         int dx = flip ? ((int)x_pos + sw - 1 - col) : ((int)x_pos + col);
                         if (dx >= 0 && dx < stride) {
                             uint8_t *dst = surf_base + dy * stride + dx;
-                            if (!masked_zero || *dst == 0u) {
+                            if (dst >= g_dos_ram && dst < ram_end && (!masked_zero || *dst == 0u)) {
                                 *dst = (solid_color >= 0) ? (uint8_t)solid_color : px;
                             }
                         }
@@ -1267,10 +1418,11 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
                 }
             }
         } else {
-            while (col < sw) {
+            while (col < sw && src < ram_end) {
                 uint8_t tok = *src++;
                 if (tok == 0xFFu) { row_ended = 1; break; }
                 if (tok == 0xFEu) {
+                    if (src + 1 >= ram_end) break;
                     uint8_t rl = *src++;
                     uint8_t px = *src++;
                     while (rl-- > 0) {
@@ -1278,7 +1430,7 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
                             int dx = flip ? ((int)x_pos + sw - 1 - col) : ((int)x_pos + col);
                             if (dx >= 0 && dx < stride) {
                                 uint8_t *dst = surf_base + dy * stride + dx;
-                                if (!masked_zero || *dst == 0u) {
+                                if (dst >= g_dos_ram && dst < ram_end && (!masked_zero || *dst == 0u)) {
                                     *dst = (solid_color >= 0) ? (uint8_t)solid_color : px;
                                 }
                             }
@@ -1290,7 +1442,7 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
                         int dx = flip ? ((int)x_pos + sw - 1 - col) : ((int)x_pos + col);
                         if (dx >= 0 && dx < stride) {
                             uint8_t *dst = surf_base + dy * stride + dx;
-                            if (!masked_zero || *dst == 0u) {
+                            if (dst >= g_dos_ram && dst < ram_end && (!masked_zero || *dst == 0u)) {
                                 *dst = (solid_color >= 0) ? (uint8_t)solid_color : tok;
                             }
                         }
@@ -1300,7 +1452,6 @@ static void hal_blit_dos_sprite(int16_t sprite_index, int16_t x_pos, int16_t y_p
             }
         }
         if (!row_ended) {
-            const uint8_t *ram_end = g_dos_ram + DOS_HAL_RAM_SIZE;
             while (src < ram_end && *src++ != 0xFFu) {}
         }
     }
@@ -1497,7 +1648,13 @@ uint16_t seg003_crt_atoi(const uint8_t *text) { return text ? (uint16_t)atoi((co
 int16_t parse_dialog_integer(const uint8_t *text) { return text ? (int16_t)atoi((const char *)text) : 0; }
 int16_t route_name_count(const uint8_t *text) { return text ? (int16_t)atoi((const char *)text) : 0; }
 
-int16_t seg003_crt_fgetc(struct CrtStream *stream) { (void)stream; return -1; }
+extern uint16_t crt_fread(uint8_t *dst, uint16_t size, uint16_t count, struct CrtStream *stream);
+int16_t seg003_crt_fgetc(struct CrtStream *stream) {
+    uint8_t ch = 0;
+    if (!stream) return -1;
+    if (crt_fread(&ch, 1, 1, stream) != 1) return -1;
+    return (int16_t)ch;
+}
 int16_t seg003_save_slot_delete_path(const uint8_t *path) { (void)path; return 0; }
 int32_t seg003_write_save_record(struct CrtStream *stream, uint32_t record_size, uint32_t item_count,
                                  uint16_t buf_off, uint16_t buf_seg) {
@@ -1893,7 +2050,6 @@ int16_t tl_measure_buffer_ax(uint16_t live_style_offset, uint8_t *text, uint16_t
 }
 
 uint32_t dos_hal_pit_ticks(void) {
-    static uint32_t s_headless_ticks = 1;
     if (s_headless) return s_headless_ticks++;
     return (uint32_t)(dos_sdl_ms() / 16u);
 }
@@ -1942,6 +2098,15 @@ extern int16_t parse_binary_options(void);
 uint16_t parse_binary_digits(void *text) {
     seg005_binary_options_arg = (const uint8_t *)text;
     return (uint16_t)parse_binary_options();
+}
+
+extern void *seg003_reg_stream;
+extern uint8_t *seg003_reg_text;
+extern int16_t print_string_chars(void);
+uint16_t write_save_signature(void *text, uint16_t stream_off) {
+    seg003_reg_text = (uint8_t *)text;
+    seg003_reg_stream = casm_native_ds_ptr(stream_off);
+    return (uint16_t)print_string_chars();
 }
 
 extern uint32_t ovl31_allocate_system_memory(int16_t size_high, int16_t size_low);
@@ -2092,6 +2257,9 @@ extern int16_t read_string_from_stream(struct CrtStream *stream, uint8_t *buffer
 
 int16_t read_save_signature(uint8_t *buffer, int16_t stream_lo16) {
     uint16_t lo = (uint16_t)stream_lo16;
+    if (lo >= HOST_NEAR_OFF_BASE) {
+        return read_string_from_stream((struct CrtStream *)casm_native_ds_ptr(lo), buffer);
+    }
     for (int i = 0; i < 20; ++i) {
         if ((uint16_t)(uintptr_t)&crt_streams[i] == lo) {
             return read_string_from_stream(&crt_streams[i], buffer);

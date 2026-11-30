@@ -63,7 +63,7 @@ KNOWN_DS_OFFSETS = {
     "difficulty": 0x53A6,
     "map_size_x": 0x853A,
     "map_size_y": 0x853C,
-    "NationDisplayLookup": 0x53C8,
+    "NationDisplayLookup": 0x8CFA,
     "Ovl01UnitRow": 0x3144,
     "Ovl01UnitTypeDesc": 0x5230,
     "Ovl01ProfessionName": 0x8EA2,
@@ -219,6 +219,7 @@ HAL_OVERRIDE_FUNCS = {
     "report_load_score_sprite",
     "royal_load_sprite",
     "parse_binary_digits",
+    "write_save_signature",
     "ov25_open_map_file",
     "ovl20_open_cache",
     "ovl24_open_formatted_filename",
@@ -1464,6 +1465,301 @@ def compile_37_modules(obj_dir):
                 txt,
             )
             modified = True
+        if base == "seg003_ui_input_sprites":
+            # 1. Fix hardcoded 0x1B5A DGROUP segment in init_mouse_driver/timer init to live dos_get_ds().
+            # 2. Dispatch mouse motion through seg003_mouse_event_dispatch() in get_cursor_position()
+            #    so Colonization's authentic VGA arrow & dragged-sprite cursor tracks live SDL motion
+            #    (on real DOS, an async INT 33h IRQ callback updated scaled_cursor_x/y; natively we poll).
+            # 3. Fix render_sprite_with_shadow(): back local_surface with DS:0xF300 (256-byte scratch
+            #    buffer in free upper DGROUP) and call bounds-checked HAL sprite blit helpers so
+            #    dragging units/cargo in Colony Screen & Europe never dereferences NULL!
+            txt = (
+                "extern void seg000_draw_sprite_clipped_ext(const uint16_t *surf, int16_t sprite, int16_t x, int16_t y, uint16_t off, uint16_t seg);\n"
+                "extern void seg000_blit_sprite_solid_color_ext(const uint16_t *surf, int16_t sprite, int16_t x, uint8_t color, int16_t y, uint16_t off, uint16_t seg);\n"
+                + txt.replace(
+                    "seg003_cursor_surface.data_segment = 0x1B5A;",
+                    "seg003_cursor_surface.data_segment = dos_get_ds();",
+                )
+                .replace(
+                    "seg003_active_timer_segment = 0x1B5A;",
+                    "seg003_active_timer_segment = dos_get_ds();",
+                )
+                .replace(
+                    "    if (seg003_mouse_present_word != 0) {\n"
+                    "        seg003_mouse_query_driver(&buttons, &cur_x, &cur_y);\n"
+                    "        scale_cursor_position(&cur_x, &cur_y);\n"
+                    "    }",
+                    "    if (seg003_mouse_present_word != 0) {\n"
+                    "        seg003_mouse_query_driver(&buttons, &cur_x, &cur_y);\n"
+                    "        scale_cursor_position(&cur_x, &cur_y);\n"
+                    "        if (turn_processing != 0 && (cur_x != scaled_cursor_x || cur_y != scaled_cursor_y)) {\n"
+                    "            seg003_mouse_event_dispatch((uint16_t)(cur_x << seg003_mouse_coord_x_shift), cur_y, 0);\n"
+                    "        }\n"
+                    "        saved_x = cur_x;\n"
+                    "        saved_y = cur_y;\n"
+                    "    }",
+                )
+                .replace(
+                    "    uint8_t pixel_buffer[256];\n"
+                    "    struct Seg003SurfaceDesc local_surface;\n"
+                    "    int16_t shadow_displacement = 0;\n"
+                    "    const uint8_t *header_bytes;\n"
+                    "    int16_t center_x;\n"
+                    "    int16_t center_y;\n"
+                    "\n"
+                    "    casm_memset_bytes(pixel_buffer, 0xFFu, 256u);\n"
+                    "\n"
+                    "    local_surface.height = 16;\n"
+                    "    local_surface.stride = 16;\n"
+                    "    local_surface.data_offset = 0;\n"
+                    "    local_surface.data_segment = 0;\n"
+                    "\n"
+                    "    if (shadow_flag != 0) {\n"
+                    "        blit_sprite_solid_color(sprite_index, 0, 0, 0, 0, sprite_off, sprite_seg);\n"
+                    "        shadow_displacement = 2;\n"
+                    "    }\n"
+                    "\n"
+                    "    seg003_draw_sprite_clipped_impl(\n"
+                    "        (int16_t)sprite_index,\n"
+                    "        0,\n"
+                    "        &local_surface,\n"
+                    "        shadow_displacement,\n"
+                    "        (uint16_t)sprite_off,\n"
+                    "        (uint16_t)sprite_seg\n"
+                    "    );\n"
+                    "\n"
+                    "    header_bytes = dos_make_far_ptr(\n"
+                    "        (uint16_t)sprite_seg,\n"
+                    "        (uint16_t)((uint16_t)sprite_off + (uint16_t)sprite_index * 12u + 54u)\n"
+                    "    );\n"
+                    "    center_x = (int16_t)(((uint16_t)header_bytes[8] | ((uint16_t)header_bytes[9] << 8)) >> 1);\n"
+                    "    center_y = (int16_t)(((uint16_t)header_bytes[10] | ((uint16_t)header_bytes[11] << 8)) >> 1);",
+                    "    uint8_t *pixel_buffer = g_dos_ds + 0xF300u;\n"
+                    "    struct Seg003SurfaceDesc local_surface;\n"
+                    "    int16_t shadow_displacement = 0;\n"
+                    "    const uint8_t *header_bytes;\n"
+                    "    int16_t center_x = 8;\n"
+                    "    int16_t center_y = 8;\n"
+                    "\n"
+                    "    casm_memset_bytes(pixel_buffer, 0xFFu, 256u);\n"
+                    "\n"
+                    "    local_surface.height = 16;\n"
+                    "    local_surface.stride = 16;\n"
+                    "    local_surface.data_offset = 0xF300u;\n"
+                    "    local_surface.data_segment = dos_get_ds();\n"
+                    "\n"
+                    "    if (shadow_flag != 0) {\n"
+                    "        seg000_blit_sprite_solid_color_ext((const uint16_t *)&local_surface, sprite_index, 0, 0, 0, (uint16_t)sprite_off, (uint16_t)sprite_seg);\n"
+                    "        shadow_displacement = 2;\n"
+                    "    }\n"
+                    "\n"
+                    "    seg000_draw_sprite_clipped_ext(\n"
+                    "        (const uint16_t *)&local_surface,\n"
+                    "        (int16_t)sprite_index,\n"
+                    "        0,\n"
+                    "        shadow_displacement,\n"
+                    "        (uint16_t)sprite_off,\n"
+                    "        (uint16_t)sprite_seg\n"
+                    "    );\n"
+                    "\n"
+                    "    header_bytes = dos_make_far_ptr(\n"
+                    "        (uint16_t)sprite_seg,\n"
+                    "        (uint16_t)((uint16_t)sprite_off + (uint16_t)(sprite_index & 0x7FFF) * 12u + 54u)\n"
+                    "    );\n"
+                    "    if (header_bytes) {\n"
+                    "        center_x = (int16_t)(((uint16_t)header_bytes[8] | ((uint16_t)header_bytes[9] << 8)) >> 1);\n"
+                    "        center_y = (int16_t)(((uint16_t)header_bytes[10] | ((uint16_t)header_bytes[11] << 8)) >> 1);\n"
+                    "    }",
+                )
+            )
+            modified = True
+        if base == "seg000_vga_sound_startup":
+            # Resolve host-stack near offsets (>= 0xF800) via casm_native_ds_ptr in call_chain_0062_11B4.
+            txt = txt.replace(
+                "seg000_append_nth_string(dos_make_far_ptr(dos_get_ds(), dst_off), (uint16_t)index);",
+                "seg000_append_nth_string(casm_native_ds_ptr((uint16_t)dst_off), (uint16_t)index);",
+            )
+            modified = True
+        if base == "seg001_map_units_combat":
+            # 1. Keep host pointer slot g_dos_ptr_slot_8D4E (current_native_nation) in sync with DS:0x8D4E.
+            # 2. Fix append_unit_type_format macro (was passing fmt_id as dst_off and 0="Spring" as index!).
+            # 3. Fix NationDisplayLookup stride-6 lookup at DS:0x8CFA/0x8CFC (native tribe names!).
+            # 4. On Independence Victory (turn_independence_pending != 0), run show_endgame_report() +
+            #    @SCORED dialog in-process instead of DOS-chaining to 16-bit CLOSING.EXE ("Chain failed.").
+            txt = (
+                "extern void dos_hal_sync_ptr_slots_from_ds(void);\n"
+                "extern void show_endgame_report(void);\n"
+                + txt.replace(
+                    "/* @casm form=moffs */ current_colony_row_ptr = row;",
+                    "current_colony_row_ptr = row; dos_hal_sync_ptr_slots_from_ds();",
+                )
+                .replace(
+                    "#define append_unit_type_format(buf, fmt_id) call_chain_0062_11B4((uint16_t)(fmt_id), (int16_t)0)",
+                    "#define append_unit_type_format(buf, fmt_id) call_chain_0062_11B4((int16_t)casm_native_ptr_to_ds16(buf), (int16_t)(fmt_id))",
+                )
+                .replace(
+                    "return (/* @casm form=shift-add */ NationDisplayLookup[idx]).value_a;",
+                    "return *(int16_t *)(g_dos_ds + 0x8CFAu + (uint16_t)idx * 6u);",
+                )
+                .replace(
+                    "return (/* @casm form=shift-add */ NationDisplayLookup[idx]).value_b;",
+                    "return *(int16_t *)(g_dos_ds + 0x8CFCu + (uint16_t)idx * 6u);",
+                )
+                .replace(
+                    "return (/* @casm form=shift-add */ NationDisplayLookup[index]).value_a;",
+                    "return *(int16_t *)(g_dos_ds + 0x8CFAu + (uint16_t)index * 6u);",
+                )
+                .replace(
+                    "return (/* @casm form=shift-add */ NationDisplayLookup[index]).value_b;",
+                    "return *(int16_t *)(g_dos_ds + 0x8CFCu + (uint16_t)index * 6u);",
+                )
+                .replace(
+                    "  turn_overlay_show_turn_message_10(10);\n"
+                    "  turn_game_active_word = 0;\n"
+                    "  build_turn_message_b();",
+                    "  turn_independence_pending = 0;\n"
+                    "  *(int16_t *)(g_dos_ds + 0x53A2u) = 1;\n"
+                    "  show_endgame_report();\n"
+                    "  init_display_and_redraw();\n"
+                    "  if (turn_overlay_dialog(g_dos_ds + 0x0F93u) == 2) {\n"
+                    "    turn_game_active_word = 1;\n"
+                    "  } else {\n"
+                    "    turn_game_active_word = 0;\n"
+                    "  }\n"
+                    "  turn_game_options_low |= 0x10;",
+                )
+            )
+            modified = True
+        if base == "ovl_05_advisors_score":
+            # Fix 64-bit Hall of Fame record copying, packed 42-byte endgame record struct,
+            # and render_score_result palette/NULL-file/surface-descriptor handling.
+            txt = (
+                "extern uint8_t g_dos_ds[65536];\n"
+                + txt.replace(
+                    "  uint8_t line_buffer_tail[42];\n"
+                    "  uint8_t line_buffer[38];",
+                    "  uint8_t line_buffer_tail[42];\n"
+                    "  uint8_t line_buffer[80];",
+                )
+                .replace(
+                    "load_report_image(ovl05_woodpan2_name, screen_height, screen_width, report_surface_offset, report_surface_segment, 0, (uint8_t __far *)palette_buffer)",
+                    "load_report_image(ovl05_woodpan2_name, screen_height, screen_width, report_surface_offset, report_surface_segment, 0, g_dos_ds + 0xF000u)",
+                )
+                .replace(
+                    "report_upload_vga_palette((uint8_t __far *)palette_buffer);",
+                    "report_upload_vga_palette(g_dos_ds + 0xF000u);",
+                )
+                .replace(
+                    "crt_memcpy((copy_dst = saved_palette_head), palette_head, 12)",
+                    "crt_memcpy((copy_dst = saved_palette_head), g_dos_ds + 0xF000u + 756u, 12)",
+                )
+                .replace(
+                    "active_palette_offset = (int16_t)(uintptr_t)palette_buffer;",
+                    "active_palette_offset = (int16_t)0xF000u;",
+                )
+                .replace(
+                    "crt_memcpy(palette_head, saved_palette_head, 12);",
+                    "crt_memcpy(g_dos_ds + 0xF000u + 756u, saved_palette_head, 12);",
+                )
+                .replace(
+                    "ovl_24_thunk_1928__far_191F_0928(report_data_0000, ovl05_score_section);",
+                    "ovl_24_thunk_1928__far_191F_0928(0, ovl05_score_section);",
+                )
+                .replace(
+                    "      /* @casm loc=dx */ int16_t sprite_x;\n"
+                    "      (/* @casm order=rtl */ report_draw_sprite_scaled((sprite_x = sprite->x_pos), 1, /* @casm form=lea */ &screen_height, 100, sprite->y_pos, sprite));",
+                    "      uint16_t _rsurf[4] = { (uint16_t)screen_height, (uint16_t)screen_width, (uint16_t)report_surface_offset, (uint16_t)report_surface_segment };\n"
+                    "      report_draw_sprite_scaled(sprite->x_pos, 1, (int16_t *)_rsurf, 100, sprite->y_pos, sprite);",
+                )
+                .replace(
+                    "    /* @casm loc=di */ uint16_t dst_off = (uint16_t)(uintptr_t)(records + off);\n"
+                    "    /* @casm loc=si */ uint16_t src_off = (uint16_t)(uintptr_t)(line_buffer_tail + off);\n"
+                    "    uint16_t stack_seg = dos_get_ss();\n"
+                    "    dos_set_es(stack_seg);\n"
+                    "    /* @casm seg=reuse form=no-cld */ casm_memcpy_words((uint16_t *)(uintptr_t)dst_off, (uint16_t *)(uintptr_t)src_off, 21);",
+                    "    crt_memcpy(records + off, records + off - 0x2a, 42);",
+                )
+                .replace(
+                    "      uint16_t src_ptr = (uint16_t)(uintptr_t)new_record;\n"
+                    "      /* @casm loc=di */ uint16_t dst_off = (uint16_t)(uintptr_t)(records + off);\n"
+                    "      /* @casm loc=si */ uint16_t src_off = src_ptr;\n"
+                    "      dos_set_es(dos_get_ss());\n"
+                    "      /* @casm seg=reuse form=no-cld */ casm_memcpy_words((uint16_t *)(uintptr_t)dst_off, (uint16_t *)(uintptr_t)src_off, 21);",
+                    "      crt_memcpy(records + off, new_record, 42);",
+                )
+                .replace(
+                    "void show_endgame_report(void) {\n"
+                    "  /* The display veneer consumes the packed frame record beginning at\n"
+                    "    text_buffer; the pinned locals preserve its original field layout. */\n"
+                    "  int16_t result_copy;\n"
+                    "  int16_t report_result;\n"
+                    "  int16_t score;\n"
+                    "  int16_t difficulty;\n"
+                    "  int16_t state_word_b;\n"
+                    "  int16_t state_word_a;\n"
+                    "  int16_t option_flag;\n"
+                    "  int16_t mode_flag;\n"
+                    "  int16_t selected_nation;\n"
+                    "  uint8_t text_buffer[24];\n"
+                    "  int16_t rank_result;\n"
+                    "  int16_t record_offset;\n"
+                    "  uint8_t flags;\n"
+                    "  uint16_t masked_flags;\n"
+                    "  int16_t difficulty_value;\n"
+                    "  record_offset = display_lookup_primary_index * PLAYER_STRIDE;\n"
+                    "  record_offset += 21518;\n"
+                    "  crt_strcpy(text_buffer, (uint8_t *)(uintptr_t)record_offset);\n"
+                    "  selected_nation = display_lookup_primary_index;\n"
+                    "  flags = ovl05_game_flags_lo;\n"
+                    "  masked_flags = (uint16_t)flags & 1;\n"
+                    "  mode_flag = masked_flags;\n"
+                    "  flags = ovl05_game_flags_lo;\n"
+                    "  masked_flags = (uint16_t)flags & 8;\n"
+                    "  option_flag = masked_flags;\n"
+                    "  state_word_a = year;\n"
+                    "  state_word_b = autumn;\n"
+                    "  difficulty_value = (uint8_t)score_difficulty_byte;\n"
+                    "  difficulty = difficulty_value;\n"
+                    "  score = (calculate_endgame_score(0));\n"
+                    "  report_result = (get_endgame_report_result(1, &rank_result));\n"
+                    "  result_copy = rank_result;\n"
+                    "  display_endgame_report(text_buffer);\n"
+                    "  return;\n"
+                    "}",
+                    "void show_endgame_report(void) {\n"
+                    "  struct { uint8_t name[24]; int16_t selected_nation; int16_t mode_flag; int16_t option_flag; int16_t year_v; int16_t autumn_v; int16_t diff_v; int16_t score; int16_t report_result; int16_t result_copy; } rec;\n"
+                    "  int16_t rank_result = 0;\n"
+                    "  uint16_t record_offset = (uint16_t)(display_lookup_primary_index * PLAYER_STRIDE + 21518);\n"
+                    "  crt_memset_and_labs((uint8_t *)&rec, 0, sizeof(rec));\n"
+                    "  crt_strcpy(rec.name, g_dos_ds + record_offset);\n"
+                    "  rec.selected_nation = display_lookup_primary_index;\n"
+                    "  rec.mode_flag = (int16_t)(ovl05_game_flags_lo & 1);\n"
+                    "  rec.option_flag = (int16_t)(ovl05_game_flags_lo & 8);\n"
+                    "  rec.year_v = year;\n"
+                    "  rec.autumn_v = autumn;\n"
+                    "  rec.diff_v = (int16_t)(uint8_t)score_difficulty_byte;\n"
+                    "  rec.score = calculate_endgame_score(0);\n"
+                    "  rec.report_result = get_endgame_report_result(1, &rank_result);\n"
+                    "  rec.result_copy = rank_result;\n"
+                    "  display_endgame_report(rec.name);\n"
+                    "}",
+                )
+            )
+            modified = True
+        if base == "ovl_06_independence_congress":
+            # Convert 32-bit seg:off sprite handles cleanly via dos_far_ptr_from_u32 / dos_ptr_to_seg.
+            txt = (
+                "extern uint16_t dos_ptr_to_seg(const void *);\n"
+                + txt.replace(
+                    "static inline struct Ov06SpriteHeader far *ov06_sprite_ptr(uint32_t address) { return (struct Ov06SpriteHeader far *)(uintptr_t)address; }",
+                    "static inline struct Ov06SpriteHeader far *ov06_sprite_ptr(uint32_t address) { return (struct Ov06SpriteHeader far *)dos_far_ptr_from_u32(address); }",
+                )
+                .replace(
+                    "static inline uint16_t ov06_sprite_segment(struct Ov06SpriteHeader far *sprite) { return (uint16_t)((uintptr_t)sprite >> 16); }",
+                    "static inline uint16_t ov06_sprite_segment(struct Ov06SpriteHeader far *sprite) { return dos_ptr_to_seg(sprite); }",
+                )
+            )
+            modified = True
         if base == "ovl_09_status_panel":
             # Pass full 16-bit VGA_SCREEN_WIDTH (320), not truncated (uint8_t)320 == 64!
             txt = txt.replace(
@@ -1472,9 +1768,46 @@ def compile_37_modules(obj_dir):
             )
             modified = True
         if base == "ovl_18_trade_route_editor":
-            txt = txt.replace(
-                "static struct RouteFontHeader * route_font = 0;",
-                "#define route_font ((struct RouteFontHeader *)dos_hal_read_far_slot(0x089Eu))",
+            txt = (
+                "extern uint16_t dos_ptr_to_seg(const void *);\n"
+                "extern uint16_t dos_ptr_to_off(const void *);\n"
+                + txt.replace(
+                    "static struct RouteFontHeader * route_font = 0;",
+                    "#define route_font ((struct RouteFontHeader *)dos_hal_read_far_slot(0x089Eu))",
+                )
+                .replace(
+                    "dialog_offset = (uint16_t)(uint32_t)(uintptr_t)opened;",
+                    "dialog_offset = dos_ptr_to_off(opened);",
+                )
+                .replace(
+                    "dialog_segment = (uint16_t)((uint32_t)(uintptr_t)opened >> 16);",
+                    "dialog_segment = dos_ptr_to_seg(opened);",
+                )
+                .replace(
+                    "value = (int16_t)(uint16_t)((uint32_t)(uintptr_t)opened >> 16);",
+                    "value = (int16_t)dos_ptr_to_seg(opened);",
+                )
+                .replace(
+                    "segment_word = (uint16_t)((uint32_t)(uintptr_t)port_name >> 16);",
+                    "segment_word = dos_ptr_to_seg(port_name);",
+                )
+                .replace(
+                    "(uint16_t)(uint32_t)(uintptr_t)port_name",
+                    "dos_ptr_to_off(port_name)",
+                )
+            )
+            modified = True
+        if base == "ovl_29_diagnostics":
+            # Avoid jumping to 16-bit DOS callback addresses stored in DS during fatal error reporting.
+            txt = (
+                txt.replace(
+                    "if (/* @casm order=rtl */ ovl29_cleanup_callback != 0) ovl29_cleanup_callback();",
+                    "(void)ovl29_cleanup_callback;",
+                )
+                .replace(
+                    "if (/* @casm order=rtl */ ovl29_final_callback != 0) ovl29_final_callback();",
+                    "(void)ovl29_final_callback;",
+                )
             )
             modified = True
         if base == "ovl_22_colonizopedia":
@@ -1527,6 +1860,10 @@ def compile_37_modules(obj_dir):
                 .replace(
                     "ov22_upload_vga_palette_ptr((uint8_t far *)palette);",
                     "ov22_upload_vga_palette_ptr(g_dos_ds + 0xF000u);",
+                )
+                .replace(
+                    "static inline uint8_t *pedia_near_byte_ptr(uint16_t offset) { return (uint8_t *)(uintptr_t)offset; }",
+                    "static inline uint8_t *pedia_near_byte_ptr(uint16_t offset) { return g_dos_ds + offset; }",
                 )
             )
             modified = True
@@ -1582,6 +1919,10 @@ def compile_37_modules(obj_dir):
                     "read_save_signature(signature, (int16_t)casm_native_ptr_to_ds16(stream))",
                 )
                 .replace(
+                    "read_save_signature(signature, save_stream_offset)",
+                    "read_save_signature(signature, (int16_t)casm_native_ptr_to_ds16((void *)save_stream_offset))",
+                )
+                .replace(
                     "format_save_filename_far((uint16_t)(uintptr_t)filename,",
                     "format_save_filename_far(casm_native_ptr_to_ds16(filename),",
                 )
@@ -1596,6 +1937,10 @@ def compile_37_modules(obj_dir):
                 .replace(
                     "find_first_matching_file((uint16_t)(uintptr_t)file_pattern,",
                     "find_first_matching_file(casm_native_ptr_to_ds16(file_pattern),",
+                )
+                .replace(
+                    "draw_display_viewport_inner_1863E((uint16_t)(uintptr_t)resource_key,",
+                    "draw_display_viewport_inner_1863E(casm_native_ptr_to_ds16(resource_key),",
                 )
             )
             modified = True

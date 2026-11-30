@@ -50,5 +50,6 @@ void *dos_hal_read_near_slot(uint16_t ds_off);
 /* Scripted headless key injection (comma-separated: enter,esc,up,down,left,right,space,a..z)
  * and optional screenshot path saved when the scripted key queue finishes. */
 void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot_path);
+void dos_hal_set_headless_seed(uint32_t seed);
 
 #endif /* DOS_HAL_H */

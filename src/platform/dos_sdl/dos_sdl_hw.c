@@ -173,7 +173,7 @@ int dos_sdl_init(const DosSdlConfig *cfg) {
     return -1;
   }
 
-  SDL_ShowCursor(SDL_ENABLE);
+  SDL_ShowCursor(SDL_DISABLE);
   return 0;
 }
 

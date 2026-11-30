@@ -84,6 +84,7 @@ int main(int argc, char **argv) {
     const char *mode = NULL;
     char auto_dir_buf[512];
     int timeout_sec = 0;
+    uint32_t headless_seed = 1u;
     DosSdlConfig cfg;
     int i;
 
@@ -101,6 +102,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys_csv = argv[++i];
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode = argv[++i];
         else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) cfg.scale = atoi(argv[++i]);
         else if (strcmp(argv[i], "--headless") == 0) cfg.headless = 1;
@@ -110,6 +112,7 @@ int main(int argc, char **argv) {
     if (!data_dir) data_dir = auto_discover_data_dir(auto_dir_buf, sizeof(auto_dir_buf));
     s_alarm_screenshot = screenshot;
     if (timeout_sec > 0) alarm((unsigned int)timeout_sec);
+    dos_hal_set_headless_seed(headless_seed);
     if (keys_csv) dos_hal_set_scripted_keys(keys_csv, screenshot);
 
     if (dos_hal_init(data_dir, &cfg) != 0) {
