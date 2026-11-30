@@ -77,6 +77,9 @@ SCENARIOS = [
     ("35_indep_king_surr", KING_SURRENDER_PRE + ["space"] * 5, 25),
     ("36_indep_score_hof", KING_SURRENDER_PRE + ["space"] * 8, 25),
     ("37_indep_full_exit", KING_SURRENDER_PRE + ["space"] * 10, 25),
+    ("38_overworld_drag_move", BOOT_NEW_WORLD + ["drag:228:112:212:112"], 12),
+    ("39_overworld_drag_cursor", BOOT_NEW_WORLD + ["hold:228:112:160:112"], 12),
+    ("40_colony_worker_ui", OPEN_JAMESTOWN + ["click:310:150", "click:310:170"], 12),
 ]
 
 # Hotkey/screen scenarios that MUST visibly change the screen relative to 01_turn1_map.
@@ -104,6 +107,8 @@ MUST_DIFFER_FROM_MAP = {
     "33_declare_indep",
     "35_indep_king_surr",
     "36_indep_score_hof",
+    "38_overworld_drag_move",
+    "40_colony_worker_ui",
 }
 
 

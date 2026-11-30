@@ -1367,6 +1367,10 @@ def compile_37_modules(obj_dir):
                     "(int16_t)(uintptr_t)&profession",
                     "(int16_t)casm_native_ptr_to_ds16(&profession)",
                 )
+                .replace(
+                    "#define euS_render_unit_tile render_unit_tile",
+                    "#define euS_render_unit_tile(unit, flags, x, scale, width, y) render_unit_tile((x), (flags), (unit), (scale), (width), (y))",
+                )
             )
             modified = True
         if base == "ovl_02_colony_screen":
@@ -1500,6 +1504,52 @@ def compile_37_modules(obj_dir):
                     "    }",
                 )
                 .replace(
+                    "    uint8_t buffer[17 * 17];\n"
+                    "    struct Seg003SurfaceDesc local_surface;\n"
+                    "    int16_t last_row = 0;\n"
+                    "    int16_t last_col = 0;\n"
+                    "    int16_t idx;\n"
+                    "\n"
+                    "    casm_memset_bytes(buffer, 0xFFu, (uint16_t)sizeof(buffer));\n"
+                    "\n"
+                    "    local_surface.height = 17;\n"
+                    "    local_surface.stride = 17;\n"
+                    "    local_surface.data_offset = 0;\n"
+                    "    local_surface.data_segment = 0;\n"
+                    "\n"
+                    "    /* Render into the local 17x17 buffer. */\n"
+                    "    seg003_draw_sprite_clipped_impl(\n"
+                    "        (int16_t)sprite_index,\n"
+                    "        0,\n"
+                    "        &local_surface,\n"
+                    "        0,\n"
+                    "        (uint16_t)cursor_off,\n"
+                    "        (uint16_t)cursor_seg\n"
+                    "    );",
+                    "    uint8_t *buffer = g_dos_ds + 0xF400u;\n"
+                    "    struct Seg003SurfaceDesc local_surface;\n"
+                    "    int16_t last_row = 0;\n"
+                    "    int16_t last_col = 0;\n"
+                    "    int16_t idx;\n"
+                    "\n"
+                    "    casm_memset_bytes(buffer, 0xFFu, 289u);\n"
+                    "\n"
+                    "    local_surface.height = 17;\n"
+                    "    local_surface.stride = 17;\n"
+                    "    local_surface.data_offset = 0xF400u;\n"
+                    "    local_surface.data_segment = dos_get_ds();\n"
+                    "\n"
+                    "    /* All callers pass (sprite_index, off_083a, seg_083c); swap param names to match. */\n"
+                    "    seg000_draw_sprite_clipped_ext(\n"
+                    "        (const uint16_t *)&local_surface,\n"
+                    "        (int16_t)sprite_index,\n"
+                    "        0,\n"
+                    "        0,\n"
+                    "        (uint16_t)cursor_seg,\n"
+                    "        (uint16_t)cursor_off\n"
+                    "    );",
+                )
+                .replace(
                     "    uint8_t pixel_buffer[256];\n"
                     "    struct Seg003SurfaceDesc local_surface;\n"
                     "    int16_t shadow_displacement = 0;\n"
@@ -1594,6 +1644,10 @@ def compile_37_modules(obj_dir):
                     "current_colony_row_ptr = row; dos_hal_sync_ptr_slots_from_ds();",
                 )
                 .replace(
+                    "  turn_overlay_process_nation_colonies();",
+                    "  if (nation_idx >= 0 && nation_idx < 4) { CASM_DS_U16(0x84FC) = (uint16_t)(0x8808u + (uint16_t)nation_idx * 316u); dos_hal_sync_ptr_slots_from_ds(); }\n  turn_overlay_process_nation_colonies();",
+                )
+                .replace(
                     "#define append_unit_type_format(buf, fmt_id) call_chain_0062_11B4((uint16_t)(fmt_id), (int16_t)0)",
                     "#define append_unit_type_format(buf, fmt_id) call_chain_0062_11B4((int16_t)casm_native_ptr_to_ds16(buf), (int16_t)(fmt_id))",
                 )
@@ -1627,6 +1681,42 @@ def compile_37_modules(obj_dir):
                     "    turn_game_active_word = 0;\n"
                     "  }\n"
                     "  turn_game_options_low |= 0x10;",
+                )
+            )
+            modified = True
+        if base == "ovl_01_main_loop":
+            # Fix ovl01_routine_1078 return value: callers (ovl01_routine_10f0) check
+            # `done |= ovl01_routine_1078_veneer()`, so returning void dropped all overworld
+            # drag-to-move, unit-select, and sidebar click completions!
+            txt = (
+                txt.replace(
+                    "void ovl01_routine_1078(void) {\n",
+                    "int16_t ovl01_routine_1078(void) {\n",
+                )
+                .replace(
+                    "  click_result = cursor_mode;\n"
+                    "  int16_t handler_value = click_result;\n"
+                    "  return;\n"
+                    "handle_scroll:\n"
+                    "  ovl01_routine_0fcc_veneer();\n"
+                    "  int16_t scroll_result = click_result;\n"
+                    "  /* @casm pad=nop */ return;\n",
+                    "  click_result = cursor_mode;\n"
+                    "  return click_result;\n"
+                    "handle_scroll:\n"
+                    "  ovl01_routine_0fcc_veneer();\n"
+                    "  return click_result;\n",
+                )
+                .replace(
+                    "finish:\n"
+                    "#ifdef __CASM__\n"
+                    "  int16_t result = click_result;\n"
+                    "#else\n"
+                    "  ;\n"
+                    "#endif\n"
+                    "  return;\n",
+                    "finish:\n"
+                    "  return click_result;\n",
                 )
             )
             modified = True
@@ -2063,7 +2153,7 @@ def main():
         "blit_rect_between_buffers": ["bx", "dx", "ax"],
         "copy_huge_memory_block": ["bx", "dx", "ax"],
         "write_to_file_handle": ["bx", "dx", "ax"],
-        "render_unit_tile_parts": ["bx", "dx", "ax"],
+        "render_unit_tile_parts": ["dx", "bx", "ax"],
         "render_unit_tile": ["bx", "dx", "ax"],
         "render_tribe_tile": ["bx", "dx", "ax"],
         "render_colony_tile": ["bx", "dx", "ax"],

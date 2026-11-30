@@ -148,7 +148,9 @@ int dos_sdl_init(const DosSdlConfig *cfg) {
     return -1;
   }
 
-  g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+  /* Avoid SDL_RENDERER_PRESENTVSYNC blocking simulation timer/blit loops for 16.7ms
+   * per present; dos_hal_present_vga() throttles presentation cleanly to ~60 Hz. */
+  g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
   if (!g_renderer) {
     g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
   }

@@ -188,7 +188,8 @@ void dos_audio_shutdown(void);
 void dos_audio_play_music(int track_idx);  /* 0..31 (original GSOUND.COL 0x20..0x3F) */
 void dos_audio_stop_music(void);
 int  dos_audio_is_music_playing(void);     /* 1 if any music voice is active (GSOUND.COL cmd 8) */
-void dos_audio_play_sfx(int sfx_idx);      /* 0..34 (original COLDIG.BIN PCM sample) */
+void dos_audio_play_sfx(int sfx_idx);      /* 0..34 (raw COLDIG.BIN PCM sample) */
+void dos_audio_play_sfx_cmd(uint16_t cmd); /* GSOUND.COL 0x40..0x5C SFX & 0x8020..0x8026 fanfares */
 void dos_audio_toggle_mute(void);
 int  dos_audio_is_muted(void);
 int  dos_audio_current_track(void);

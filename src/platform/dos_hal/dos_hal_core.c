@@ -41,6 +41,8 @@ static uint16_t s_dta_off = 0x0080u;
 static char s_data_dir[1024] = ".";
 static FILE *s_handles[DOS_MAX_HANDLES];
 static int s_headless = 0;
+static uint32_t s_headless_ticks = 1u;
+static uint32_t s_headless_seed = 1u;
 
 /* ── VGA DAC Port State (0x3C7/0x3C8/0x3C9/0x3DA) ───────────────────────── */
 static uint8_t s_dac_write_idx = 0;
@@ -299,6 +301,14 @@ int dos_hal_load_palette_file(const char *filename) {
 }
 
 void dos_hal_present_vga(void) {
+    if (!s_headless) {
+        static uint32_t s_last_present_ms = 0;
+        uint32_t now = dos_sdl_ms();
+        if (s_last_present_ms != 0 && (now - s_last_present_ms) < 16u) {
+            return;
+        }
+        s_last_present_ms = now;
+    }
     memcpy(dos_vga_ram, g_dos_ram + DOS_HAL_VGA_BASE, DOS_VGA_SIZE);
     dos_vga_present();
 }
@@ -470,6 +480,9 @@ uint8_t casm_in8(uint16_t port) {
         return v;
     }
     if (port == 0x40u) {
+        if (s_headless && s_headless_seed != 1u) {
+            return (uint8_t)((s_headless_ticks++) * 1193u);
+        }
         return (uint8_t)(dos_sdl_ms() * 1193u);
     }
     return 0;
@@ -734,10 +747,9 @@ static int s_mouse_phase = 0;
 static int s_mouse_wait_polls = 0;
 static uint16_t s_script_mouse_x = 160;
 static uint16_t s_script_mouse_y = 100;
-static uint32_t s_headless_ticks = 1u;
-
 void dos_hal_set_headless_seed(uint32_t seed) {
-    s_headless_ticks = seed ? seed : 1u;
+    s_headless_seed = seed ? seed : 1u;
+    s_headless_ticks = s_headless_seed;
 }
 
 static uint16_t parse_script_key_token(const char *tok) {
@@ -810,12 +822,13 @@ void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot
                 e->x1 = (uint16_t)(x < 320u ? x : 319u);
                 e->y1 = (uint16_t)(y < 200u ? y : 199u);
             }
-        } else if (strncmp(tok, "drag:", 5) == 0) {
+        } else if (strncmp(tok, "drag:", 5) == 0 || strncmp(tok, "hold:", 5) == 0) {
             unsigned int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            int is_hold = (tok[0] == 'h');
             if (sscanf(tok + 5, "%u:%u:%u:%u", &x1, &y1, &x2, &y2) == 4) {
                 ScriptEvent *e = &s_script_events[s_script_count++];
                 memset(e, 0, sizeof(*e));
-                e->kind = 2;
+                e->kind = is_hold ? 3 : 2;
                 e->btn = 1;
                 e->x1 = (uint16_t)(x1 < 320u ? x1 : 319u);
                 e->y1 = (uint16_t)(y1 < 200u ? y1 : 199u);
@@ -889,13 +902,12 @@ static int hal_key_ready(void) {
         return 1;
     }
     if (!s_headless) {
-        static uint32_t s_last_idle_present = 0;
-        uint32_t now = dos_sdl_ms();
-        if (now - s_last_idle_present >= 16u) {
-            dos_hal_present_vga();
-            s_last_idle_present = now;
+        static uint32_t s_idle_key_polls = 0;
+        dos_hal_present_vga();
+        if (++s_idle_key_polls >= 16u) {
+            s_idle_key_polls = 0;
+            dos_sdl_delay(1);
         }
-        dos_sdl_delay(2);
     }
     return 0;
 }
@@ -982,7 +994,7 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
     }
 
     if (irq == 0x1Au) {
-        uint32_t t = dos_sdl_bios_ticks();
+        uint32_t t = (s_headless && s_headless_seed != 1u) ? (s_headless_ticks++) : dos_sdl_bios_ticks();
         wr32(g_dos_ram + 0x046Cu, t);
         return (uint16_t)(t & 0xFFFFu);
     }
@@ -1061,16 +1073,37 @@ uint16_t seg003_bios_read_key(void) { return hal_read_key(); }
 int16_t check_key_pressed(void) { return (int16_t)hal_key_ready(); }
 int16_t keyboard_buffer_has_key(void) { return (int16_t)hal_key_ready(); }
 int16_t keyboard_queue_ready(void) { return (int16_t)hal_key_ready(); }
-uint32_t input_read_bios_ticks(void) { return dos_sdl_bios_ticks(); }
-void input_seed_ticks(uint16_t seed) { srand((unsigned int)seed); }
+uint32_t input_read_bios_ticks(void) {
+    if (s_headless_seed != 1u) return s_headless_ticks++;
+    return dos_sdl_bios_ticks();
+}
+extern void crt_srand_and_rand(uint16_t seed);
+void input_seed_ticks(uint16_t seed) {
+    srand((unsigned int)seed);
+    if (!s_headless || s_headless_seed != 1u) {
+        crt_srand_and_rand(seed);
+    }
+}
 
 static uint32_t s_last_pump_ms = 0;
+static uint32_t s_game_accum_ms = 0;
+static uint32_t hal_sim_speed(void) {
+    static uint32_t s_speed = 0;
+    if (s_speed == 0) {
+        const char *env = getenv("NATIVE39_SPEED");
+        long v = env ? strtol(env, NULL, 10) : 1L;
+        if (v < 1L) v = 1L;
+        if (v > 20L) v = 20L;
+        s_speed = (uint32_t)v;
+    }
+    return s_speed;
+}
 void dos_hal_pump_vsync_timer(void) {
     uint32_t raw = rd32(g_dos_ds + 0x8338u);
     uint32_t game = rd32(g_dos_ds + 0x92E8u);
     if (s_headless) {
         /* Advance vsync & game timers deterministically without wall-clock stall */
-        wr32(g_dos_ds + 0x8338u, raw + 4u);
+        wr32(g_dos_ds + 0x8338u, raw + 16u);
         wr32(g_dos_ds + 0x92E8u, game + 2u);
         return;
     }
@@ -1082,19 +1115,29 @@ void dos_hal_pump_vsync_timer(void) {
     {
         uint32_t now = dos_sdl_ms();
         uint32_t dt;
+        uint32_t speed = hal_sim_speed();
         if (s_last_pump_ms == 0) s_last_pump_ms = now;
         dt = now - s_last_pump_ms;
-        if (dt < 8u) {
-            dos_sdl_delay(2);
+        if (dt == 0u) {
+            dos_sdl_delay(1);
             now = dos_sdl_ms();
             dt = now - s_last_pump_ms;
         }
-        if (dt >= 8u) {
-            uint32_t step = dt / 8u; /* ~125 Hz PIT/vsync cadence */
-            if (step > 16u) step = 16u;
-            wr32(g_dos_ds + 0x8338u, raw + step);
-            wr32(g_dos_ds + 0x92E8u, game + ((step + 1u) >> 1));
-            s_last_pump_ms = now;
+        s_last_pump_ms = now;
+        /* Authentic 1994 Colonization timer ISR cadence:
+         * - raw_timer_tick (DS:0x8338) runs at ~1000 Hz (~1ms/tick), so a 16-pixel
+         *   unit slide (frame_delay=10 per pixel = 160 raw ticks) takes ~160ms!
+         * - game_timer_tick (DS:0x92E8) runs at ~60 Hz (~16ms/tick). */
+        {
+            uint32_t raw_step = dt * speed;
+            if (raw_step > 64u * speed) raw_step = 64u * speed;
+            wr32(g_dos_ds + 0x8338u, raw + raw_step);
+            s_game_accum_ms += dt * speed;
+            if (s_game_accum_ms >= 16u) {
+                uint32_t gstep = s_game_accum_ms / 16u;
+                s_game_accum_ms %= 16u;
+                wr32(g_dos_ds + 0x92E8u, game + gstep);
+            }
         }
     }
 }
@@ -1124,22 +1167,23 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                     s_script_cooldown = 1500;
                 }
             } else {
-                /* Drag: hover(2) -> grab(3) -> mid(3) -> target(3) -> release(3) */
+                /* Drag (kind=2) or Hold (kind=3): hover(2) -> hold+grab(12, >20 ticks) -> mid(6) -> target(6) -> release(4 if drag) */
                 if (s_mouse_phase < 2) {
                     bx = e->x1; by = e->y1; btn = 0;
-                } else if (s_mouse_phase < 5) {
+                } else if (s_mouse_phase < 14) {
                     bx = e->x1; by = e->y1; btn = 1;
-                } else if (s_mouse_phase < 8) {
+                    s_headless_ticks += 3;
+                } else if (s_mouse_phase < 20) {
                     bx = (uint16_t)((e->x1 + e->x2) >> 1);
                     by = (uint16_t)((e->y1 + e->y2) >> 1);
                     btn = 1;
-                } else if (s_mouse_phase < 11) {
+                } else if (s_mouse_phase < 26) {
                     bx = e->x2; by = e->y2; btn = 1;
                 } else {
-                    bx = e->x2; by = e->y2; btn = 0;
+                    bx = e->x2; by = e->y2; btn = (e->kind == 3) ? 1 : 0;
                 }
                 s_mouse_phase++;
-                if (s_mouse_phase >= 14) {
+                if (s_mouse_phase >= 30) {
                     s_script_pos++;
                     s_mouse_phase = 0;
                     s_script_cooldown = 1500;
@@ -1150,6 +1194,13 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
             if (out_buttons) *out_buttons = btn;
             if (out_x) *out_x = (uint16_t)(bx * 2u);
             if (out_y) *out_y = by;
+            return;
+        }
+        /* Keep button held after a trailing hold: event for mid-drag screenshot inspection */
+        if (s_script_pos > 0 && s_script_events[s_script_pos - 1].kind == 3) {
+            if (out_buttons) *out_buttons = 1;
+            if (out_x) *out_x = (uint16_t)(s_script_mouse_x * 2u);
+            if (out_y) *out_y = s_script_mouse_y;
             return;
         }
         if (out_buttons) *out_buttons = 0;
@@ -1945,8 +1996,8 @@ int16_t seg005_hal_dispatch_driver_entry(uint16_t vec, uint16_t arg) {
     }
     if (arg >= 0x20u && arg <= 0x3Fu) {
         dos_audio_play_music((int)(arg - 0x20u));
-    } else if (arg >= 0x40u && arg <= 0x62u) {
-        dos_audio_play_sfx((int)(arg - 0x40u));
+    } else if ((arg >= 0x40u && arg <= 0x62u) || (arg >= 0x8020u && arg <= 0x8026u)) {
+        dos_audio_play_sfx_cmd(arg);
     }
     return 0;
 }
@@ -2051,7 +2102,10 @@ int16_t tl_measure_buffer_ax(uint16_t live_style_offset, uint8_t *text, uint16_t
 
 uint32_t dos_hal_pit_ticks(void) {
     if (s_headless) return s_headless_ticks++;
-    return (uint32_t)(dos_sdl_ms() / 16u);
+    /* Authentic 60 Hz UI/game tick counter (matching DS:0x92E8):
+     * - Idle unit blink (tick += 20) runs at a calm ~333ms half-period
+     * - Overworld drag-to-move hold (held > 20) activates the "TO" cursor in ~333ms */
+    return (uint32_t)(((uint64_t)dos_sdl_ms() * 60ULL) / 1000ULL);
 }
 
 uint16_t ovl30_load_segment(const uint8_t *path) { (void)path; return 0; }

@@ -138,6 +138,16 @@ static size_t    g_coldig_size = 0;
 static DigSfxDef g_sfx[DOS_AUDIO_MAX_SFX];
 static int       g_sfx_count = 0;
 
+/* GSOUND.COL command 0x40..0x5C -> COLDIG.BIN sample index (or -1 if MIDI-only),
+ * parsed directly from the 1994 driver jump table at CS:0x2AC4. */
+#define DOS_AUDIO_MAX_SFX_CMDS 32
+static int      g_sfx_cmd_to_dig[DOS_AUDIO_MAX_SFX_CMDS];
+static int      g_sfx_cmd_count = 0;
+/* GSOUND.COL one-shot MIDI fanfares 0x8020..0x8026 from jump table at CS:0x2AB6 */
+#define DOS_AUDIO_MAX_FANFARES 8
+static TrackDef g_fanfares[DOS_AUDIO_MAX_FANFARES];
+static int      g_fanfare_count = 0;
+
 static SeqVoice  g_voices[MAX_VOICES];
 static ActiveSfx g_active_sfx[MAX_SFX_SLOTS];
 static double    g_tick_accum = 0.0;
@@ -215,7 +225,9 @@ static int parse_gsound(const char *data_dir) {
     }
   }
 
-  /* Extract the 35 COLDIG.BIN sample descriptors at CS:0x1C7B */
+  /* Extract the 35 COLDIG.BIN sample descriptors at CS:0x1C7B.
+   * Per GSOUND.COL CS:0x27ED (`cmp bx, 5`), entries 0..4 play at 19,050 Hz (0x4A6A)
+   * and entries 5..34 play at 11,025 Hz (0x2B11). */
   g_coldig = dos_read_file_ci(data_dir, "COLDIG.BIN", &g_coldig_size);
   if (g_coldig && g_coldig_size > 0 && 0x1C7B + DOS_AUDIO_MAX_SFX * 8 <= ds_off) {
     g_sfx_count = 0;
@@ -225,8 +237,62 @@ static int parse_gsound(const char *data_dir) {
       if (len == 0 || off + len > g_coldig_size) break;
       g_sfx[g_sfx_count].offset = off;
       g_sfx[g_sfx_count].length = len;
-      g_sfx[g_sfx_count].rate_hz = 11025u;
+      g_sfx[g_sfx_count].rate_hz = (i < 5) ? 19050u : 11025u;
       ++g_sfx_count;
+    }
+  }
+
+  /* Extract GSOUND.COL SFX command dispatch map (0x40..[CS:0x331C]) from table at CS:0x2AC4.
+   * Each handler starts with `mov ax, imm16; call 0x30C4` (0xB8 lo hi 0xE8 ...) for digitized
+   * COLDIG.BIN playback, or `mov cx, imm16; ...` (0xB9) for MIDI-only SFX. */
+  g_sfx_cmd_count = 0;
+  for (i = 0; i < DOS_AUDIO_MAX_SFX_CMDS; ++i) g_sfx_cmd_to_dig[i] = -1;
+  {
+    uint16_t max_cmd = rd_u16(img + 0x331C);
+    if (max_cmd >= 0x40 && max_cmd < 0x40 + DOS_AUDIO_MAX_SFX_CMDS) {
+      int n_cmds = (int)(max_cmd - 0x40 + 1);
+      g_sfx_cmd_count = n_cmds;
+      for (i = 0; i < n_cmds; ++i) {
+        uint16_t fn_off = rd_u16(img + 0x2AC4 + i * 2);
+        if ((size_t)fn_off + 6 <= ds_off && img[fn_off] == 0xB8 && img[fn_off + 3] == 0xE8) {
+          uint16_t dig_idx = rd_u16(img + fn_off + 1);
+          if (dig_idx < (uint16_t)g_sfx_count) {
+            g_sfx_cmd_to_dig[i] = (int)dig_idx;
+          }
+        }
+      }
+    }
+  }
+
+  /* Extract one-shot MIDI fanfare handlers (0x8020..[CS:0x331E]) from table at CS:0x2AB6. */
+  g_fanfare_count = 0;
+  {
+    uint16_t max_ff = rd_u16(img + 0x331E);
+    if (max_ff >= 0x8020 && max_ff < 0x8020 + DOS_AUDIO_MAX_FANFARES) {
+      int n_ff = (int)(max_ff - 0x8020 + 1);
+      g_fanfare_count = n_ff;
+      for (i = 0; i < n_ff; ++i) {
+        uint16_t fn_off = rd_u16(img + 0x2AB6 + i * 2);
+        size_t p = fn_off;
+        int vc = 0;
+        memset(&g_fanfares[i], 0, sizeof(g_fanfares[i]));
+        while (p + 3 < ds_off && p < (size_t)fn_off + 64) {
+          uint8_t op = img[p];
+          if (op == 0xC3) break;
+          if (op == 0xB9) {
+            uint16_t stream_off = rd_u16(img + p + 1);
+            if (stream_off < g_gsound_ds_size && vc < MAX_VOICES) {
+              g_fanfares[i].voice_offsets[vc++] = stream_off;
+            }
+            p += 3;
+          } else if (op == 0xE8 || op == 0xE9) {
+            p += 3;
+          } else {
+            ++p;
+          }
+        }
+        g_fanfares[i].voice_count = vc;
+      }
     }
   }
 
@@ -686,6 +752,40 @@ void dos_audio_play_sfx(int sfx_idx) {
   g_active_sfx[i].pos = 0.0;
   g_active_sfx[i].step = (double)g_sfx[sfx_idx].rate_hz / (double)AUDIO_SAMPLE_RATE;
   if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
+}
+
+void dos_audio_play_sfx_cmd(uint16_t cmd) {
+  if (cmd >= 0x8020u && cmd < 0x8020u + (uint16_t)g_fanfare_count) {
+    const TrackDef *ff = &g_fanfares[cmd - 0x8020u];
+    int i;
+    if (ff->voice_count <= 0) return;
+    if (g_audio_dev) SDL_LockAudioDevice(g_audio_dev);
+    memset(g_voices, 0, sizeof(g_voices));
+    g_current_track = 31; /* active until one-shot fanfare finishes */
+    g_tick_accum = 0.0;
+    for (i = 0; i < ff->voice_count && i < MAX_VOICES; ++i) {
+      uint16_t off = ff->voice_offsets[i];
+      SeqVoice *v = &g_voices[i];
+      v->active = 1;
+      v->pc = off;
+      v->start_pc = off;
+      v->loop_inner_pc = off;
+      v->loop_outer_pc = off;
+      v->wait_ticks = 1;
+      v->program = (i == 0) ? 56 : 48;
+      v->velocity = 104;
+      v->volume = 100;
+      v->pan = 64;
+    }
+    if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
+    return;
+  }
+  if (cmd >= 0x40u && cmd < 0x40u + (uint16_t)g_sfx_cmd_count) {
+    int dig = g_sfx_cmd_to_dig[cmd - 0x40u];
+    if (dig >= 0) {
+      dos_audio_play_sfx(dig);
+    }
+  }
 }
 
 void dos_audio_toggle_mute(void) { g_muted = !g_muted; }
