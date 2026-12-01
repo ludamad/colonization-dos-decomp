@@ -150,8 +150,20 @@ int  native39_mcts_combat_posture(void); /* 0=default, 1=fortify, 2=sortie, 3=re
 void native39_mcts_set_pending_flags(int colony_name, int landfall, int decl_step,
                                      int eu_purchase_downs, int eu_recruit);
 
-/* Recursive self-improvement weights & 20-feature state representation */
+/* Recursive self-improvement weights & 32-feature ReLU Multi-Head MLP */
 #define N39_NUM_FEATURES 20
+#define N39_MLP_IN       32
+#define N39_MLP_HIDDEN   48
+#define N39_MLP_OUT      12 /* [0]=V, [1..4]=EU, [5..6]=EXP, [7..9]=CBT, [10..11]=DECL */
+
+typedef struct {
+    int    loaded;
+    double value_blend;
+    double w1[N39_MLP_HIDDEN][N39_MLP_IN];
+    double b1[N39_MLP_HIDDEN];
+    double w2[N39_MLP_OUT][N39_MLP_HIDDEN];
+    double b2[N39_MLP_OUT];
+} Native39MLP;
 
 typedef struct {
     int    loaded;
@@ -177,11 +189,26 @@ typedef struct {
     double war_sortie_mil;    /* default 4.0 (min defenders at primary colony to sortie!) */
     double war_hunt_mil;      /* default 6.0 (min defenders at primary colony to hunt REF!) */
     double turn_penalty;      /* default 0.0 (Gen-0), >0 penalizes late turns in MCTS leaf */
+    /* Distilled rollout policy heads pi_theta(a | phi(s)) — explore non-default actions! */
+    int    use_learned_policy;
+    double pi_eu_b[4];                        /* 0=Artillery, 1=Recruit, 2=Caravel, 3=Save */
+    double pi_eu_w[4][N39_NUM_FEATURES];
+    double pi_exp_b;                          /* >0 => Expand to 2nd/3rd colony vs Join */
+    double pi_exp_w[N39_NUM_FEATURES];
+    double pi_cbt_b[3];                       /* 0=Fortify, 1=Sortie, 2=Reinforce */
+    double pi_cbt_w[3][N39_NUM_FEATURES];
 } Native39Weights;
 
 const Native39Weights *n39_weights(void);
 void n39_extract_features(int nation, double out_f[N39_NUM_FEATURES]);
+void n39_extract_features32(int nation, double out_f[N39_MLP_IN]);
 void n39_telemetry_maybe_log(int nation, uint16_t turn, uint16_t year);
 int  n39_max_turns(void);
+int  n39_mlp_is_loaded(void);
+int  n39_mlp_forward(int nation, double out[N39_MLP_OUT]);
+int  n39_policy_pick_europe(int nation, int can_art, int can_rec, int can_ship);
+int  n39_policy_should_expand(int nation);
+int  n39_policy_pick_combat(int nation);
+int  n39_policy_should_declare(int nation);
 
 #endif /* DOS_NATIVE39_AI_H */

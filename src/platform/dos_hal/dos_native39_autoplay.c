@@ -522,24 +522,83 @@ uint16_t n39_steer_ship_toward(const uint8_t *terr, int w, int h, int ux, int uy
     static const int dirs[8][2] = {
         {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}
     };
-    int i, best_d = 999999, best_dx = 0, best_dy = 0;
-    for (i = 0; i < 8; ++i) {
-        int nx = ux + dirs[i][0], ny = uy + dirs[i][1];
-        if (nx <= 0 || nx >= w - 1 || ny <= 1 || ny >= h - 1) continue;
-        if (!n39_tile_is_ocean(terr, w, h, nx, ny)) {
-            if (!allow_colony_tile || n39_colony_at(nx, ny, nation) < 0) continue;
-        }
-        {
-            int d = (nx - tx) * (nx - tx) + (ny - ty) * (ny - ty);
-            if (d < best_d) {
-                best_d = d;
-                best_dx = dirs[i][0];
-                best_dy = dirs[i][1];
+    /* Full ocean BFS so ships never get stuck oscillating on peninsulas/bays */
+    if (terr && w > 0 && h > 0 && w * h <= 128 * 128 && (ux != tx || uy != ty)) {
+        int16_t qx[2048], qy[2048];
+        int8_t first_dir[128 * 128];
+        uint8_t vis[128 * 128];
+        int head = 0, tail = 0, i;
+        int best_close_d = abs(ux - tx) + abs(uy - ty);
+        int best_close_dir = -1;
+        memset(vis, 0, (size_t)(w * h));
+        vis[uy * w + ux] = 1;
+        for (i = 0; i < 8 && tail < 2048; ++i) {
+            int nx = ux + dirs[i][0], ny = uy + dirs[i][1];
+            int ok;
+            if (nx <= 0 || nx >= w - 1 || ny <= 1 || ny >= h - 1) continue;
+            ok = n39_tile_is_ocean(terr, w, h, nx, ny) ||
+                 (allow_colony_tile && n39_colony_at(nx, ny, nation) >= 0);
+            if (!ok) continue;
+            if (nx == tx && ny == ty) return n39_dir_to_key(dirs[i][0], dirs[i][1]);
+            vis[ny * w + nx] = 1;
+            first_dir[ny * w + nx] = (int8_t)i;
+            qx[tail] = (int16_t)nx;
+            qy[tail] = (int16_t)ny;
+            tail++;
+            {
+                int d = abs(nx - tx) + abs(ny - ty);
+                if (d < best_close_d) { best_close_d = d; best_close_dir = i; }
             }
         }
+        while (head < tail) {
+            int cx = qx[head], cy = qy[head];
+            int8_t fd = first_dir[cy * w + cx];
+            head++;
+            for (i = 0; i < 8 && tail < 2048; ++i) {
+                int nx = cx + dirs[i][0], ny = cy + dirs[i][1];
+                int ok;
+                if (nx <= 0 || nx >= w - 1 || ny <= 1 || ny >= h - 1) continue;
+                if (vis[ny * w + nx]) continue;
+                ok = n39_tile_is_ocean(terr, w, h, nx, ny) ||
+                     (allow_colony_tile && n39_colony_at(nx, ny, nation) >= 0);
+                if (!ok) continue;
+                if (nx == tx && ny == ty) return n39_dir_to_key(dirs[fd][0], dirs[fd][1]);
+                vis[ny * w + nx] = 1;
+                first_dir[ny * w + nx] = fd;
+                qx[tail] = (int16_t)nx;
+                qy[tail] = (int16_t)ny;
+                tail++;
+                {
+                    int d = abs(nx - tx) + abs(ny - ty);
+                    if (d < best_close_d) { best_close_d = d; best_close_dir = fd; }
+                }
+            }
+        }
+        if (best_close_dir >= 0) {
+            return n39_dir_to_key(dirs[best_close_dir][0], dirs[best_close_dir][1]);
+        }
     }
-    if (best_dx || best_dy) return n39_dir_to_key(best_dx, best_dy);
-    return K_SPACE;
+    /* Greedy fallback */
+    {
+        int i, best_d = 999999, best_dx = 0, best_dy = 0;
+        for (i = 0; i < 8; ++i) {
+            int nx = ux + dirs[i][0], ny = uy + dirs[i][1];
+            if (nx <= 0 || nx >= w - 1 || ny <= 1 || ny >= h - 1) continue;
+            if (!n39_tile_is_ocean(terr, w, h, nx, ny)) {
+                if (!allow_colony_tile || n39_colony_at(nx, ny, nation) < 0) continue;
+            }
+            {
+                int d = (nx - tx) * (nx - tx) + (ny - ty) * (ny - ty);
+                if (d < best_d) {
+                    best_d = d;
+                    best_dx = dirs[i][0];
+                    best_dy = dirs[i][1];
+                }
+            }
+        }
+        if (best_dx || best_dy) return n39_dir_to_key(best_dx, best_dy);
+        return K_SPACE;
+    }
 }
 
 /* ── Persistent Autoplayer Micro-State (never mutates game RAM) ─────────── */
@@ -592,16 +651,104 @@ static int emit_drag(int *out_kind, uint16_t *out_x1, uint16_t *out_y1,
     return 1;
 }
 
-static int find_colony_building_xy(int min_id, int max_id, uint16_t *out_x, uint16_t *out_y) {
+static int find_colony_slot_xy(int slot, uint16_t *out_x, uint16_t *out_y) {
+    /* Exact ovl_02_colony_screen.c:5120-5137:
+     *   DS:0x0266[slot*4] = (u16 x, u16 y), panel_y = y + 8
+     *   DS:0x8D62[slot]   = size class (0..5)
+     *   DS:0x0230[sz]     = int8_t width, DS:0x0236[sz] = int8_t height */
+    int bx = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)slot * 4u);
+    int by = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)slot * 4u + 2u) + 8;
+    int sz = (int)g_dos_ds[0x8D62u + (uint32_t)slot];
+    int bw = (sz >= 0 && sz < 6) ? (int)(uint8_t)g_dos_ds[0x0230u + (uint32_t)sz] : 28;
+    int bh = (sz >= 0 && sz < 6) ? (int)(uint8_t)g_dos_ds[0x0236u + (uint32_t)sz] : 28;
+    int py, px;
+    if (bw < 8 || bw > 120) bw = 28;
+    if (bh < 8 || bh > 100) bh = 28;
+    for (py = by + bh / 2; py < by + bh - 1; py += 4) {
+        for (px = bx + bw / 2; px < bx + bw - 1; px += 4) {
+            int s, hit_earlier = 0;
+            for (s = 0; s < slot; ++s) {
+                int sx = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)s * 4u);
+                int sy = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)s * 4u + 2u) + 8;
+                int ssz = (int)g_dos_ds[0x8D62u + (uint32_t)s];
+                int sw = (ssz >= 0 && ssz < 6) ? (int)(uint8_t)g_dos_ds[0x0230u + (uint32_t)ssz] : 28;
+                int sh = (ssz >= 0 && ssz < 6) ? (int)(uint8_t)g_dos_ds[0x0236u + (uint32_t)ssz] : 28;
+                if (px >= sx && px < sx + sw && py >= sy && py < sy + sh) {
+                    hit_earlier = 1;
+                    break;
+                }
+            }
+            if (!hit_earlier) {
+                *out_x = (uint16_t)px;
+                *out_y = (uint16_t)py;
+                return 1;
+            }
+        }
+    }
+    for (py = by + 3; py < by + bh - 2; py += 4) {
+        for (px = bx + 3; px < bx + bw - 2; px += 4) {
+            int s, hit_earlier = 0;
+            for (s = 0; s < slot; ++s) {
+                int sx = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)s * 4u);
+                int sy = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)s * 4u + 2u) + 8;
+                int ssz = (int)g_dos_ds[0x8D62u + (uint32_t)s];
+                int sw = (ssz >= 0 && ssz < 6) ? (int)(uint8_t)g_dos_ds[0x0230u + (uint32_t)ssz] : 28;
+                int sh = (ssz >= 0 && ssz < 6) ? (int)(uint8_t)g_dos_ds[0x0236u + (uint32_t)ssz] : 28;
+                if (px >= sx && px < sx + sw && py >= sy && py < sy + sh) {
+                    hit_earlier = 1;
+                    break;
+                }
+            }
+            if (!hit_earlier) {
+                *out_x = (uint16_t)px;
+                *out_y = (uint16_t)py;
+                return 1;
+            }
+        }
+    }
+    *out_x = (uint16_t)(bx + bw / 2);
+    *out_y = (uint16_t)(by + bh / 2);
+    return 1;
+}
+
+static int find_colony_building_by_occ(int target_occ, uint16_t *out_x, uint16_t *out_y) {
+    /* DS:0x02CA[building_id] maps building_id -> occupation (17=Town Hall, 13=Carpenter, etc.) */
     int slot;
     for (slot = 0; slot < 15; ++slot) {
         int8_t bid = (int8_t)g_dos_ds[DS_CARGO_BLDG_MAP + (uint32_t)slot];
-        if (bid >= min_id && bid <= max_id) {
-            uint16_t bx = rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)slot * 4u);
-            uint16_t by = rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)slot * 4u + 2u) + 8u;
-            *out_x = (uint16_t)(bx + 14u);
-            *out_y = (uint16_t)(by + 14u);
-            return 1;
+        if (bid >= 0 && bid < 42) {
+            int8_t occ = (int8_t)g_dos_ds[0x02CAu + (uint32_t)bid];
+            if ((int)occ == target_occ) {
+                return find_colony_slot_xy(slot, out_x, out_y);
+            }
+        }
+    }
+    return 0;
+}
+
+static int find_colony_indoor_worker_xy(int col_idx, int skip_occ, uint16_t *out_x, uint16_t *out_y) {
+    /* Find an indoor worker in any building != skip_occ (e.g. idle Carpenters/Weavers)
+     * and return the exact pixel of the first worker sprite inside that building slot! */
+    const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)col_idx * COLONY_STRIDE;
+    int pop = (int8_t)c[0x1F];
+    int i;
+    for (i = 0; i < pop && i < 32; ++i) {
+        int occ = (int)c[0x20u + (uint32_t)i];
+        if (occ >= 8 && occ != skip_occ) {
+            int slot;
+            for (slot = 0; slot < 15; ++slot) {
+                int8_t bid = (int8_t)g_dos_ds[DS_CARGO_BLDG_MAP + (uint32_t)slot];
+                if (bid >= 0 && bid < 42 && (int)(int8_t)g_dos_ds[0x02CAu + (uint32_t)bid] == occ) {
+                    int bx = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)slot * 4u);
+                    int by = (int)rd16(g_dos_ds + DS_BLDG_SLOT_XY + (uint32_t)slot * 4u + 2u) + 8;
+                    int sz = (int)g_dos_ds[0x8D62u + (uint32_t)slot];
+                    int wx_off = (sz >= 0 && sz < 6) ? (int)(int8_t)g_dos_ds[0x023Cu + (uint32_t)sz] : 4;
+                    int wy_off = (sz >= 0 && sz < 6) ? (int)(int8_t)g_dos_ds[0x0242u + (uint32_t)sz] : 8;
+                    *out_x = (uint16_t)(bx + wx_off + 6);
+                    *out_y = (uint16_t)(by + wy_off + 8);
+                    return 1;
+                }
+            }
         }
     }
     return 0;
@@ -760,13 +907,18 @@ int native39_autoplay_decide_event(
             int food_stock = rd16s(c + 0x9Au);
             int outdoor_cnt = pop - th_workers - carp_workers;
             uint16_t wx = 0, wy = 0, bx = 0, by = 0;
-            if (th_workers < target_th && (outdoor_cnt >= 2 || pop <= 1 || (food_stock >= 80 && outdoor_cnt >= 1)) &&
-                find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
-                find_colony_building_xy(9, 11, &bx, &by)) {
-                return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
+            if (th_workers < target_th && find_colony_building_by_occ(17, &bx, &by)) {
+                /* First try dragging an idle indoor worker (steps 1..2), then fall back to outdoor worker */
+                if (s_colony_steps <= 2 && find_colony_indoor_worker_xy(cur_col, 17, &wx, &wy)) {
+                    return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
+                }
+                if ((outdoor_cnt >= 2 || pop <= 1 || (food_stock >= 80 && outdoor_cnt >= 1)) &&
+                    find_colony_outdoor_worker_xy(cur_col, &wx, &wy)) {
+                    return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
+                }
             }
             if (carp_workers < target_carp && find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
-                find_colony_building_xy(35, 36, &bx, &by)) {
+                find_colony_building_by_occ(13, &bx, &by)) {
                 return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
             }
             if (!s_colony_loaded_ship && colony_sellable_stock(cur_col) >= 40) {
@@ -786,7 +938,8 @@ int native39_autoplay_decide_event(
                     return 1;
                 }
             }
-            if (!s_colony_tried_buy && pop >= 3 && (double)gold >= W->rush_buy_gold &&
+            if (!s_colony_tried_buy && (pop >= 3 || (pop >= 2 && (gold >= 1500 || mil_cnt < 4))) &&
+                (double)gold >= W->rush_buy_gold &&
                 (!mcts_on || (double)art_cnt >= W->rush_buy_min_art)) {
                 uint8_t bld = c[0x94u];
                 if (bld <= 2u || bld == 11u || bld == 12u || bld == 15u || bld == 16u) {
@@ -845,11 +998,34 @@ int native39_autoplay_decide_event(
                 }
                 /* buy_ov == 4 (Save gold): fall through to boarding & sailing! */
             } else if ((!mcts_on || buy_ov < 0) && s_europe_bought < 2) {
-                /* Default / learned / stochastic playout Europe purchase */
+                /* Default / rollout-distilled policy / stochastic playout Europe purchase */
                 const Native39Weights *W = n39_weights();
                 int rec_cost = n39_europe_recruit_cost(nation);
                 int do_stoch = (in_child && (native39_mcts_playout_rand() % 100u) < 15u);
-                if (do_stoch && s_europe_bought == 0 && gold >= 500) {
+                int can_art = ((double)art_cnt < W->art_target && dock_cnt < 4 && gold >= art_cost);
+                int can_rec = (gold >= rec_cost && dock_cnt < 4);
+                int can_ship = (gold >= 1000 && n39_count_my_ships(nation) < 3);
+                int pi_pick = (!do_stoch && (W->use_learned_policy || n39_mlp_is_loaded()))
+                                  ? n39_policy_pick_europe(nation, can_art, can_rec, can_ship)
+                                  : -1;
+                if (pi_pick >= 0) {
+                    if (pi_pick == 0 && can_art) {
+                        s_europe_bought++;
+                        s_pending_eu_purchase = 2; /* Artillery */
+                        return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                    } else if (pi_pick == 1 && can_rec) {
+                        s_europe_bought++;
+                        s_pending_eu_recruit = 1; /* Recruit immigrant */
+                        *out_key = (uint16_t)'r';
+                        return 1;
+                    } else if (pi_pick == 2 && can_ship) {
+                        s_europe_bought++;
+                        s_pending_eu_purchase = 3; /* Caravel */
+                        return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                    }
+                    /* pi_pick == 3: Save gold -> fall through to board & sail! */
+                    s_europe_bought = 99;
+                } else if (do_stoch && s_europe_bought == 0 && gold >= 500) {
                     uint32_t r = native39_mcts_playout_rand() % 3u;
                     s_europe_bought = 99;
                     if (r == 0 && gold >= rec_cost && dock_cnt < 4) {
@@ -998,11 +1174,17 @@ int native39_autoplay_decide_event(
             const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
             int has_fort = ((c[0x84u] & 0x06u) != 0);
             int has_stockade = ((c[0x84u] & 0x07u) != 0);
-            int ready = (has_fort && (double)at_col_mil >= W->decl_fort_mil) ||
+            int mlp_decl = n39_policy_should_declare(nation);
+            int ready;
+            if (mlp_decl >= 0) {
+                ready = mlp_decl;
+            } else {
+                ready = (has_fort && (double)at_col_mil >= W->decl_fort_mil) ||
                         (has_stockade && (double)at_col_mil >= W->decl_stockade_mil) ||
                         ((double)at_col_mil >= W->decl_open_mil) ||
                         ((double)year >= W->decl_late_year && (double)at_col_mil >= W->decl_late_mil) ||
                         ((double)year >= W->decl_force_year);
+            }
             if (in_child && (native39_mcts_playout_rand() % 100u) < 15u && at_col_mil >= 5) {
                 ready = (native39_mcts_playout_rand() & 1u) != 0u;
             }
@@ -1188,7 +1370,9 @@ int native39_autoplay_decide_event(
         if (n39_can_found_colony_type(utype)) {
             if (ncols == 0) {
                 int here_sc = n39_score_colony_site(terr, w, h, ux, uy, nation);
-                if ((here_sc >= 15 || turn >= 5u) &&
+                /* If 'b' already failed twice on this tile (e.g. native-claimed or invalid), move instead of looping! */
+                if (s_same_unit_steps < 2 &&
+                    (here_sc >= 15 || turn >= 5u) &&
                     n39_colony_at(ux, uy, -1) < 0 &&
                     !n39_foreign_unit_or_tribe_at(ux, uy, nation) &&
                     (terr[uy * w + ux] & 0x1Fu) != 0x18u) {
@@ -1197,7 +1381,7 @@ int native39_autoplay_decide_event(
                     return 1;
                 }
                 {
-                    int best_dx = 0, best_dy = 0, best_sc = here_sc, dx, dy;
+                    int best_dx = 0, best_dy = 0, best_sc = (s_same_unit_steps >= 2) ? -999 : here_sc, dx, dy;
                     for (dy = -1; dy <= 1; ++dy) {
                         for (dx = -1; dx <= 1; ++dx) {
                             if (!dx && !dy) continue;
@@ -1215,7 +1399,7 @@ int native39_autoplay_decide_event(
                         *out_key = n39_dir_to_key(best_dx, best_dy);
                         return 1;
                     }
-                    if (n39_colony_at(ux, uy, -1) < 0) {
+                    if (s_same_unit_steps < 2 && n39_colony_at(ux, uy, -1) < 0) {
                         s_pending_colony_name = 1;
                         *out_key = (uint16_t)'b';
                         return 1;
@@ -1224,13 +1408,15 @@ int native39_autoplay_decide_event(
             } else if (prim_col >= 0) {
                 int here_col = n39_colony_at(ux, uy, nation);
                 if (here_col >= 0) {
+                    const Native39Weights *W = n39_weights();
                     const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)here_col * COLONY_STRIDE;
                     int pop = (int8_t)c[0x1F];
-                    /* In rollout children, 15% stochastic chance to step out and expand if pop>=3 & ncols<3 */
-                    if (in_child && !indep_war && pop >= 3 && ncols < 3 &&
-                        (native39_mcts_playout_rand() % 100u) < 15u) {
+                    /* Distilled/MLP policy (in fast play AND rollout children!) + 15% child exploration */
+                    if (!indep_war && pop >= 3 && ncols < 3 &&
+                        (((!mcts_on || in_child) && (W->use_learned_policy || n39_mlp_is_loaded()) && n39_policy_should_expand(nation)) ||
+                         (in_child && (native39_mcts_playout_rand() % 100u) < 15u))) {
                         static const int dirs[8][2] = {{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
-                        int d0 = (int)(native39_mcts_playout_rand() % 8u), k;
+                        int d0 = in_child ? (int)(native39_mcts_playout_rand() % 8u) : 0, k;
                         for (k = 0; k < 8; ++k) {
                             int di = (d0 + k) & 7;
                             int nx = ux + dirs[di][0], ny = uy + dirs[di][1];
@@ -1247,10 +1433,11 @@ int native39_autoplay_decide_event(
                     *out_key = (uint16_t)'f';
                     return 1;
                 }
-                /* If out on good open land >= 3 tiles away from all colonies and ncols < 3, can found in child */
-                if (in_child && !indep_war && ncols < 3 &&
+                /* If out on good open land >= 3 tiles away from all colonies and ncols < 3, can found */
+                if (!indep_war && ncols < 3 &&
                     n39_score_colony_site(terr, w, h, ux, uy, nation) >= 22 &&
-                    (native39_mcts_playout_rand() % 100u) < 40u) {
+                    (((!mcts_on || in_child) && (n39_weights()->use_learned_policy || n39_mlp_is_loaded())) ||
+                     (in_child && (native39_mcts_playout_rand() % 100u) < 40u))) {
                     s_pending_colony_name = 1;
                     *out_key = (uint16_t)'b';
                     return 1;
@@ -1275,7 +1462,11 @@ int native39_autoplay_decide_event(
             int eff_posture = combat_posture;
             int i;
 
-            /* 15% epsilon-greedy stochastic combat variation in rollout children */
+            /* Rollout-distilled/MLP combat posture (in fast play AND rollout children!) + 15% child exploration */
+            if (eff_posture == 0 && (!mcts_on || in_child) &&
+                (n39_weights()->use_learned_policy || n39_mlp_is_loaded()) && indep_war) {
+                eff_posture = n39_policy_pick_combat(nation);
+            }
             if (in_child && eff_posture == 0 && (native39_mcts_playout_rand() % 100u) < 15u) {
                 eff_posture = 1 + (int)(native39_mcts_playout_rand() % 3u);
             }
@@ -1401,13 +1592,17 @@ int native39_autoplay_decide_event(
         if (prim_col >= 0) {
             int here_col = n39_colony_at(ux, uy, nation);
             if (here_col >= 0) {
+                const Native39Weights *W = n39_weights();
                 const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)here_col * COLONY_STRIDE;
                 int pop = (int8_t)c[0x1F];
                 int th_w = 0, i;
+                int target_th = ((double)pop >= W->th_pop3_thresh) ? 3 : (((double)pop >= W->th_pop2_thresh) ? 2 : 1);
                 for (i = 0; i < pop && i < 32; ++i) {
                     if (c[0x20u + (uint32_t)i] == 17u) th_w++;
                 }
-                if (th_w == 0 && pop > 0 && s_last_colony_turn != (int)turn) {
+                if (((th_w == 0 && pop > 0) ||
+                     (th_w < target_th && pop >= th_w + 2 && (int)turn >= s_last_colony_turn + 6)) &&
+                    s_last_colony_turn != (int)turn) {
                     *out_key = K_ENTER;
                     return 1;
                 }

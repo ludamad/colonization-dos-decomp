@@ -85,6 +85,7 @@ By default (no `COL_PATCH_*` macros defined), all modules preserve 100% stock 19
 All `native39` QoL controls are 100% read-only on `g_dos_ram[]` and drive the real 1994 engine using only UI-legal keyboard/mouse inputs:
 
 - `--fast-ai` — Skip AI/native turn animation delays and accelerate timer pumps during non-human turns (`| FastAI` shown in window title; live toggle **`Ctrl+F`** or **`Shift+F12`**)
+- `--mlp FILE` — Load a `32 → 48 (ReLU) → 12` Multi-Head Neural Network (`tapes/policy_mlp_init.txt` hand-crafted prior or `tapes/policy_mlp.txt` CPU Adam rollout-distilled weights; ~3 µs pure-C99 inference controlling `V(s)`, `EUROPE_BUY`, `EXPAND_VS_JOIN`, `COMBAT_POSTURE`, and `DECLARE_INDEP`). Train on CPU with `python3 tools/train_mlp.py --rounds 2`
 - `--lookahead` (`--lookahead-horizon H`, `--lookahead-rollouts R`, requires `--headless --no-audio`) — Multi-core POSIX `fork()` Fair Monte Carlo Lookahead that re-seeds every rollout independently and evaluates 5 heuristic-pruned strategic choices (`LANDFALL/FOUND_SITE`, `EXPAND_VS_JOIN`, `COMBAT_POSTURE`, `EUROPE_BUY`, `DECLARE_INDEP`) using real game rollouts
 - **`F11`** — Toggle fullscreen
 - **`F12`** — Pause/resume `--keys-file` replay or toggle the live multi-colony autoplayer

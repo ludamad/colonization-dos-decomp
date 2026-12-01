@@ -115,6 +115,7 @@ int main(int argc, char **argv) {
     const char *snap_dir = NULL;
     const char *snap_at = NULL;
     const char *weights_file = NULL;
+    const char *mlp_file = NULL;
     const char *telemetry_file = NULL;
     char *keys_file_buf = NULL;
     const char *mode = NULL;
@@ -152,7 +153,8 @@ int main(int argc, char **argv) {
                     "  --lookahead-horizon H  Lookahead rollout horizon in turns (default 25)\n"
                     "  --lookahead-rollouts R Independent re-seeded rollouts per candidate (default 3)\n"
                     "  --weights FILE       Load policy & learned MCTS value weights (key=value)\n"
-                    "  --telemetry FILE     Log per-turn 20-feature state snapshots & outcome to FILE\n"
+                    "  --mlp FILE           Load 32->48(ReLU)->12 neural network weights for Value + Policy\n"
+                    "  --telemetry FILE     Log per-turn 32-feature state snapshots & rollout decisions to FILE\n"
                     "  --max-turns N        Stop cleanly after N game turns (for fast benchmark sweeps)\n"
                     "  --keys-file FILE     Replay a recorded key/mouse input tape live or headless\n"
                     "  --keys CSV           Inject inline comma-separated keys/clicks\n"
@@ -194,6 +196,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--lookahead-horizon") == 0 && i + 1 < argc) lookahead_horizon = atoi(argv[++i]);
         else if (strcmp(argv[i], "--lookahead-rollouts") == 0 && i + 1 < argc) lookahead_rollouts = atoi(argv[++i]);
         else if (strcmp(argv[i], "--weights") == 0 && i + 1 < argc) weights_file = argv[++i];
+        else if (strcmp(argv[i], "--mlp") == 0 && i + 1 < argc) mlp_file = argv[++i];
         else if (strcmp(argv[i], "--telemetry") == 0 && i + 1 < argc) telemetry_file = argv[++i];
         else if (strcmp(argv[i], "--max-turns") == 0 && i + 1 < argc) max_turns = atoi(argv[++i]);
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
@@ -230,6 +233,12 @@ int main(int argc, char **argv) {
     if (weights_file) {
         if (native39_load_weights(weights_file) != 0) {
             fprintf(stderr, "[native39] failed to load --weights: %s\n", weights_file);
+            return 2;
+        }
+    }
+    if (mlp_file) {
+        if (native39_load_mlp(mlp_file) != 0) {
+            fprintf(stderr, "[native39] failed to load --mlp: %s\n", mlp_file);
             return 2;
         }
     }

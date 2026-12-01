@@ -343,16 +343,23 @@ def main() -> int:
         mu = {name: val for name, val, _, _, _ in POLICY_SPEC}
         sigma = {name: s for name, _, _, _, s in POLICY_SPEC}
 
-        # Seed Gen-1 exploration with a few smart speedrun priors + random CEM perturbations
+        # Seed Gen-1 exploration with a few smart speedrun & high-win-rate priors
         speed_priors = [
-            {"decl_fort_mil": 5.0, "decl_stockade_mil": 6.0, "decl_open_mil": 8.0,
-             "decl_late_year": 1620.0, "decl_late_mil": 4.0, "decl_force_year": 1660.0,
-             "art_target": 7.0, "recruit_max_cost": 220.0, "th_pop2_thresh": 2.0,
-             "th_pop3_thresh": 4.0, "war_sortie_mil": 2.0, "war_hunt_mil": 3.0},
-            {"decl_fort_mil": 6.0, "decl_stockade_mil": 8.0, "decl_open_mil": 10.0,
-             "decl_late_year": 1650.0, "decl_late_mil": 5.0, "decl_force_year": 1690.0,
-             "art_target": 9.0, "recruit_max_cost": 180.0, "th_pop2_thresh": 2.0,
-             "th_pop3_thresh": 5.0, "war_sortie_mil": 3.0, "war_hunt_mil": 4.0},
+            {"decl_fort_mil": 5.0, "decl_stockade_mil": 6.0, "decl_open_mil": 7.0,
+             "decl_late_year": 1630.0, "decl_late_mil": 5.0, "decl_force_year": 1680.0,
+             "art_target": 10.0, "recruit_max_cost": 140.0, "rush_buy_gold": 900.0,
+             "th_pop2_thresh": 2.0, "th_pop3_thresh": 4.0, "eu_stock_thresh": 60.0,
+             "war_sortie_mil": 3.0, "war_hunt_mil": 5.0},
+            {"decl_fort_mil": 6.0, "decl_stockade_mil": 7.0, "decl_open_mil": 8.0,
+             "decl_late_year": 1660.0, "decl_late_mil": 5.0, "decl_force_year": 1710.0,
+             "art_target": 12.0, "recruit_max_cost": 120.0, "rush_buy_gold": 1000.0,
+             "th_pop2_thresh": 2.0, "th_pop3_thresh": 4.0, "eu_stock_thresh": 60.0,
+             "war_sortie_mil": 3.0, "war_hunt_mil": 5.0},
+            {"decl_fort_mil": 5.0, "decl_stockade_mil": 6.0, "decl_open_mil": 7.0,
+             "decl_late_year": 1605.0, "decl_late_mil": 4.0, "decl_force_year": 1650.0,
+             "art_target": 8.0, "recruit_max_cost": 180.0, "rush_buy_gold": 800.0,
+             "th_pop2_thresh": 2.0, "th_pop3_thresh": 3.5, "eu_stock_thresh": 55.0,
+             "war_sortie_mil": 2.0, "war_hunt_mil": 4.0},
         ]
 
         for gen in range(1, args.generations + 1):
