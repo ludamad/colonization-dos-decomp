@@ -55,6 +55,7 @@ void dos_hal_set_key_delay_ms(int delay_ms);
 void dos_hal_set_sim_speed(int speed);
 int  dos_hal_set_record_keys(const char *path);
 void dos_hal_set_autoplay(int enabled);
+void dos_hal_set_snap_events(const char *dir, const char *indices_csv);
 
 /* Implemented in dos_native39_autoplay.c (read-only g_dos_ram observer -> UI-legal event). */
 int  native39_autoplay_decide_event(

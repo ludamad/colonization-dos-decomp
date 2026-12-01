@@ -755,9 +755,57 @@ static FILE *s_record_fp = NULL;
 static int s_record_col = 0;
 static char s_script_shot[1024] = "";
 static int s_mouse_phase = 0;
+static int s_mouse_armed = 0;
 static int s_mouse_wait_polls = 0;
 static uint16_t s_script_mouse_x = 160;
 static uint16_t s_script_mouse_y = 100;
+static char s_snap_dir[512] = "";
+static int s_snap_indices[256];
+static int s_snap_count = 0;
+static int s_snap_next = 0;
+
+void dos_hal_set_snap_events(const char *dir, const char *indices_csv) {
+    int i, j;
+    s_snap_dir[0] = '\0';
+    s_snap_count = 0;
+    s_snap_next = 0;
+    if (!dir || !dir[0] || !indices_csv || !indices_csv[0]) return;
+    snprintf(s_snap_dir, sizeof(s_snap_dir), "%s", dir);
+    {
+        const char *p = indices_csv;
+        while (*p && s_snap_count < 256) {
+            while (*p && (*p == ',' || *p == ' ' || *p == '\t')) p++;
+            if (!*p) break;
+            s_snap_indices[s_snap_count++] = (int)strtol(p, (char **)&p, 10);
+        }
+    }
+    /* Sort ascending */
+    for (i = 0; i < s_snap_count; ++i) {
+        for (j = i + 1; j < s_snap_count; ++j) {
+            if (s_snap_indices[j] < s_snap_indices[i]) {
+                int tmp = s_snap_indices[i];
+                s_snap_indices[i] = s_snap_indices[j];
+                s_snap_indices[j] = tmp;
+            }
+        }
+    }
+}
+
+static void hal_maybe_snap_event(int ev_index) {
+    if (!s_snap_dir[0] || s_snap_next >= s_snap_count) return;
+    while (s_snap_next < s_snap_count && s_snap_indices[s_snap_next] < ev_index) {
+        s_snap_next++;
+    }
+    if (s_snap_next < s_snap_count && s_snap_indices[s_snap_next] == ev_index) {
+        char path[768];
+        uint16_t yr = rd16(g_dos_ds + 0x538Au);
+        snprintf(path, sizeof(path), "%s/ev_%04d_yr%04u.ppm",
+                 s_snap_dir, ev_index, (unsigned)yr);
+        dos_hal_save_ppm(path);
+        fprintf(stderr, "[native39-snap] Saved %s (ev=%d yr=%u)\n", path, ev_index, (unsigned)yr);
+        s_snap_next++;
+    }
+}
 
 static void push_script_event(const ScriptEvent *ev) {
     if (s_script_count >= s_script_cap) {
@@ -975,6 +1023,7 @@ void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot
     s_script_paused = 0;
     s_script_quiet = getenv("NATIVE39_QUIET") ? 1 : 0;
     s_mouse_phase = 0;
+    s_mouse_armed = 0;
     s_mouse_wait_polls = 0;
     if (exit_screenshot_path && exit_screenshot_path[0]) {
         snprintf(s_script_shot, sizeof(s_script_shot), "%s", exit_screenshot_path);
@@ -1135,10 +1184,13 @@ static int hal_key_ready(void) {
                 }
             }
             if (s_script_events[s_script_pos].kind != 0) {
+                /* Arm scripted mouse event only once game reaches key/event poll loop */
+                s_mouse_armed = 1;
                 /* Wait for mouse poll to consume this click/drag; skip if game is keyboard-only */
                 if (++s_mouse_wait_polls > 6000) {
                     s_script_pos++;
                     s_mouse_phase = 0;
+                    s_mouse_armed = 0;
                     s_mouse_wait_polls = 0;
                 }
                 return 0;
@@ -1198,7 +1250,9 @@ static uint16_t hal_read_key(void) {
             s_script_pos++;
         }
         if (s_script_pos < s_script_count) {
-            uint16_t k = s_script_events[s_script_pos++].key;
+            uint16_t k;
+            hal_maybe_snap_event(s_script_pos);
+            k = s_script_events[s_script_pos++].key;
             s_script_cooldown = s_headless ? 2000 : 120;
             if (!s_headless) s_last_inject_ms = dos_sdl_ms();
             record_bios_key(k);
@@ -1221,7 +1275,10 @@ static uint16_t hal_read_key(void) {
             exit(0);
         }
     }
-    if (s_headless) return 0x1C0Du; /* Enter in headless mode */
+    if (s_headless) {
+        record_bios_key(0x1C0Du);
+        return 0x1C0Du; /* Enter in headless mode */
+    }
     for (;;) {
         hal_pump_live_input();
         if (s_peeked_valid) {
@@ -1447,7 +1504,11 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
     }
     if ((s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
         int have_mouse_ev = (s_script_pos < s_script_count && s_script_cooldown == 0 &&
-                             s_script_events[s_script_pos].kind != 0);
+                             s_script_events[s_script_pos].kind != 0 &&
+                             (s_mouse_phase > 0 || s_mouse_armed));
+        if (have_mouse_ev && s_mouse_phase == 0) {
+            hal_maybe_snap_event(s_script_pos);
+        }
         if (have_mouse_ev && !s_headless && s_mouse_phase == 0) {
             int delay = hal_effective_key_delay_ms();
             uint32_t now = dos_sdl_ms();
@@ -1480,6 +1541,7 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                     }
                     s_script_pos++;
                     s_mouse_phase = 0;
+                    s_mouse_armed = 0;
                     s_script_cooldown = s_headless ? 1500 : 120;
                     if (!s_headless) s_last_inject_ms = dos_sdl_ms();
                 }
@@ -1511,6 +1573,7 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                     }
                     s_script_pos++;
                     s_mouse_phase = 0;
+                    s_mouse_armed = 0;
                     s_script_cooldown = s_headless ? 1500 : 120;
                     if (!s_headless) s_last_inject_ms = dos_sdl_ms();
                 }

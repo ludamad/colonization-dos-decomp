@@ -83,6 +83,8 @@ int main(int argc, char **argv) {
     const char *keys_csv = NULL;
     const char *keys_file = NULL;
     const char *record_keys = NULL;
+    const char *snap_dir = NULL;
+    const char *snap_at = NULL;
     char *keys_file_buf = NULL;
     const char *mode = NULL;
     char auto_dir_buf[512];
@@ -134,6 +136,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys_csv = argv[++i];
         else if (strcmp(argv[i], "--keys-file") == 0 && i + 1 < argc) keys_file = argv[++i];
         else if (strcmp(argv[i], "--record-keys") == 0 && i + 1 < argc) record_keys = argv[++i];
+        else if (strcmp(argv[i], "--snap-dir") == 0 && i + 1 < argc) snap_dir = argv[++i];
+        else if (strcmp(argv[i], "--snap-at") == 0 && i + 1 < argc) snap_at = argv[++i];
         else if (strcmp(argv[i], "--key-delay") == 0 && i + 1 < argc) key_delay_ms = atoi(argv[++i]);
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) sim_speed = atoi(argv[++i]);
         else if (strcmp(argv[i], "--autoplay") == 0) autoplay = 1;
@@ -156,6 +160,7 @@ int main(int argc, char **argv) {
     if (key_delay_ms >= 0) dos_hal_set_key_delay_ms(key_delay_ms);
     if (sim_speed > 0) dos_hal_set_sim_speed(sim_speed);
     if (autoplay) dos_hal_set_autoplay(1);
+    if (snap_dir && snap_at) dos_hal_set_snap_events(snap_dir, snap_at);
     if (record_keys) {
         if (dos_hal_set_record_keys(record_keys) != 0) {
             fprintf(stderr, "[native39] failed to open --record-keys: %s\n", record_keys);
