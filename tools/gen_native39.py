@@ -27,7 +27,11 @@ import subprocess
 import sys
 
 DECOMP_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-COLONIZE_ROOT = os.path.abspath(os.path.join(DECOMP_ROOT, "..", "colonize"))
+COLONIZE_ROOT = os.environ.get("COLONIZE_ROOT") or os.path.abspath(os.path.join(DECOMP_ROOT, "..", "colonize"))
+if not os.path.isdir(os.path.join(COLONIZE_ROOT, "src")):
+    _home_col = os.path.expanduser("~/sources/colonize")
+    if os.path.isdir(os.path.join(_home_col, "src")):
+        COLONIZE_ROOT = _home_col
 OUT_DIR = os.path.join(DECOMP_ROOT, "out", "native39")
 SYM_PREFIX = "_" if platform.system() == "Darwin" else ""
 

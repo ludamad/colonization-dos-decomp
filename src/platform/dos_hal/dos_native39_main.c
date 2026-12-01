@@ -92,6 +92,9 @@ int main(int argc, char **argv) {
     int key_delay_ms = -1;
     int sim_speed = 0;
     int autoplay = 0;
+    int lookahead = 0;
+    int lookahead_horizon = 25;
+    int lookahead_rollouts = 3;
     int seed_explicit = 0;
     uint32_t headless_seed = 1u;
     DosSdlConfig cfg;
@@ -112,6 +115,9 @@ int main(int argc, char **argv) {
                     "Usage: %s [options]\n"
                     "  --data-dir DIR       Path to original 1994 Colonization files (auto-discovered if omitted)\n"
                     "  --autoplay           Enable read-only g_dos_ram UI-legal autoplayer (F12 or any key to take over)\n"
+                    "  --lookahead          Enable fair multi-core POSIX fork() Monte Carlo lookahead (requires --headless --no-audio)\n"
+                    "  --lookahead-horizon H  Lookahead rollout horizon in turns (default 25)\n"
+                    "  --lookahead-rollouts R Independent re-seeded rollouts per candidate (default 3)\n"
                     "  --keys-file FILE     Replay a recorded key/mouse input tape live or headless\n"
                     "  --keys CSV           Inject inline comma-separated keys/clicks\n"
                     "  --record-keys FILE   Record all live/autoplay BIOS keys & mouse clicks to FILE\n"
@@ -141,6 +147,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--key-delay") == 0 && i + 1 < argc) key_delay_ms = atoi(argv[++i]);
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) sim_speed = atoi(argv[++i]);
         else if (strcmp(argv[i], "--autoplay") == 0) autoplay = 1;
+        else if (strcmp(argv[i], "--lookahead") == 0) { lookahead = 1; autoplay = 1; }
+        else if (strcmp(argv[i], "--lookahead-horizon") == 0 && i + 1 < argc) lookahead_horizon = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--lookahead-rollouts") == 0 && i + 1 < argc) lookahead_rollouts = atoi(argv[++i]);
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
@@ -159,6 +168,17 @@ int main(int argc, char **argv) {
     else dos_hal_set_headless_seed(headless_seed);
     if (key_delay_ms >= 0) dos_hal_set_key_delay_ms(key_delay_ms);
     if (sim_speed > 0) dos_hal_set_sim_speed(sim_speed);
+    if (lookahead) {
+        if (!cfg.headless) {
+            fprintf(stderr,
+                    "[mcts] Note: --lookahead uses POSIX fork() which requires --headless --no-audio\n"
+                    "[mcts] (Cocoa/SDL2 is not fork-safe on macOS). Running live --autoplay without fork() lookahead.\n");
+            lookahead = 0;
+        } else {
+            cfg.no_audio = 1;
+            native39_mcts_configure(1, lookahead_horizon, lookahead_rollouts);
+        }
+    }
     if (autoplay) dos_hal_set_autoplay(1);
     if (snap_dir && snap_at) dos_hal_set_snap_events(snap_dir, snap_at);
     if (record_keys) {
@@ -250,9 +270,33 @@ int main(int argc, char **argv) {
         }
         fprintf(stderr, "[native39] Booting REAL 1994 ovl_25 ov25_program_start()...\n");
         ov25_program_start(1, game_argv);
+        if (dos_hal_is_rollout_child()) _exit(0);
+        {
+            uint16_t yr = (uint16_t)(g_dos_ds[0x538Au] | ((uint16_t)g_dos_ds[0x538Bu] << 8));
+            uint16_t tr = (uint16_t)(g_dos_ds[0x538Eu] | ((uint16_t)g_dos_ds[0x538Fu] << 8));
+            uint16_t ip = (uint16_t)(g_dos_ds[0x0104u] | ((uint16_t)g_dos_ds[0x0105u] << 8));
+            uint8_t gf = g_dos_ds[0x5382u];
+            uint16_t cc = (uint16_t)(g_dos_ds[0x539Eu] | ((uint16_t)g_dos_ds[0x539Fu] << 8));
+            int nation = 0, ci, cols = 0, pop = 0;
+            for (ci = 0; ci < 4; ++ci) {
+                if (g_dos_ds[0x540Eu + (uint32_t)ci * 52u + 0x31u] == 0) { nation = ci; break; }
+            }
+            if (cc > 50u) cc = 50u;
+            for (ci = 0; ci < (int)cc; ++ci) {
+                const uint8_t *c = g_dos_ds + 0x5D46u + (uint32_t)ci * 202u;
+                if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) {
+                    cols++;
+                    pop += (int8_t)c[0x1F];
+                }
+            }
+            fprintf(stderr, "[native39] Session finished: Yr=%u (T%u) IndepWon=%d Col=%d Pop=%d FF=%u\n",
+                    (unsigned)yr, (unsigned)tr, (ip != 0u || (gf & 0x08u) != 0u) ? 1 : 0,
+                    cols, pop, (unsigned)g_dos_ds[0x8808u + (uint32_t)nation * 316u + 0x14u]);
+        }
         if (screenshot) dos_hal_save_ppm(screenshot);
     }
 
+    if (dos_hal_is_rollout_child()) _exit(0);
     free(keys_file_buf);
     dos_hal_shutdown();
     return 0;

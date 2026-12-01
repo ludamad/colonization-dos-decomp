@@ -25,6 +25,7 @@ extern struct CrtStream *fwd_04AE_with_zero(uint8_t *filename, int8_t *mode);
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /* ── Simulated 16-bit Segment & CPU Flag State ──────────────────────────── */
 static uint16_t s_ds_seg = DOS_HAL_DS_SEG;
@@ -40,7 +41,10 @@ static uint16_t s_dta_off = 0x0080u;
 #define DOS_MAX_HANDLES 64
 static char s_data_dir[1024] = ".";
 static FILE *s_handles[DOS_MAX_HANDLES];
+static char s_handle_rel[DOS_MAX_HANDLES][512];
 static int s_headless = 0;
+static int s_in_rollout_child = 0;
+static void (*s_child_exit_hook)(int exit_code) = NULL;
 static uint32_t s_headless_ticks = 1u;
 static uint32_t s_headless_seed = 1u;
 static int s_seed_explicit = 0;
@@ -180,15 +184,24 @@ static const char *normalize_dos_path(const char *dos_path, char *buf, size_t ca
     return buf;
 }
 
-static int alloc_dos_handle(FILE *fp) {
+static int alloc_dos_handle_named(FILE *fp, const char *rel) {
     int h;
     for (h = 5; h < DOS_MAX_HANDLES; ++h) {
         if (!s_handles[h]) {
             s_handles[h] = fp;
+            if (rel && rel[0]) {
+                snprintf(s_handle_rel[h], sizeof(s_handle_rel[h]), "%s", rel);
+            } else {
+                s_handle_rel[h][0] = '\0';
+            }
             return h;
         }
     }
     return -1;
+}
+
+static int alloc_dos_handle(FILE *fp) {
+    return alloc_dos_handle_named(fp, NULL);
 }
 
 /* ── Lifecycle & Loaders ────────────────────────────────────────────────── */
@@ -197,7 +210,10 @@ int dos_hal_init(const char *data_dir, const DosSdlConfig *cfg) {
     if (data_dir && data_dir[0]) {
         snprintf(s_data_dir, sizeof(s_data_dir), "%s", data_dir);
     }
-    for (i = 0; i < DOS_MAX_HANDLES; ++i) s_handles[i] = NULL;
+    for (i = 0; i < DOS_MAX_HANDLES; ++i) {
+        s_handles[i] = NULL;
+        s_handle_rel[i][0] = '\0';
+    }
     s_handles[0] = stdin;
     s_handles[1] = stdout;
     s_handles[2] = stderr;
@@ -829,6 +845,62 @@ void dos_hal_set_seed_explicit(uint32_t seed) {
     s_headless_ticks = s_headless_seed;
 }
 
+extern void crt_srand_and_rand(uint16_t seed);
+extern uint16_t crt_rand_body(void);
+
+void dos_hal_reseed_rollout(uint32_t seed) {
+    uint32_t s = seed ? seed : 1u;
+    uint16_t s16 = (uint16_t)((s ^ (s >> 16)) & 0xFFFFu);
+    if (s16 == 0u) s16 = 0x5A3Cu;
+    s_seed_explicit = 1;
+    s_headless_seed = s;
+    s_headless_ticks = s;
+    srand((unsigned int)s);
+    crt_srand_and_rand(s16);
+    (void)crt_rand_body();
+}
+
+void dos_hal_disable_recording_in_child(void) {
+    int h;
+    s_in_rollout_child = 1;
+    if (s_record_fp) {
+        int rfd = fileno(s_record_fp);
+        if (rfd >= 0) close(rfd);
+        s_record_fp = NULL;
+        s_record_col = 0;
+    }
+    s_snap_dir[0] = '\0';
+    s_snap_count = 0;
+    s_snap_next = 0;
+    s_script_quiet = 1;
+    /* Reopen any inherited DOS read handles independently so child fseek/fread
+     * NEVER moves the parent's kernel file description offset! */
+    for (h = 5; h < DOS_MAX_HANDLES; ++h) {
+        if (s_handles[h] && s_handle_rel[h][0]) {
+            long pos = ftell(s_handles[h]);
+            FILE *nfp = dos_fopen_ci(s_data_dir, s_handle_rel[h], "rb");
+            if (nfp) {
+                int old_fd = fileno(s_handles[h]);
+                if (pos > 0) fseek(nfp, pos, SEEK_SET);
+                if (old_fd >= 0) close(old_fd);
+                s_handles[h] = nfp;
+            }
+        }
+    }
+}
+
+void dos_hal_set_child_exit_hook(void (*hook)(int exit_code)) {
+    s_child_exit_hook = hook;
+}
+
+int dos_hal_is_headless(void) {
+    return s_headless;
+}
+
+int dos_hal_is_rollout_child(void) {
+    return s_in_rollout_child;
+}
+
 void dos_hal_set_key_delay_ms(int delay_ms) {
     s_key_delay_ms = delay_ms >= 0 ? delay_ms : 0;
 }
@@ -1320,7 +1392,11 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
             for (i = 0; i < DOS_VGA_SIZE; ++i) {
                 if (g_dos_ram[DOS_HAL_VGA_BASE + i] != 0) nz++;
             }
-            fprintf(stderr, "[dos_hal] INT 10h set_video_mode(0x%02X) prev_VGA_nz=%d\n", al, nz);
+            if (!s_in_rollout_child) {
+                fprintf(stderr, "[dos_hal] INT 10h set_video_mode(0x%02X) prev_VGA_nz=%d\n", al, nz);
+            } else if (al == 0x03u && s_child_exit_hook) {
+                s_child_exit_hook(0);
+            }
             if (al == 0x13u) {
                 memset(g_dos_ram + DOS_HAL_VGA_BASE, 0, DOS_VGA_SIZE);
                 dos_hal_present_vga();
@@ -1364,22 +1440,31 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
             char rel[512];
             const char *path = (const char *)dos_resolve_segoff(s_ds_seg, dx);
             const char *mode = ((al & 3u) == 0) ? "rb" : (((al & 3u) == 1) ? "wb" : "r+b");
-            FILE *fp = dos_fopen_ci(s_data_dir, normalize_dos_path(path, rel, sizeof(rel)), mode);
-            int h = fp ? alloc_dos_handle(fp) : -1;
+            const char *norm = normalize_dos_path(path, rel, sizeof(rel));
+            FILE *fp = (s_in_rollout_child && (al & 3u) != 0)
+                           ? fopen("/dev/null", "wb")
+                           : dos_fopen_ci(s_data_dir, norm, mode);
+            int h = fp ? alloc_dos_handle_named(fp, ((al & 3u) == 0) ? norm : NULL) : -1;
             return (h >= 0) ? (uint16_t)h : 0xFFFFu;
         }
         if (ah == 0x3Cu) { /* Create file DS:DX */
             char rel[512], full[1024];
             const char *path = (const char *)dos_resolve_segoff(s_ds_seg, dx);
-            snprintf(full, sizeof(full), "%s/%s", s_data_dir, normalize_dos_path(path, rel, sizeof(rel)));
-            FILE *fp = fopen(full, "w+b");
-            int h = fp ? alloc_dos_handle(fp) : -1;
+            FILE *fp;
+            if (s_in_rollout_child) {
+                fp = fopen("/dev/null", "wb");
+            } else {
+                snprintf(full, sizeof(full), "%s/%s", s_data_dir, normalize_dos_path(path, rel, sizeof(rel)));
+                fp = fopen(full, "w+b");
+            }
+            int h = fp ? alloc_dos_handle_named(fp, NULL) : -1;
             return (h >= 0) ? (uint16_t)h : 0xFFFFu;
         }
         if (ah == 0x3Eu) { /* Close handle BX */
             if (bx >= 5 && bx < DOS_MAX_HANDLES && s_handles[bx]) {
                 fclose(s_handles[bx]);
                 s_handles[bx] = NULL;
+                s_handle_rel[bx][0] = '\0';
             }
             return 0;
         }
@@ -1410,6 +1495,10 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
         if (ah == 0x49u) return free_segment(s_es_seg);
         if (ah == 0x1Au) { s_dta_seg = s_ds_seg; s_dta_off = dx; return 0; }
         if (ah == 0x4Cu) {
+            if (s_in_rollout_child) {
+                if (s_child_exit_hook) s_child_exit_hook((int)al);
+                _exit(0);
+            }
             fprintf(stderr, "[dos_hal] INT 21h AH=4Ch exit(%d)\n", (int)al);
             exit((int)al);
         }
@@ -2179,7 +2268,13 @@ int16_t ovl28_dos_write_chunk(int16_t handle, uint16_t buf_off, uint16_t buf_seg
     return (n == (size_t)count) ? 0 : -1;
 }
 void seg004_dos_set_interrupt_vector(uint8_t irq, void (*handler)(void)) { (void)irq; (void)handler; }
-void seg004_dos_terminate(uint8_t exit_code) { exit((int)exit_code); }
+void seg004_dos_terminate(uint8_t exit_code) {
+    if (s_in_rollout_child) {
+        if (s_child_exit_hook) s_child_exit_hook((int)exit_code);
+        _exit(0);
+    }
+    exit((int)exit_code);
+}
 
 void seg004_crt_initialize_stream_buffer(struct CrtStream *stream) {
     if (!stream) return;
@@ -2296,17 +2391,25 @@ uint16_t seg005_hal_get_stack_pointer(void) { return 0xE400u; }
 int16_t seg005_hal_dos_open(const uint8_t *filename, uint8_t mode_byte, uint16_t *out_error) {
     char rel[512];
     const char *mode = ((mode_byte & 3u) == 0) ? "rb" : (((mode_byte & 3u) == 1) ? "wb" : "r+b");
-    FILE *fp = dos_fopen_ci(s_data_dir, normalize_dos_path((const char *)filename, rel, sizeof(rel)), mode);
-    int h = fp ? alloc_dos_handle(fp) : -1;
+    const char *norm = normalize_dos_path((const char *)filename, rel, sizeof(rel));
+    FILE *fp = (s_in_rollout_child && (mode_byte & 3u) != 0)
+                   ? fopen("/dev/null", "wb")
+                   : dos_fopen_ci(s_data_dir, norm, mode);
+    int h = fp ? alloc_dos_handle_named(fp, ((mode_byte & 3u) == 0) ? norm : NULL) : -1;
     if (out_error) *out_error = (h < 0) ? 2u : 0u;
     return (int16_t)h;
 }
 int16_t seg005_hal_dos_create(const uint8_t *filename, uint16_t attr, uint16_t *out_error) {
     char rel[512], full[1024];
+    FILE *fp;
     (void)attr;
-    snprintf(full, sizeof(full), "%s/%s", s_data_dir, normalize_dos_path((const char *)filename, rel, sizeof(rel)));
-    FILE *fp = fopen(full, "w+b");
-    int h = fp ? alloc_dos_handle(fp) : -1;
+    if (s_in_rollout_child) {
+        fp = fopen("/dev/null", "wb");
+    } else {
+        snprintf(full, sizeof(full), "%s/%s", s_data_dir, normalize_dos_path((const char *)filename, rel, sizeof(rel)));
+        fp = fopen(full, "w+b");
+    }
+    int h = fp ? alloc_dos_handle_named(fp, NULL) : -1;
     if (out_error) *out_error = (h < 0) ? 5u : 0u;
     return (int16_t)h;
 }
@@ -2314,6 +2417,7 @@ int16_t seg005_hal_dos_close(int16_t handle) {
     if (handle >= 5 && handle < DOS_MAX_HANDLES && s_handles[handle]) {
         fclose(s_handles[handle]);
         s_handles[handle] = NULL;
+        s_handle_rel[handle][0] = '\0';
         dos_hal_hydrate_host_structs();
     }
     return 0;
@@ -2352,7 +2456,9 @@ int16_t seg005_hal_dos_access(const uint8_t *filename, uint16_t mode) {
 }
 void seg005_hal_dos_putch(uint8_t ch) { putchar(ch); }
 int16_t ov25_print_exit_value(const uint8_t *s, int16_t v) {
-    fprintf(stderr, "[1994 printf] fmt=%s val=%d\n", s ? (const char *)s : "(null)", (int)v);
+    if (!s_in_rollout_child) {
+        fprintf(stderr, "[1994 printf] fmt=%s val=%d\n", s ? (const char *)s : "(null)", (int)v);
+    }
     return 0;
 }
 int16_t ovl20_puts(const uint8_t *s) { return ov25_print_exit_value(s, 0); }
@@ -2387,6 +2493,10 @@ int16_t seg005_hal_dos_exec_child(uint16_t m, const uint8_t *p, uint16_t e, cons
     (void)m; (void)p; (void)e; (void)c; (void)ch; return 0;
 }
 void seg005_hal_dos_print_and_abort(const uint8_t *msg) {
+    if (s_in_rollout_child) {
+        if (s_child_exit_hook) s_child_exit_hook(1);
+        _exit(1);
+    }
     fprintf(stderr, "[dos_hal] ABORT: %s\n", msg ? (const char *)msg : "(null)");
     exit(1);
 }
