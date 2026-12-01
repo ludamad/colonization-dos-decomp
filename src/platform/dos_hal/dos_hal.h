@@ -61,6 +61,8 @@ void dos_hal_set_snap_events(const char *dir, const char *indices_csv);
 
 /* Fork-based Monte Carlo lookahead support (strictly fair rollout child isolation). */
 void dos_hal_reseed_rollout(uint32_t seed);
+void dos_hal_set_post_mapgen_rng_seed(uint32_t seed);
+uint32_t dos_hal_get_post_mapgen_rng_seed(void);
 void dos_hal_disable_recording_in_child(void);
 void dos_hal_set_child_exit_hook(void (*hook)(int exit_code));
 int  dos_hal_is_headless(void);

@@ -35,7 +35,12 @@ SESSION_RE = re.compile(
     r"Session finished:\s*Yr=(\d+)\s*\(T(\d+)\)\s*IndepWon=(\d+)\s*Col=(\d+)\s*Pop=(\d+)\s*FF=(\d+)"
 )
 AI_LINE_RE = re.compile(
-    r"Col=(\d+)\(pop=(\d+)\)\s+Mil=(\d+)\(art=(\d+)(?:,drg=(\d+),st=(\d+))?\)\s+Shp=(\d+)\(dk=\d+\)\s+Gold=(\d+)\s+Reb=(\d+)%\s+FF=(\d+)\s+War=(\d+)\(K=(-?\d+),RMap=(\d+),KCol=(\d+)\).*?REF=(\d+)/(\d+)/(\d+)"
+    r"Col=(\d+)\(pop=(\d+)(?:,B=([A-Z-]+):-?\d+)?\)\s+"
+    r"Mil=(\d+)\(art=(\d+)(?:,drg=(\d+),st=(\d+))?\)\s+"
+    r"Shp=(\d+)\(dk=\d+\)\s+Gold=(\d+)\s+Reb=(\d+)%\s+FF=(\d+)\s+"
+    r"(?:Bells=(\d+)/(\d+)\(\+\d+\)\s+)?"
+    r"War=(\d+)\(K=(-?\d+),RMap=(\d+),KCol=(\d+)\)\s+"
+    r"(?:(?:Ally=-?\d+|Int=(\d+))\s+)?REF=(\d+)/(\d+)/(\d+)"
 )
 
 INIT_REF_BY_DIFF = {0: 22, 1: 41, 2: 60, 3: 80, 4: 98}
@@ -50,27 +55,48 @@ def parse_diff(s: str) -> int:
 
 
 def shaped_fitness(won: int, turn: int, col: int, pop: int, ff: int,
-                   mil: int, art: int, war: int, rmap: int, ref_res: int, diff: int) -> float:
+                   mil: int, art: int, war: int, rmap: int, ref_res: int, diff: int,
+                   bstr: str = "-", bells: int = 0, bells_req: int = 0, interv: int = 0) -> float:
     if won:
         return 1000.0 + max(0.0, 620.0 - float(turn))
     init_ref = float(INIT_REF_BY_DIFF.get(diff, 60))
     fit = 0.0
     if col > 0:
         fit += 120.0 + 35.0 * float(col) + 10.0 * float(pop) + 22.0 * float(ff) + 18.0 * float(art) + 8.0 * float(mil)
+        if "X" in bstr:
+            fit += 75.0
+        elif "F" in bstr:
+            fit += 45.0
+        elif "S" in bstr:
+            fit += 15.0
+        if "P" in bstr:
+            fit += 30.0
+        if "N" in bstr:
+            fit += 60.0
     else:
         fit += -200.0 + 0.35 * float(turn) + 12.0 * float(ff)
     if war:
         rem_ref = float(rmap + ref_res)
         killed = max(0.0, init_ref - rem_ref)
         fit += 160.0 + 4.5 * killed
-    return fit
+        if interv:
+            fit += 260.0
+        elif bells_req > 0:
+            fit += 150.0 * min(1.0, float(bells) / float(bells_req))
+    elif turn >= 500:
+        # Never reward sleeping into a Year-1800 peaceful timeout without declaring independence!
+        fit -= 250.0
+    return min(950.0, fit)
 
 
 def shaped_fitness_1650(turn: int, col: int, pop: int, ff: int,
-                        art: int, drg: int, st: int, shp: int, gold: int) -> Tuple[float, int, int]:
-    # Discount idle unspent cash (0.5x) vs deployed compounding assets (Pop, Specialists, Ships, Military)
+                        art: int, drg: int, st: int, shp: int, gold: int,
+                        bstr: str = "-") -> Tuple[float, int, int]:
+    # Discount idle unspent cash (0.5x) vs deployed compounding assets (Pop, Specialists, Ships, Military, Buildings)
     # and cap asset bonus at 12,000g so a single lucky Treasure Train seed can't skew the batch mean!
-    deployed = art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1400 + pop * 200
+    bld_val = (1400 if "X" in bstr else (700 if "F" in bstr else (250 if "S" in bstr else 0)))
+    bld_val += (400 if "P" in bstr else 0) + (800 if "N" in bstr else 0) + (400 if "L" in bstr else 0)
+    deployed = art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1400 + pop * 200 + bld_val
     eff_assets = deployed + int(0.5 * gold)
     if col <= 0:
         return (-300.0 + 0.5 * float(turn), eff_assets, 0)
@@ -83,7 +109,11 @@ def shaped_fitness_1650(turn: int, col: int, pop: int, ff: int,
 
 
 def run_eval_game(args_tuple):
-    binary, seed, diff, mlp_path, max_turns, timeout_sec, mode = args_tuple
+    if len(args_tuple) == 8:
+        binary, seed, diff, mlp_path, max_turns, timeout_sec, mode, rng_seed = args_tuple
+    else:
+        binary, seed, diff, mlp_path, max_turns, timeout_sec, mode = args_tuple
+        rng_seed = 0
     cmd = [
         binary, "--headless", "--no-audio",
         "--seed", str(seed),
@@ -93,6 +123,8 @@ def run_eval_game(args_tuple):
         "--max-turns", str(max_turns),
         "--timeout", str(timeout_sec),
     ]
+    if rng_seed:
+        cmd.extend(["--rng-seed", str(rng_seed)])
     proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     lines = proc.stderr.splitlines()
     m = None
@@ -102,22 +134,28 @@ def run_eval_game(args_tuple):
             break
     yr, tr, won, col, pop, ff = [int(x) for x in m.groups()] if m else (1492, max_turns, 0, 0, 0, 0)
     mil, art, drg, st, shp, gold, war, rmap, ref_res = 0, 0, 0, 0, 1, 0, 0, 0, INIT_REF_BY_DIFF.get(diff, 60)
+    bstr, bells, bells_req, interv = "-", 0, 0, 0
     for l in reversed(lines):
         am = AI_LINE_RE.search(l)
         if am:
-            mil = int(am.group(3)); art = int(am.group(4))
-            drg = int(am.group(5)) if am.group(5) is not None else 0
-            st = int(am.group(6)) if am.group(6) is not None else 0
-            shp = int(am.group(7)); gold = int(am.group(8))
-            war = int(am.group(11)); rmap = int(am.group(13))
-            ref_res = int(am.group(15)) + int(am.group(16)) + int(am.group(17))
+            bstr = am.group(3) if am.group(3) is not None else "-"
+            mil = int(am.group(4)); art = int(am.group(5))
+            drg = int(am.group(6)) if am.group(6) is not None else 0
+            st = int(am.group(7)) if am.group(7) is not None else 0
+            shp = int(am.group(8)); gold = int(am.group(9))
+            bells = int(am.group(12)) if am.group(12) is not None else 0
+            bells_req = int(am.group(13)) if am.group(13) is not None else 0
+            war = int(am.group(14)); rmap = int(am.group(16))
+            interv = int(am.group(18)) if am.group(18) is not None else 0
+            ref_res = int(am.group(19)) + int(am.group(20)) + int(am.group(21))
             break
     assets = gold + art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1200 + pop * 150
     if mode == "1650":
-        fit, assets, cleared = shaped_fitness_1650(tr, col, pop, ff, art, drg, st, shp, gold)
+        fit, assets, cleared = shaped_fitness_1650(tr, col, pop, ff, art, drg, st, shp, gold, bstr=bstr)
         won = cleared
     else:
-        fit = shaped_fitness(won, tr, col, pop, ff, mil, art, war, rmap, ref_res, diff)
+        fit = shaped_fitness(won, tr, col, pop, ff, mil, art, war, rmap, ref_res, diff,
+                             bstr=bstr, bells=bells, bells_req=bells_req, interv=interv)
     return {
         "seed": seed, "year": yr, "turn": tr, "won": won, "col": col, "pop": pop,
         "ff": ff, "mil": mil, "art": art, "drg": drg, "st": st, "shp": shp, "gold": gold,
@@ -268,12 +306,18 @@ def main() -> int:
         worst_pool: Dict[int, float] = {}  # Persistent Worst-Map Training Pool: seed -> leader_fit (never Val/Test!)
         for gen in range(1, args.gens + 1):
             gt0 = time.time()
-            # Stratified Worst-Map Mining: mix up to 3 persistent lowest-fitness (resource-poor)
-            # training maps with fresh random maps every generation for real map robustness!
+            # Stratified Worst-Map + Multi-RNG Mining: take up to 2 persistent lowest-fitness
+            # (resource-poor) training maps and run EACH on 2 distinct --rng-seed values (same hard
+            # map, different combat/event RNG!) alongside fresh random maps every generation!
             ranked_worst = sorted(worst_pool.items(), key=lambda kv: kv[1])
-            mined = [s for s, _ in ranked_worst[:min(3, len(ranked_worst))]]
-            n_fresh = max(1, args.seeds_per_gen - len(mined))
-            batch_seeds = mined + list(range(seed_cursor, seed_cursor + n_fresh))
+            mined_maps = [s for s, _ in ranked_worst[:min(2, len(ranked_worst))]]
+            mined_pairs = []
+            for ms in mined_maps:
+                mined_pairs.append((ms, gen * 1009 + ms * 7 + 1))
+                mined_pairs.append((ms, gen * 1009 + ms * 7 + 2))
+            n_fresh = max(2, args.seeds_per_gen - len(mined_pairs))
+            fresh_pairs = [(s, 0) for s in range(seed_cursor, seed_cursor + n_fresh)]
+            batch_pairs = mined_pairs + fresh_pairs
             seed_cursor += n_fresh
             sig_g = args.sigma * (0.94 ** (gen - 1))
 
@@ -299,14 +343,14 @@ def main() -> int:
                 az.save_mlp_v2(cp, unpack_policy_theta(base_mlp, cth))
                 cand_paths.append(cp)
 
-            all_jobs = [(args.binary, s, diff, cp, args.max_turns, args.timeout, args.mode) for cp in cand_paths for s in batch_seeds]
+            all_jobs = [(args.binary, ms, diff, cp, args.max_turns, args.timeout, args.mode, rs) for cp in cand_paths for (ms, rs) in batch_pairs]
             with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
                 all_res = list(ex.map(run_eval_game, all_jobs))
 
             cand_fits = np.zeros(len(cands), dtype=np.float64)
             cand_wins = np.zeros(len(cands), dtype=np.int32)
             for ci in range(len(cands)):
-                sub = all_res[ci * len(batch_seeds):(ci + 1) * len(batch_seeds)]
+                sub = all_res[ci * len(batch_pairs):(ci + 1) * len(batch_pairs)]
                 cand_fits[ci] = float(np.mean([r["fit"] for r in sub]))
                 cand_wins[ci] = sum(r["won"] for r in sub)
 
@@ -326,12 +370,15 @@ def main() -> int:
 
             top_i = int(order[0])
             # Update persistent Worst-Map Training Pool (keep the 12 hardest/poorest training maps!)
-            top_sub = all_res[top_i * len(batch_seeds):(top_i + 1) * len(batch_seeds)]
+            top_sub = all_res[top_i * len(batch_pairs):(top_i + 1) * len(batch_pairs)]
+            by_map: Dict[int, List[float]] = {}
             for r in top_sub:
-                worst_pool[r["seed"]] = r["fit"]
+                by_map.setdefault(r["seed"], []).append(r["fit"])
+            for ms, fits in by_map.items():
+                worst_pool[ms] = float(np.mean(fits))
             if len(worst_pool) > 12:
                 worst_pool = dict(sorted(worst_pool.items(), key=lambda kv: kv[1])[:12])
-            elites_str = ", ".join(f"{cands[int(order[k])][0]}({cand_wins[int(order[k])]}/{len(batch_seeds)}:{cand_fits[int(order[k])]:+.0f})" for k in range(4))
+            elites_str = ", ".join(f"{cands[int(order[k])][0]}({cand_wins[int(order[k])]}/{len(batch_pairs)}:{cand_fits[int(order[k])]:+.0f})" for k in range(4))
             print(f"[PBT Gen {gen:2d}/{args.gens} | {time.time()-gt0:4.1f}s] PopWins={int(np.sum(cand_wins))}/{len(all_res)} | Top4: {elites_str}", flush=True)
 
             # Validate top-1 archive leader (and runner-up if distinct) on full 24-seed Held-Out Val every 2 gens!

@@ -131,6 +131,7 @@ int main(int argc, char **argv) {
     int lookahead_rollouts = 3;
     int seed_explicit = 0;
     uint32_t headless_seed = 1u;
+    uint32_t post_mapgen_rng_seed = 0u;
     DosSdlConfig cfg;
     int i;
 
@@ -164,7 +165,8 @@ int main(int argc, char **argv) {
                     "  --key-delay MS       Delay between injected replay/autoplay events in live mode (default 35ms)\n"
                     "  --speed 1..20        Animation & timer speed multiplier (default 1)\n"
                     "  --fast-ai            Skip AI/native turn animation delays (toggle live with Ctrl+F or Shift+F12)\n"
-                    "  --seed N             Deterministic RNG/BIOS-tick seed (matches headless & live replay)\n"
+                    "  --seed N             Deterministic map+RNG seed (matches headless & live replay)\n"
+                    "  --rng-seed N         Re-seed combat/event PRNG after map generation (same map, fresh RNG)\n"
                     "  --scale 1..5         SDL2 window integer scale factor (default 3 = 960x600)\n"
                     "  --headless           Run without SDL2 window/audio (for tests/recording)\n"
                     "  --no-audio           Disable SDL2 audio output\n"
@@ -218,6 +220,9 @@ int main(int argc, char **argv) {
             headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
             seed_explicit = 1;
         }
+        else if (strcmp(argv[i], "--rng-seed") == 0 && i + 1 < argc) {
+            post_mapgen_rng_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
+        }
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode = argv[++i];
         else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) cfg.scale = atoi(argv[++i]);
         else if (strcmp(argv[i], "--headless") == 0) cfg.headless = 1;
@@ -229,6 +234,7 @@ int main(int argc, char **argv) {
     if (timeout_sec > 0) alarm((unsigned int)timeout_sec);
     if (seed_explicit) dos_hal_set_seed_explicit(headless_seed);
     else dos_hal_set_headless_seed(headless_seed);
+    if (post_mapgen_rng_seed != 0u) dos_hal_set_post_mapgen_rng_seed(post_mapgen_rng_seed);
     if (key_delay_ms >= 0) dos_hal_set_key_delay_ms(key_delay_ms);
     if (sim_speed > 0) dos_hal_set_sim_speed(sim_speed);
     if (fast_ai) dos_hal_set_fast_ai(1);

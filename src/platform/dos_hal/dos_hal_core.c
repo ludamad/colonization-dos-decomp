@@ -48,6 +48,7 @@ static void (*s_child_exit_hook)(int exit_code) = NULL;
 static uint32_t s_headless_ticks = 1u;
 static uint32_t s_headless_seed = 1u;
 static int s_seed_explicit = 0;
+static uint32_t s_post_mapgen_rng_seed = 0u;
 
 /* ── VGA DAC Port State (0x3C7/0x3C8/0x3C9/0x3DA) ───────────────────────── */
 static uint8_t s_dac_write_idx = 0;
@@ -868,6 +869,14 @@ void dos_hal_set_seed_explicit(uint32_t seed) {
 
 extern void crt_srand_and_rand(uint16_t seed);
 extern uint16_t crt_rand_body(void);
+
+void dos_hal_set_post_mapgen_rng_seed(uint32_t seed) {
+    s_post_mapgen_rng_seed = seed;
+}
+
+uint32_t dos_hal_get_post_mapgen_rng_seed(void) {
+    return s_post_mapgen_rng_seed;
+}
 
 void dos_hal_reseed_rollout(uint32_t seed) {
     uint32_t s = seed ? seed : 1u;
