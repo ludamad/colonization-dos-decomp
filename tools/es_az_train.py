@@ -35,7 +35,7 @@ SESSION_RE = re.compile(
     r"Session finished:\s*Yr=(\d+)\s*\(T(\d+)\)\s*IndepWon=(\d+)\s*Col=(\d+)\s*Pop=(\d+)\s*FF=(\d+)"
 )
 AI_LINE_RE = re.compile(
-    r"Col=(\d+)\(pop=(\d+)\)\s+Mil=(\d+)\(art=(\d+)\).*?Reb=(\d+)%\s+FF=(\d+)\s+War=(\d+)\(K=(-?\d+),RMap=(\d+),KCol=(\d+)\).*?REF=(\d+)/(\d+)/(\d+)"
+    r"Col=(\d+)\(pop=(\d+)\)\s+Mil=(\d+)\(art=(\d+)(?:,drg=(\d+),st=(\d+))?\)\s+Shp=(\d+)\(dk=\d+\)\s+Gold=(\d+)\s+Reb=(\d+)%\s+FF=(\d+)\s+War=(\d+)\(K=(-?\d+),RMap=(\d+),KCol=(\d+)\).*?REF=(\d+)/(\d+)/(\d+)"
 )
 
 INIT_REF_BY_DIFF = {0: 22, 1: 41, 2: 60, 3: 80, 4: 98}
@@ -66,8 +66,24 @@ def shaped_fitness(won: int, turn: int, col: int, pop: int, ff: int,
     return fit
 
 
+def shaped_fitness_1650(turn: int, col: int, pop: int, ff: int,
+                        art: int, drg: int, st: int, shp: int, gold: int) -> Tuple[float, int, int]:
+    # Discount idle unspent cash (0.5x) vs deployed compounding assets (Pop, Specialists, Ships, Military)
+    # and cap asset bonus at 12,000g so a single lucky Treasure Train seed can't skew the batch mean!
+    deployed = art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1400 + pop * 200
+    eff_assets = deployed + int(0.5 * gold)
+    if col <= 0:
+        return (-300.0 + 0.5 * float(turn), eff_assets, 0)
+    cleared = 1 if (eff_assets >= 5500 and (pop >= 6 or (art + drg) >= 5) and ff >= 3) else 0
+    capped_assets = min(eff_assets, 12000)
+    fit = (40.0 * float(min(col, 3)) + 28.0 * float(pop) + 70.0 * float(ff) +
+           45.0 * float(art) + 55.0 * float(drg) + 130.0 * float(st) +
+           0.14 * float(capped_assets) + (400.0 if cleared else 0.0))
+    return (fit, eff_assets, cleared)
+
+
 def run_eval_game(args_tuple):
-    binary, seed, diff, mlp_path, max_turns, timeout_sec = args_tuple
+    binary, seed, diff, mlp_path, max_turns, timeout_sec, mode = args_tuple
     cmd = [
         binary, "--headless", "--no-audio",
         "--seed", str(seed),
@@ -85,24 +101,33 @@ def run_eval_game(args_tuple):
         if m:
             break
     yr, tr, won, col, pop, ff = [int(x) for x in m.groups()] if m else (1492, max_turns, 0, 0, 0, 0)
-    mil, art, war, rmap, ref_res = 0, 0, 0, 0, INIT_REF_BY_DIFF.get(diff, 60)
+    mil, art, drg, st, shp, gold, war, rmap, ref_res = 0, 0, 0, 0, 1, 0, 0, 0, INIT_REF_BY_DIFF.get(diff, 60)
     for l in reversed(lines):
         am = AI_LINE_RE.search(l)
         if am:
             mil = int(am.group(3)); art = int(am.group(4))
-            war = int(am.group(7)); rmap = int(am.group(9))
-            ref_res = int(am.group(11)) + int(am.group(12)) + int(am.group(13))
+            drg = int(am.group(5)) if am.group(5) is not None else 0
+            st = int(am.group(6)) if am.group(6) is not None else 0
+            shp = int(am.group(7)); gold = int(am.group(8))
+            war = int(am.group(11)); rmap = int(am.group(13))
+            ref_res = int(am.group(15)) + int(am.group(16)) + int(am.group(17))
             break
-    fit = shaped_fitness(won, tr, col, pop, ff, mil, art, war, rmap, ref_res, diff)
+    assets = gold + art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1200 + pop * 150
+    if mode == "1650":
+        fit, assets, cleared = shaped_fitness_1650(tr, col, pop, ff, art, drg, st, shp, gold)
+        won = cleared
+    else:
+        fit = shaped_fitness(won, tr, col, pop, ff, mil, art, war, rmap, ref_res, diff)
     return {
         "seed": seed, "year": yr, "turn": tr, "won": won, "col": col, "pop": pop,
-        "ff": ff, "mil": mil, "art": art, "war": war, "rmap": rmap, "ref_res": ref_res, "fit": fit,
+        "ff": ff, "mil": mil, "art": art, "drg": drg, "st": st, "shp": shp, "gold": gold,
+        "assets": assets, "war": war, "rmap": rmap, "ref_res": ref_res, "fit": fit,
     }
 
 
 def eval_batch(binary: str, mlp_path: str, seeds: List[int], diff: int,
-               workers: int, max_turns: int, timeout_sec: int) -> Dict:
-    jobs = [(binary, s, diff, mlp_path, max_turns, timeout_sec) for s in seeds]
+               workers: int, max_turns: int, timeout_sec: int, mode: str = "war") -> Dict:
+    jobs = [(binary, s, diff, mlp_path, max_turns, timeout_sec, mode) for s in seeds]
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         res = list(ex.map(run_eval_game, jobs))
     wins = [r for r in res if r["won"]]
@@ -117,48 +142,62 @@ def eval_batch(binary: str, mlp_path: str, seeds: List[int], diff: int,
         "win_rate": len(wins) / max(1, len(res)),
         "mean_win_year": float(np.mean([r["year"] for r in wins])) if wins else 1999.0,
         "mean_fit": float(np.mean([r["fit"] for r in res])),
+        "mean_pop": float(np.mean([r["pop"] for r in res])),
+        "mean_col": float(np.mean([r["col"] for r in res])),
+        "mean_ff": float(np.mean([r["ff"] for r in res])),
+        "mean_assets": float(np.mean([r["assets"] for r in res])),
+        "med_assets": float(np.median([r["assets"] for r in res])),
+        "p25_assets": float(np.percentile([r["assets"] for r in res], 25)),
+        "mode": mode,
     }
 
 
 def pack_policy_theta(mlp: Dict[str, np.ndarray]) -> np.ndarray:
-    """Pack policy output head W3[2:19, :] + b3[2:19] (833 params) into flat vector."""
-    return np.concatenate([mlp["W3"][2:19, :].ravel(), mlp["b3"][2:19].ravel()])
+    """Pack policy + strategy-gene output head W3[2:22, :] + b3[2:22] (980 params) into flat vector."""
+    return np.concatenate([mlp["W3"][2:22, :].ravel(), mlp["b3"][2:22].ravel()])
 
 
 def unpack_policy_theta(base_mlp: Dict[str, np.ndarray], theta: np.ndarray) -> Dict[str, np.ndarray]:
     mlp = {k: v.copy() for k, v in base_mlp.items()}
-    n_w = 17 * az.N_H2
-    mlp["W3"][2:19, :] = theta[:n_w].reshape(17, az.N_H2)
-    mlp["b3"][2:19] = theta[n_w:]
+    n_w = 20 * az.N_H2
+    mlp["W3"][2:22, :] = theta[:n_w].reshape(20, az.N_H2)
+    mlp["b3"][2:22] = theta[n_w:n_w + 20]
     return mlp
 
 
 def build_diverse_archetypes(base_mlp: Dict[str, np.ndarray]) -> List[Tuple[str, np.ndarray]]:
-    """Create 4 qualitatively distinct Colonization strategic archetypes to seed PBT diversity."""
-    # Archetype 0: Balanced base champion
+    """Create 4 qualitatively distinct Colonization strategic archetypes + Strategy Genes (out[19..21])."""
+    # Archetype 0: Balanced base champion (All 3 Strategy Genes ON)
     a0 = {k: v.copy() for k, v in base_mlp.items()}
+    a0["b3"][19] = 0.6; a0["b3"][20] = 0.6; a0["b3"][21] = 0.6
 
-    # Archetype 1: Aggressive Artillery + Fast Declaration + Sortie
+    # Archetype 1: Aggressive Artillery + Fast Declaration + Sortie (Lean 1-Colony)
     a1 = {k: v.copy() for k, v in base_mlp.items()}
     a1["b3"][2] += 0.80   # stronger Artillery preference
     a1["b3"][10] += 0.60  # stronger Sortie preference
-    a1["b3"][12] += 0.50  # earlier Declare Independence
+    a1["b3"][12] += 0.80  # earlier Declare Independence
     a1["b3"][16] += 0.50  # Hold gold for Artillery
+    a1["b3"][19] = -0.6; a1["b3"][20] = -0.4; a1["b3"][21] = 0.5
 
-    # Archetype 2: Multi-Colony Economic Boom + Merchantman + Fort Defense
+    # Archetype 2: Multi-Colony Disposable Outposts + Specialist Boom (Genes 0,1,2 STRONG ON)
     a2 = {k: v.copy() for k, v in base_mlp.items()}
-    a2["b3"][4] += 0.90   # stronger 2nd/3rd Ship (Caravel/Merchantman)
-    a2["b3"][7] += 0.85   # stronger Expand to 2nd/3rd colony
-    a2["b3"][14] += 0.80  # Hammers / Fort builder focus
-    a2["b3"][17] += 0.80  # RushDefense (Stockade/Fort/Fortress)
-    a2["b3"][11] += 0.45  # Wait longer before declaring
+    a2["b3"][4] += 1.10   # stronger 2nd/3rd Ship (Caravel/Merchantman/Galleon)
+    a2["b3"][3] += 0.70   # recruit cheap immigrants early
+    a2["b3"][7] += 1.80   # strong Expand to 2nd/3rd resource colony
+    a2["b3"][6] -= 0.80   # reduce Join-only lock
+    a2["b3"][15] += 0.90  # Growth/Econ focus
+    a2["b3"][18] += 0.80  # RushEcon
+    a2["b3"][12] += 0.40  # Declare once ready
+    a2["b3"][19] = 1.2; a2["b3"][20] = 1.2; a2["b3"][21] = 1.0
 
-    # Archetype 3: Bells Blitz / Foreign Intervention + Fortified Turtle
+    # Archetype 3: Bells Blitz / Foreign Intervention + Fortress + Specialist Boom
     a3 = {k: v.copy() for k, v in base_mlp.items()}
     a3["b3"][13] += 1.00  # strong Bells Blitz (Town Hall) -> fast FF & Foreign Intervention
     a3["b3"][9] += 0.65   # stronger Fortify defense during REF assault
     a3["b3"][18] += 0.70  # RushEcon (Fort + Press + Armory)
     a3["b3"][3] += 0.45   # recruit cheap immigrants to fill Town Hall
+    a3["b3"][12] += 0.60  # Declare Independence cleanly
+    a3["b3"][19] = 0.5; a3["b3"][20] = 1.0; a3["b3"][21] = -0.4
 
     return [
         ("balanced", pack_policy_theta(a0)),
@@ -169,6 +208,12 @@ def build_diverse_archetypes(base_mlp: Dict[str, np.ndarray]) -> List[Tuple[str,
 
 
 def fmt_stats(label: str, ev: Dict) -> str:
+    if ev.get("mode") == "1650":
+        return (
+            f"{label:15s} | Clear={ev['wins']:2d}/{ev['total']:2d} ({ev['win_rate']*100:5.1f}%) "
+            f"| Col={ev['mean_col']:.2f} Pop={ev['mean_pop']:4.1f} FF={ev['mean_ff']:.1f} "
+            f"EffA={ev['mean_assets']:5.0f}g(Med={ev['med_assets']:4.0f},P25={ev['p25_assets']:4.0f}) | Fit={ev['mean_fit']:+7.1f}"
+        )
     return (
         f"{label:15s} | Wins={ev['wins']:2d}/{ev['total']:2d} ({ev['win_rate']*100:5.1f}%) "
         f"| Alive={ev['alive']:2d} Dead={ev['dead']:2d} "
@@ -180,6 +225,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Diverse 4-Archetype PBT + ES + AlphaZero Trainer")
     ap.add_argument("--binary", default="./out/colonize_native39")
     ap.add_argument("--difficulty", default="explorer", help="discoverer|explorer|conquistador|governor|viceroy (0..4)")
+    ap.add_argument("--mode", default="war", choices=["war", "1650"], help="war=full game to 1850, 1650=Year-1650 production curriculum")
     ap.add_argument("--resume", default="", help="Initial V2 MLP checkpoint")
     ap.add_argument("--out", default="tapes/policy_mlp_v2.txt")
     ap.add_argument("--gens", type=int, default=8, help="PBT/ES generations")
@@ -196,7 +242,7 @@ def main() -> int:
     val_seeds = [int(s) for s in args.val_seeds.split(",") if s.strip()]
     diff_name = ["Discoverer", "Explorer", "Conquistador", "Governor", "Viceroy"][diff]
 
-    print(f"=== Diverse 4-Archetype PBT + ES Trainer | D{diff} ({diff_name}) | Val={len(val_seeds)} seeds ===")
+    print(f"=== Diverse 4-Archetype PBT + ES Trainer | D{diff} ({diff_name}) | Mode={args.mode} | Val={len(val_seeds)} seeds ===")
     if args.resume and os.path.exists(args.resume):
         base_mlp = az.load_mlp_v2(args.resume)
         print(f"Loaded starting V2 MLP from {args.resume}")
@@ -213,18 +259,19 @@ def main() -> int:
         champ_p = os.path.join(tmpdir, "champ.txt")
         az.save_mlp_v2(champ_p, champ_mlp)
         t0 = time.time()
-        best_va = eval_batch(args.binary, champ_p, val_seeds, diff, args.workers, args.max_turns, args.timeout)
+        best_va = eval_batch(args.binary, champ_p, val_seeds, diff, args.workers, args.max_turns, args.timeout, args.mode)
         print(f"\n[Gen 0 Baseline | {time.time()-t0:.1f}s]")
         print("  " + fmt_stats(f"Val({len(val_seeds)})", best_va), flush=True)
         az.save_mlp_v2(args.out, champ_mlp, f"PBT D{diff} ({diff_name}) Baseline\n{fmt_stats('Val', best_va)}")
 
         seed_cursor = args.seed_offset
-        hard_pool: List[int] = []  # Training seeds where the leader lost (never Val/Test!)
+        worst_pool: Dict[int, float] = {}  # Persistent Worst-Map Training Pool: seed -> leader_fit (never Val/Test!)
         for gen in range(1, args.gens + 1):
             gt0 = time.time()
-            # Hard-Negative Mining: mix up to 2 mined losing training seeds with fresh seeds!
-            mined = hard_pool[:min(2, len(hard_pool))]
-            hard_pool = hard_pool[len(mined):]
+            # Stratified Worst-Map Mining: mix up to 3 persistent lowest-fitness (resource-poor)
+            # training maps with fresh random maps every generation for real map robustness!
+            ranked_worst = sorted(worst_pool.items(), key=lambda kv: kv[1])
+            mined = [s for s, _ in ranked_worst[:min(3, len(ranked_worst))]]
             n_fresh = max(1, args.seeds_per_gen - len(mined))
             batch_seeds = mined + list(range(seed_cursor, seed_cursor + n_fresh))
             seed_cursor += n_fresh
@@ -252,7 +299,7 @@ def main() -> int:
                 az.save_mlp_v2(cp, unpack_policy_theta(base_mlp, cth))
                 cand_paths.append(cp)
 
-            all_jobs = [(args.binary, s, diff, cp, args.max_turns, args.timeout) for cp in cand_paths for s in batch_seeds]
+            all_jobs = [(args.binary, s, diff, cp, args.max_turns, args.timeout, args.mode) for cp in cand_paths for s in batch_seeds]
             with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
                 all_res = list(ex.map(run_eval_game, all_jobs))
 
@@ -278,11 +325,12 @@ def main() -> int:
             archive = new_archive
 
             top_i = int(order[0])
-            # Record any seeds where the generation leader lost for future hard-negative replay!
+            # Update persistent Worst-Map Training Pool (keep the 12 hardest/poorest training maps!)
             top_sub = all_res[top_i * len(batch_seeds):(top_i + 1) * len(batch_seeds)]
             for r in top_sub:
-                if not r["won"] and r["seed"] not in hard_pool:
-                    hard_pool.append(r["seed"])
+                worst_pool[r["seed"]] = r["fit"]
+            if len(worst_pool) > 12:
+                worst_pool = dict(sorted(worst_pool.items(), key=lambda kv: kv[1])[:12])
             elites_str = ", ".join(f"{cands[int(order[k])][0]}({cand_wins[int(order[k])]}/{len(batch_seeds)}:{cand_fits[int(order[k])]:+.0f})" for k in range(4))
             print(f"[PBT Gen {gen:2d}/{args.gens} | {time.time()-gt0:4.1f}s] PopWins={int(np.sum(cand_wins))}/{len(all_res)} | Top4: {elites_str}", flush=True)
 
@@ -293,7 +341,7 @@ def main() -> int:
                     rmlp = unpack_policy_theta(base_mlp, rth)
                     rp = os.path.join(tmpdir, f"val_g{gen}_r{rank}.txt")
                     az.save_mlp_v2(rp, rmlp)
-                    ev = eval_batch(args.binary, rp, val_seeds, diff, args.workers, args.max_turns, args.timeout)
+                    ev = eval_batch(args.binary, rp, val_seeds, diff, args.workers, args.max_turns, args.timeout, args.mode)
                     print("  " + fmt_stats(f"Val({rname[:9]})", ev), flush=True)
                     better = (ev["wins"] > best_va["wins"]) or (
                         ev["wins"] == best_va["wins"] and ev["mean_fit"] > best_va["mean_fit"] + 4.0

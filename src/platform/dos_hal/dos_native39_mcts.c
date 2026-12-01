@@ -740,6 +740,21 @@ int n39_policy_pick_rush_buy(int nation) {
     return -1;
 }
 
+int n39_policy_gene(int nation, int gene_idx) {
+    /* Evolvable Strategy Genes (MLP V2 out[19..21]):
+     *   0 = Disposable Outposts + Pre-Independence Dismantle
+     *   1 = Royal University Specialist Boom + Galleon/Merchantman
+     *   2 = Active Pioneer Terraforming around Capital
+     * Defaults to 1 (enabled) when V2 MLP is not loaded or output >= 0.0. */
+    if (gene_idx < 0 || gene_idx > 2) return 1;
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return (out[19 + gene_idx] >= 0.0) ? 1 : 0;
+    }
+    return 1;
+}
+
 void native39_telemetry_finish(void) {
     if (!s_telemetry_fp || s_mcts_in_child) return;
     {
