@@ -20,11 +20,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define AUDIO_SAMPLE_RATE 44100
-#define SEQ_TICK_HZ       55.0
-#define MAX_VOICES        8
-#define MAX_NOTES_PER_V   4
-#define MAX_SFX_SLOTS     4
+#define AUDIO_SAMPLE_RATE    44100
+#define SEQ_TICK_HZ_DEFAULT  55.0
+#define MAX_VOICES           8
+#define MAX_MIDI_SFX_VOICES  2
+#define MAX_NOTES_PER_V      4
+#define MAX_SFX_SLOTS        6
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -87,6 +88,7 @@ typedef struct {
 
 typedef struct {
   int active;
+  int releasing;
   int note;
   double phase;
   double phase_inc;
@@ -106,11 +108,11 @@ typedef struct {
   uint16_t call_stack[8];
   int call_sp;
   int wait_ticks;
-  int program;      /* GM program 0..127 */
-  int velocity;     /* 0..127 */
-  int volume;       /* 0..127 */
-  int pan;          /* 0..127 */
-  int8_t transpose;
+  int program;          /* GM program 0..127 */
+  int velocity;         /* 0..127 */
+  int volume;           /* 0..127 */
+  int pan;              /* 0..127 */
+  int8_t detune_cents;  /* 0xF7 subtle fine-detune (NOT whole semitones) */
   int is_perc;
   SynthNote notes[MAX_NOTES_PER_V];
 } SeqVoice;
@@ -139,9 +141,11 @@ static DigSfxDef g_sfx[DOS_AUDIO_MAX_SFX];
 static int       g_sfx_count = 0;
 
 /* GSOUND.COL command 0x40..0x5C -> COLDIG.BIN sample index (or -1 if MIDI-only),
+ * plus MIDI-only SFX voice streams (e.g. 0x46/0x47 UI clicks, 0x59 timpani),
  * parsed directly from the 1994 driver jump table at CS:0x2AC4. */
-#define DOS_AUDIO_MAX_SFX_CMDS 32
+#define DOS_AUDIO_MAX_SFX_CMDS 35
 static int      g_sfx_cmd_to_dig[DOS_AUDIO_MAX_SFX_CMDS];
+static TrackDef g_sfx_cmd_midi[DOS_AUDIO_MAX_SFX_CMDS];
 static int      g_sfx_cmd_count = 0;
 /* GSOUND.COL one-shot MIDI fanfares 0x8020..0x8026 from jump table at CS:0x2AB6 */
 #define DOS_AUDIO_MAX_FANFARES 8
@@ -149,8 +153,12 @@ static TrackDef g_fanfares[DOS_AUDIO_MAX_FANFARES];
 static int      g_fanfare_count = 0;
 
 static SeqVoice  g_voices[MAX_VOICES];
+static SeqVoice  g_midi_sfx_voices[MAX_MIDI_SFX_VOICES];
 static ActiveSfx g_active_sfx[MAX_SFX_SLOTS];
 static double    g_tick_accum = 0.0;
+static double    g_seq_tick_hz = SEQ_TICK_HZ_DEFAULT;
+static double    g_music_fade = 1.0;
+static int       g_music_fading = 0;
 static uint32_t  g_noise_rng = 0x12345678u;
 
 /* Parse GSOUND.COL MZ executable to extract all 32 music voice tables and 35 COLDIG.BIN entries */
@@ -244,9 +252,12 @@ static int parse_gsound(const char *data_dir) {
 
   /* Extract GSOUND.COL SFX command dispatch map (0x40..[CS:0x331C]) from table at CS:0x2AC4.
    * Each handler starts with `mov ax, imm16; call 0x30C4` (0xB8 lo hi 0xE8 ...) for digitized
-   * COLDIG.BIN playback, or `mov cx, imm16; ...` (0xB9) for MIDI-only SFX. */
+   * COLDIG.BIN playback, or `mov cx, imm16; ...` (0xB9) for MIDI-only SFX (0x46, 0x47, 0x59). */
   g_sfx_cmd_count = 0;
-  for (i = 0; i < DOS_AUDIO_MAX_SFX_CMDS; ++i) g_sfx_cmd_to_dig[i] = -1;
+  for (i = 0; i < DOS_AUDIO_MAX_SFX_CMDS; ++i) {
+    g_sfx_cmd_to_dig[i] = -1;
+    memset(&g_sfx_cmd_midi[i], 0, sizeof(g_sfx_cmd_midi[i]));
+  }
   {
     uint16_t max_cmd = rd_u16(img + 0x331C);
     if (max_cmd >= 0x40 && max_cmd < 0x40 + DOS_AUDIO_MAX_SFX_CMDS) {
@@ -259,6 +270,29 @@ static int parse_gsound(const char *data_dir) {
           if (dig_idx < (uint16_t)g_sfx_count) {
             g_sfx_cmd_to_dig[i] = (int)dig_idx;
           }
+        } else {
+          /* MIDI-only SFX stub: collect `mov cx, imm16` (0xB9) stream offsets up to `jmp`/`ret`. */
+          size_t p = fn_off;
+          int vc = 0;
+          while (p + 3 < ds_off && p < (size_t)fn_off + 32 && vc < MAX_MIDI_SFX_VOICES) {
+            uint8_t op = img[p];
+            if (op == 0xC3) break;
+            if (op == 0xB9) {
+              uint16_t stream_off = rd_u16(img + p + 1);
+              if (stream_off < g_gsound_ds_size) {
+                g_sfx_cmd_midi[i].voice_offsets[vc++] = stream_off;
+              }
+              p += 3;
+            } else if (op == 0xE9) {
+              /* Tail-jump terminates this SFX stub */
+              break;
+            } else if (op == 0xE8) {
+              p += 3;
+            } else {
+              ++p;
+            }
+          }
+          g_sfx_cmd_midi[i].voice_count = vc;
         }
       }
     }
@@ -303,7 +337,10 @@ static int parse_gsound(const char *data_dir) {
 static void voice_clear_notes(SeqVoice *v) {
   int i;
   for (i = 0; i < MAX_NOTES_PER_V; ++i) {
-    v->notes[i].active = 0;
+    if (v->notes[i].active) {
+      /* Smooth 5ms anti-click release ramp instead of instant hard-cut */
+      v->notes[i].releasing = 1;
+    }
   }
 }
 
@@ -313,12 +350,13 @@ static void voice_trigger_note(SeqVoice *v, int slot, int midi_note) {
   if (slot < 0 || slot >= MAX_NOTES_PER_V) return;
   n = &v->notes[slot];
   if (midi_note <= 0 || midi_note > 127) {
-    n->active = 0;
+    if (n->active) n->releasing = 1;
     return;
   }
-  /* Authentic MIDI note to frequency: A4 (69) = 440 Hz */
-  freq = 440.0 * pow(2.0, ((double)midi_note - 69.0) / 12.0);
+  /* Authentic MIDI note to frequency: A4 (69) = 440 Hz, plus subtle 0xF7 chorus detune */
+  freq = 440.0 * pow(2.0, (((double)midi_note - 69.0) + (double)v->detune_cents / 100.0) / 12.0);
   n->active = 1;
+  n->releasing = 0;
   n->note = midi_note;
   n->phase = 0.0;
   n->phase_inc = freq / (double)AUDIO_SAMPLE_RATE;
@@ -363,8 +401,8 @@ static void step_voice(SeqVoice *v) {
     }
     op = ds_byte(v->pc);
 
-    /* Note or Rest (0x00..0xBA) */
-    if ((op & 0x80u) == 0u || op <= 0xBAu) {
+    /* Note or Rest (0x00..0x7F valid MIDI notes/rests; 0x80..0xBA skip cleanly without cutting sound) */
+    if ((op & 0x80u) == 0u) {
       uint8_t dur = ds_byte((uint16_t)(v->pc + 1));
       v->pc = (uint16_t)(v->pc + 2);
       if (op == 0 && dur == 0) {
@@ -381,9 +419,13 @@ static void step_voice(SeqVoice *v) {
         return;
       }
       voice_clear_notes(v);
-      voice_trigger_note(v, 0, (int)op + (int)v->transpose);
+      voice_trigger_note(v, 0, (int)op);
       v->wait_ticks = dur ? dur : 1;
       return;
+    }
+    if (op <= 0xBAu) {
+      v->pc = (uint16_t)(v->pc + 2);
+      continue;
     }
 
     /* Control opcodes (0xBB..0xFF) */
@@ -461,10 +503,14 @@ static void step_voice(SeqVoice *v) {
         v->program = (int)(ds_byte((uint16_t)(v->pc + 1)) & 0x7Fu);
         v->pc = (uint16_t)(v->pc + 2);
         break;
-      case 0xF7: /* Transpose */
-        v->transpose = (int8_t)ds_byte((uint16_t)(v->pc + 1));
+      case 0xF7: { /* Fine chorus detune (NOT whole-semitone transpose!) */
+        int8_t d = (int8_t)ds_byte((uint16_t)(v->pc + 1));
+        if (d > 12) d = 12;
+        if (d < -12) d = -12;
+        v->detune_cents = d;
         v->pc = (uint16_t)(v->pc + 2);
         break;
+      }
       case 0xF6:
       case 0xF5:
         v->pc = (uint16_t)(v->pc + 4);
@@ -476,7 +522,7 @@ static void step_voice(SeqVoice *v) {
       case 0xF3:
         v->pc = (uint16_t)(v->pc + 3);
         break;
-      case 0xF2: /* Pan */
+      case 0xF2: /* Pan (legacy alias) */
         v->pan = (int)(ds_byte((uint16_t)(v->pc + 1)) & 0x7Fu);
         v->pc = (uint16_t)(v->pc + 2);
         break;
@@ -484,7 +530,10 @@ static void step_voice(SeqVoice *v) {
         v->volume = (int)(ds_byte((uint16_t)(v->pc + 1)) & 0x7Fu);
         v->pc = (uint16_t)(v->pc + 2);
         break;
-      case 0xF0:
+      case 0xF0: /* Stereo Pan (0=left, 64=center, 127=right) */
+        v->pan = (int)(ds_byte((uint16_t)(v->pc + 1)) & 0x7Fu);
+        v->pc = (uint16_t)(v->pc + 2);
+        break;
       case 0xEF:
       case 0xEE:
         v->pc = (uint16_t)(v->pc + 2);
@@ -499,7 +548,7 @@ static void step_voice(SeqVoice *v) {
         voice_clear_notes(v);
         for (k = 0; k < n && k < MAX_NOTES_PER_V; ++k) {
           uint8_t note = ds_byte((uint16_t)(v->pc + 2 + k));
-          voice_trigger_note(v, k, (int)note + (int)v->transpose);
+          voice_trigger_note(v, k, (int)note);
         }
         dur = ds_byte((uint16_t)(v->pc + 2 + n));
         v->pc = (uint16_t)(v->pc + 3 + n);
@@ -516,6 +565,17 @@ static void step_voice(SeqVoice *v) {
       case 0xD4: /* 5-byte conditional jump */
         v->pc = (uint16_t)(v->pc + 5);
         break;
+      case 0xBF: { /* Song tempo divider (typical 5..12, nominal 9 => ~55 Hz) */
+        uint8_t tdiv = ds_byte((uint16_t)(v->pc + 1));
+        if (tdiv >= 3u && tdiv <= 20u) {
+          double hz = 55.0 * (9.0 / (double)tdiv);
+          if (hz < 32.0) hz = 32.0;
+          if (hz > 95.0) hz = 95.0;
+          g_seq_tick_hz = hz;
+        }
+        v->pc = (uint16_t)(v->pc + 2);
+        break;
+      }
       case 0xBE: /* 3-byte tempo divider */
         v->pc = (uint16_t)(v->pc + 3);
         break;
@@ -531,7 +591,6 @@ static double synth_voice_sample(SeqVoice *v) {
   double sum = 0.0;
   int i;
   double gain;
-  if (!v->active) return 0.0;
   gain = ((double)v->volume / 127.0) * ((double)v->velocity / 127.0);
   if (gain < 0.05) gain = 0.35;
 
@@ -543,7 +602,18 @@ static double synth_voice_sample(SeqVoice *v) {
 
     n->age += 1.0 / (double)AUDIO_SAMPLE_RATE;
     attack = (n->age < 0.008) ? (n->age / 0.008) : 1.0;
-    n->env *= exp(-n->release_rate / (double)AUDIO_SAMPLE_RATE);
+    if (n->releasing) {
+      /* Fast ~5ms anti-click release tail */
+      n->env -= 1.0 / (0.005 * (double)AUDIO_SAMPLE_RATE);
+      if (n->env <= 0.001) {
+        n->env = 0.0;
+        n->active = 0;
+        n->releasing = 0;
+        continue;
+      }
+    } else {
+      n->env *= exp(-n->release_rate / (double)AUDIO_SAMPLE_RATE);
+    }
 
     if (v->is_perc) {
       /* Colonial snare / bass drum synth */
@@ -581,11 +651,11 @@ static double synth_voice_sample(SeqVoice *v) {
 
 void dos_audio_render_samples(int16_t *stereo_out, int frame_count) {
   int f, v, s;
-  double samples_per_tick = (double)AUDIO_SAMPLE_RATE / SEQ_TICK_HZ;
 
   for (f = 0; f < frame_count; ++f) {
     double mix_l = 0.0;
     double mix_r = 0.0;
+    double samples_per_tick = (double)AUDIO_SAMPLE_RATE / g_seq_tick_hz;
 
     g_tick_accum += 1.0;
     if (g_tick_accum >= samples_per_tick) {
@@ -593,36 +663,62 @@ void dos_audio_render_samples(int16_t *stereo_out, int frame_count) {
       for (v = 0; v < MAX_VOICES; ++v) {
         step_voice(&g_voices[v]);
       }
+      for (v = 0; v < MAX_MIDI_SFX_VOICES; ++v) {
+        step_voice(&g_midi_sfx_voices[v]);
+      }
+    }
+
+    if (g_music_fading) {
+      g_music_fade -= 1.0 / (0.025 * (double)AUDIO_SAMPLE_RATE);
+      if (g_music_fade <= 0.0) {
+        g_music_fade = 0.0;
+        g_music_fading = 0;
+        memset(g_voices, 0, sizeof(g_voices));
+        g_current_track = -1;
+      }
     }
 
     if (!g_muted) {
       for (v = 0; v < MAX_VOICES; ++v) {
-        if (!g_voices[v].active) continue;
-        double sample = synth_voice_sample(&g_voices[v]) * 0.22;
+        double sample = synth_voice_sample(&g_voices[v]) * 0.22 * g_music_fade;
         double pan = (double)g_voices[v].pan / 127.0;
         mix_l += sample * (1.15 - 0.3 * pan);
         mix_r += sample * (0.85 + 0.3 * pan);
       }
+      for (v = 0; v < MAX_MIDI_SFX_VOICES; ++v) {
+        double sample = synth_voice_sample(&g_midi_sfx_voices[v]) * 0.32;
+        mix_l += sample;
+        mix_r += sample;
+      }
       for (s = 0; s < MAX_SFX_SLOTS; ++s) {
         ActiveSfx *fx = &g_active_sfx[s];
+        uint32_t idx;
+        double frac, s0, s1, pcm, edge;
         if (!fx->active) continue;
-        uint32_t idx = (uint32_t)fx->pos;
+        idx = (uint32_t)fx->pos;
         if (idx >= fx->length) {
           fx->active = 0;
           continue;
         }
-        double pcm = ((double)fx->samples[idx] - 128.0) / 128.0 * 0.65;
+        /* Linear interpolation eliminates 11kHz/19kHz nearest-neighbor aliasing hiss */
+        frac = fx->pos - (double)idx;
+        s0 = ((double)fx->samples[idx] - 128.0) / 128.0;
+        s1 = (idx + 1u < fx->length) ? (((double)fx->samples[idx + 1u] - 128.0) / 128.0) : 0.0;
+        /* 2ms edge fade prevents PCM start/end DC pops */
+        edge = 1.0;
+        if (fx->pos < 24.0) edge = fx->pos / 24.0;
+        else if ((double)fx->length - fx->pos < 24.0) edge = ((double)fx->length - fx->pos) / 24.0;
+        if (edge < 0.0) edge = 0.0;
+        pcm = (s0 + (s1 - s0) * frac) * edge * 0.65;
         mix_l += pcm;
         mix_r += pcm;
         fx->pos += fx->step;
       }
     }
 
-    /* Soft clip to int16 */
-    if (mix_l > 0.98) mix_l = 0.98;
-    if (mix_l < -0.98) mix_l = -0.98;
-    if (mix_r > 0.98) mix_r = 0.98;
-    if (mix_r < -0.98) mix_r = -0.98;
+    /* Warm tanh soft-clipper prevents harsh digital distortion when chords + cannons overlap */
+    mix_l = tanh(mix_l);
+    mix_r = tanh(mix_r);
     stereo_out[f * 2 + 0] = (int16_t)(mix_l * 30000.0);
     stereo_out[f * 2 + 1] = (int16_t)(mix_r * 30000.0);
   }
@@ -637,6 +733,7 @@ int dos_audio_init(const char *data_dir, int headless) {
   SDL_AudioSpec want, have;
   g_audio_headless = headless;
   memset(g_voices, 0, sizeof(g_voices));
+  memset(g_midi_sfx_voices, 0, sizeof(g_midi_sfx_voices));
   memset(g_active_sfx, 0, sizeof(g_active_sfx));
 
   if (data_dir && data_dir[0]) {
@@ -687,6 +784,9 @@ void dos_audio_play_music(int track_idx) {
   memset(g_voices, 0, sizeof(g_voices));
   g_current_track = track_idx;
   g_tick_accum = 0.0;
+  g_seq_tick_hz = SEQ_TICK_HZ_DEFAULT;
+  g_music_fade = 1.0;
+  g_music_fading = 0;
   for (i = 0; i < g_tracks[track_idx].voice_count && i < MAX_VOICES; ++i) {
     uint16_t off = g_tracks[track_idx].voice_offsets[i];
     SeqVoice *v = &g_voices[i];
@@ -702,17 +802,23 @@ void dos_audio_play_music(int track_idx) {
     v->pan = 64 + ((i & 1) ? 18 : -18);
     /* Last voice in 5+ voice marches is often percussion (uses 0xED 0x02 0x26 0x28 drum pattern) */
     v->is_perc = (i == g_tracks[track_idx].voice_count - 1 && g_tracks[track_idx].voice_count >= 4 &&
-                  off + 4 < g_gsound_ds_size &&
-                  (ds_byte(off) == 0xBB || ds_byte((uint16_t)(off + 6)) == 0xE9 ||
-                   ds_byte((uint16_t)(off + 11)) == 0xED));
+                  off + 11 < g_gsound_ds_size &&
+                  (ds_byte(off) == 0xBB || ds_byte((uint16_t)(off + 11)) == 0xED));
   }
   if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
 }
 
 void dos_audio_stop_music(void) {
   if (g_audio_dev) SDL_LockAudioDevice(g_audio_dev);
-  memset(g_voices, 0, sizeof(g_voices));
-  g_current_track = -1;
+  if (g_current_track >= 0 && !g_audio_headless && g_audio_dev != 0) {
+    /* Smooth 25ms fade-out instead of hard cut pop */
+    g_music_fading = 1;
+  } else {
+    memset(g_voices, 0, sizeof(g_voices));
+    g_current_track = -1;
+    g_music_fading = 0;
+    g_music_fade = 1.0;
+  }
   if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
 }
 
@@ -763,6 +869,9 @@ void dos_audio_play_sfx_cmd(uint16_t cmd) {
     memset(g_voices, 0, sizeof(g_voices));
     g_current_track = 31; /* active until one-shot fanfare finishes */
     g_tick_accum = 0.0;
+    g_seq_tick_hz = SEQ_TICK_HZ_DEFAULT;
+    g_music_fade = 1.0;
+    g_music_fading = 0;
     for (i = 0; i < ff->voice_count && i < MAX_VOICES; ++i) {
       uint16_t off = ff->voice_offsets[i];
       SeqVoice *v = &g_voices[i];
@@ -781,9 +890,29 @@ void dos_audio_play_sfx_cmd(uint16_t cmd) {
     return;
   }
   if (cmd >= 0x40u && cmd < 0x40u + (uint16_t)g_sfx_cmd_count) {
-    int dig = g_sfx_cmd_to_dig[cmd - 0x40u];
+    int idx = (int)(cmd - 0x40u);
+    int dig = g_sfx_cmd_to_dig[idx];
     if (dig >= 0) {
       dos_audio_play_sfx(dig);
+    } else if (g_sfx_cmd_midi[idx].voice_count > 0) {
+      int i;
+      if (g_audio_dev) SDL_LockAudioDevice(g_audio_dev);
+      memset(g_midi_sfx_voices, 0, sizeof(g_midi_sfx_voices));
+      for (i = 0; i < g_sfx_cmd_midi[idx].voice_count && i < MAX_MIDI_SFX_VOICES; ++i) {
+        uint16_t off = g_sfx_cmd_midi[idx].voice_offsets[i];
+        SeqVoice *v = &g_midi_sfx_voices[i];
+        v->active = 1;
+        v->pc = off;
+        v->start_pc = off;
+        v->loop_inner_pc = off;
+        v->loop_outer_pc = off;
+        v->wait_ticks = 1;
+        v->program = 47; /* Timpani / default MIDI SFX */
+        v->velocity = 112;
+        v->volume = 112;
+        v->pan = 64;
+      }
+      if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
     }
   }
 }

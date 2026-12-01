@@ -8289,6 +8289,9 @@ read_nation_3:
   /* @casm form=imul */ record_offset = nation * 19;
   if (ai_nation_stat_925c[record_offset] >= 2) goto set_alternate_ship_flag;
   /* @casm form=imul */ record_offset = ai_human_nation * 19;
+#ifndef __CASM__
+  if (record_offset < 0 || record_offset >= 76) goto set_alternate_ship_flag;
+#endif
   if (ai_nation_stat_925c[record_offset] == 0) goto set_alternate_ship_flag;
   alternate_ship_flag = 1;
   goto check_no_nation_units;

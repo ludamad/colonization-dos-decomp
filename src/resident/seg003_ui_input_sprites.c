@@ -124,6 +124,8 @@ extern uint16_t timer_callback_offset;
 extern uint16_t timer_callback_segment;
 /* @casm-mem addr=0x92F0 */
 extern uint16_t timer_callback_enabled;
+/* @casm-mem addr=0x92F8 */
+extern int16_t seg003_custom_cursor_mode;
 /* @casm-mem addr=0x05AE */
 extern uint16_t cursor_save_buffer_offset;
 /* @casm-mem addr=0x05C2 */
@@ -353,6 +355,8 @@ extern uint8_t seg003_cursor_work_buffer[256];        /* DS:0x05CC */
 extern uint16_t seg003_mouse_event_lock;              /* DS:0x06D2 */
 extern uint8_t seg003_cursor_shape_mask[256];         /* DS:0x06D4 */
 extern uint16_t seg003_mouse_present_word;            /* DS:0x83AC */
+/* @casm-mem addr=0x92F8 */
+extern int16_t seg003_custom_cursor_mode;             /* DS:0x92F8 */
 extern struct Seg003SurfaceDesc seg003_cursor_surface;/* DS:0x9300..0x9306 */
 extern uint16_t seg003_mouse_video_mode_word;         /* DS:0x9308 */
 extern int16_t seg003_cursor_cached_x;                /* DS:0x262C */
@@ -1159,7 +1163,7 @@ int16_t clip_rect_to_viewport(
 
 /* 44. show_mouse_cursor (0x0A58D) */
 int16_t show_mouse_cursor(void) {
-    if (turn_processing != 0) {
+    if (seg003_custom_cursor_mode != 0) {
         uint8_t visibility = mouse_capture_busy[0];
         if (visibility != 0) {
             ++visibility;
@@ -1179,7 +1183,7 @@ int16_t show_mouse_cursor(void) {
 
 /* 45. hide_mouse_cursor (0x0A5D4) */
 int16_t hide_mouse_cursor(void) {
-    if (turn_processing != 0) {
+    if (seg003_custom_cursor_mode != 0) {
         uint8_t prev = mouse_capture_busy[0];
         mouse_capture_busy[0] = (uint8_t)(prev - 1u);
         if (prev == 0) {
@@ -1209,7 +1213,7 @@ int16_t init_mouse_driver(int16_t use_mouse, int16_t video_mode) {
     seg003_mouse_video_mode_word = (uint16_t)video_mode;
 
     seg003_mouse_present_word = 0;
-    turn_processing = 0;
+    seg003_custom_cursor_mode = 0;
 
     seg003_dos_get_int_vector(0x33, &int33_seg, &int33_off);
     if ((int33_seg | int33_off) != 0) {
@@ -1247,7 +1251,7 @@ int16_t init_mouse_driver(int16_t use_mouse, int16_t video_mode) {
     seg003_mouse_coord_y_shift = 0;
 
     if (seg003_mouse_video_mode_word == 0x13u) {
-        turn_processing = -1;
+        seg003_custom_cursor_mode = -1;
         if (seg003_cursor_custom_disabled == 0) {
             seg003_mouse_coord_x_shift = 1;
         }
@@ -1257,7 +1261,7 @@ int16_t init_mouse_driver(int16_t use_mouse, int16_t video_mode) {
         cursor_restore_entry_offset = 0x070F;
         cursor_update_entry_offset = 0x03FA;
     } else {
-        turn_processing = 0;
+        seg003_custom_cursor_mode = 0;
         if (seg003_mouse_video_mode_word == 4u) {
             seg003_mouse_coord_x_shift = 1;
             return (int16_t)seg003_mouse_present_word;
@@ -1268,7 +1272,7 @@ int16_t init_mouse_driver(int16_t use_mouse, int16_t video_mode) {
         }
     }
 
-    if (detected != 0 && turn_processing != 0) {
+    if (detected != 0 && seg003_custom_cursor_mode != 0) {
         dos_int86_ax(0x33, 0x0014, 0, 1, 0x0207);
     }
 
@@ -1327,7 +1331,7 @@ int16_t mouse_event_handler(void) {
 
 /* 50. enable_mouse_capture (0x0A84E) */
 int16_t enable_mouse_capture(void) {
-    if (turn_processing != 0) {
+    if (seg003_custom_cursor_mode != 0) {
         mouse_deferred_dirty = 0;
         mouse_deferred_mode = 0xFFu;
     }
@@ -1337,7 +1341,7 @@ int16_t enable_mouse_capture(void) {
 /* 51. get_mouse_state (0x0A860)
  * Exits deferred cursor capture mode and flushes any pending motion update. */
 int16_t get_mouse_state(void) {
-    if (turn_processing == 0) {
+    if (seg003_custom_cursor_mode == 0) {
         return 0;
     }
 
@@ -1360,7 +1364,7 @@ void set_cursor_position(int16_t x_pos, int16_t y_pos) {
     uint16_t raw_x = (uint16_t)((uint16_t)x_pos << 1);
     uint16_t raw_y = (uint16_t)y_pos;
 
-    if (turn_processing == 0) {
+    if (seg003_custom_cursor_mode == 0) {
         hide_mouse_cursor();
     } else {
         enable_mouse_capture();
@@ -1371,7 +1375,7 @@ void set_cursor_position(int16_t x_pos, int16_t y_pos) {
 
     if (seg003_mouse_present_word != 0) {
         dos_int86_ax(0x33, 0x0004, 0, raw_x, raw_y);
-        if (turn_processing != 0) {
+        if (seg003_custom_cursor_mode != 0) {
             casm_cli();
             seg003_mouse_event_dispatch(raw_x, raw_y, 0);
             casm_sti();
@@ -1388,7 +1392,7 @@ void set_cursor_position(int16_t x_pos, int16_t y_pos) {
 void scale_cursor_position(uint16_t *x, uint16_t *y) {
     *x = (uint16_t)(*x >> seg003_mouse_coord_x_shift);
     *y = (uint16_t)(*y >> seg003_mouse_coord_y_shift);
-    if (turn_processing == 0) {
+    if (seg003_custom_cursor_mode == 0) {
         scaled_cursor_x = *x;
         scaled_cursor_y = *y;
     }
@@ -1404,7 +1408,7 @@ int16_t get_cursor_position(int16_t *out_x, int16_t *out_y) {
     uint16_t saved_x = 0;
     uint16_t saved_y = 0;
 
-    if (turn_processing != 0) {
+    if (seg003_custom_cursor_mode != 0) {
         saved_x = scaled_cursor_x;
         saved_y = scaled_cursor_y;
         cur_x = saved_x;
@@ -1416,7 +1420,7 @@ int16_t get_cursor_position(int16_t *out_x, int16_t *out_y) {
         scale_cursor_position(&cur_x, &cur_y);
     }
 
-    if (turn_processing != 0) {
+    if (seg003_custom_cursor_mode != 0) {
         cur_x = saved_x;
         cur_y = saved_y;
     }
@@ -1430,7 +1434,7 @@ int16_t get_cursor_position(int16_t *out_x, int16_t *out_y) {
  * Re-applies the cursor mask onto the saved background, blits the updated
  * cursor sprite to VGA memory, and flushes deferred mouse state. */
 int16_t update_cursor_sprite(void) {
-    if (turn_processing == 0 || mouse_capture_busy[0] != 0) {
+    if (seg003_custom_cursor_mode == 0 || mouse_capture_busy[0] != 0) {
         return 0;
     }
 
@@ -1648,7 +1652,7 @@ int16_t save_cursor_background(void) {
     uint16_t screen_off;
     uint16_t sprite_off;
 
-    if (turn_processing == 0 || mouse_capture_busy[0] != 0) {
+    if (seg003_custom_cursor_mode == 0 || mouse_capture_busy[0] != 0) {
         return 0;
     }
 

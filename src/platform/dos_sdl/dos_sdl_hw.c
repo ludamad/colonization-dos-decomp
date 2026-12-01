@@ -204,6 +204,11 @@ void dos_sdl_toggle_fullscreen(void) {
   SDL_SetWindowFullscreen(g_window, g_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 }
 
+void dos_sdl_set_title(const char *title) {
+  if (g_headless || !g_window || !title) return;
+  SDL_SetWindowTitle(g_window, title);
+}
+
 static void map_window_to_vga(int wx, int wy, int *vx, int *vy) {
   if (!g_renderer) {
     *vx = wx;
@@ -231,7 +236,8 @@ int dos_sdl_poll_events(void) {
       uint16_t mods = translate_mods(ev.key.keysym.mod);
       if (sym == SDLK_F11) {
         dos_sdl_toggle_fullscreen();
-      } else if (sym == SDLK_UP || sym == SDLK_KP_8)    push_key(DOS_KEY_UP, mods);
+      } else if (sym == SDLK_F12)                        push_key(DOS_KEY_F12, mods);
+      else if (sym == SDLK_UP || sym == SDLK_KP_8)       push_key(DOS_KEY_UP, mods);
       else if (sym == SDLK_DOWN || sym == SDLK_KP_2)    push_key(DOS_KEY_DOWN, mods);
       else if (sym == SDLK_LEFT || sym == SDLK_KP_4)    push_key(DOS_KEY_LEFT, mods);
       else if (sym == SDLK_RIGHT || sym == SDLK_KP_6)   push_key(DOS_KEY_RIGHT, mods);

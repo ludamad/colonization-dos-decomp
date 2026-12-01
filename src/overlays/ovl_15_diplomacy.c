@@ -1667,9 +1667,13 @@ next_gift_cargo:
   do {
     candidate_accepted = 1;
     {
+#ifdef __CASM__
       uint8_t *endp = (uint8_t *)&music_track;
       endp -= random_choice;
       ax_val = (int8_t)*endp;
+#else
+      ax_val = (random_choice >= 1 && random_choice <= 16) ? (int8_t)cargo_order[16 - random_choice] : 0;
+#endif
       selected_cargo = ax_val;
       if (ax_val != 7) goto reject_unavailable_gift;
       uint8_t *row = ovl15_native_nation_bytes;

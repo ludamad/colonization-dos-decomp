@@ -11,6 +11,7 @@
 #include "overlay_stubs.h"
 #endif
 #include "../defs/casm_idioms.h"
+#include "../defs/col_patches.h"
 /* CASM_SINGLE_SOURCE_NATIVE_V1 */
 #ifndef __CASM__
 extern int16_t ovl19_find_matching_tile(int16_t start_x, int16_t start_y, int16_t *out_x, int16_t ocean, int16_t *out_y);
@@ -937,6 +938,13 @@ target_total_score:
   value = find_or_report_unit_at_tile(neighbor_x, neighbor_y);
   tile_unit = value;
   value = calc_weighted_distance_a(path_cursor_x, path_cursor_y, neighbor_x, neighbor_y);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_PATHFINDING_PREFER_STRAIGHT)
+  /* Among equal-cost shortest paths, prefer straight cardinal steps (even dirs 0=N,2=E,4=S,6=W)
+   * over diagonal steps (odd dirs 1=NE,3=SE,5=SW,7=NW) without ever adding movement cost/turns. */
+  if ((direction & 1) != 0) {
+    value += 256;
+  }
+#endif
   candidate_cost = value;
   value = best_score;
   if (candidate_score >= value) goto compare_tiebreak;
@@ -1986,6 +1994,13 @@ candidate_weighted_cost:
   aux += abs_dy;
   aux += abs_dx;
   candidate_cost += aux;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_PATHFINDING_PREFER_STRAIGHT)
+  /* Greedy fallback tie-breaker: +6 favors straight over diagonal when total turns tie (diff=5),
+   * while keeping true diagonal shortcuts cheaper than 2-step L-paths (diff=9). */
+  if ((direction & 1) != 0) {
+    candidate_cost += 6;
+  }
+#endif
   if (candidate_cost >= value) {
     /* @casm branch=near */ goto next_move_direction;
   }

@@ -82,10 +82,15 @@ int main(int argc, char **argv) {
     const char *screenshot = NULL;
     const char *keys_csv = NULL;
     const char *keys_file = NULL;
+    const char *record_keys = NULL;
     char *keys_file_buf = NULL;
     const char *mode = NULL;
     char auto_dir_buf[512];
     int timeout_sec = 0;
+    int key_delay_ms = -1;
+    int sim_speed = 0;
+    int autoplay = 0;
+    int seed_explicit = 0;
     uint32_t headless_seed = 1u;
     DosSdlConfig cfg;
     int i;
@@ -99,13 +104,44 @@ int main(int argc, char **argv) {
     cfg.title = "Sid Meier's Colonization (Real 1994 37-Module Native Engine)";
 
     for (i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) data_dir = argv[++i];
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            fprintf(stdout,
+                    "Sid Meier's Colonization — Real 1994 37-Module Native Engine (out/colonize_native39)\n"
+                    "Usage: %s [options]\n"
+                    "  --data-dir DIR       Path to original 1994 Colonization files (auto-discovered if omitted)\n"
+                    "  --autoplay           Enable read-only g_dos_ram UI-legal autoplayer (F12 or any key to take over)\n"
+                    "  --keys-file FILE     Replay a recorded key/mouse input tape live or headless\n"
+                    "  --keys CSV           Inject inline comma-separated keys/clicks\n"
+                    "  --record-keys FILE   Record all live/autoplay BIOS keys & mouse clicks to FILE\n"
+                    "  --key-delay MS       Delay between injected replay/autoplay events in live mode (default 35ms)\n"
+                    "  --speed 1..20        Animation & timer speed multiplier (default 1)\n"
+                    "  --seed N             Deterministic RNG/BIOS-tick seed (matches headless & live replay)\n"
+                    "  --scale 1..5         SDL2 window integer scale factor (default 3 = 960x600)\n"
+                    "  --headless           Run without SDL2 window/audio (for tests/recording)\n"
+                    "  --no-audio           Disable SDL2 audio output\n"
+                    "  --screenshot FILE    Save 320x200 VGA framebuffer PPM on exit/idle\n"
+                    "  --timeout SEC        Exit cleanly after SEC seconds (saving --screenshot if set)\n"
+                    "Hotkeys while playing live:\n"
+                    "  F11                  Toggle fullscreen\n"
+                    "  F12                  Pause/resume tape replay or toggle live autoplayer\n"
+                    "  Any key / click      Immediately pause replay/autoplay and hand control to player\n",
+                    argv[0]);
+            return 0;
+        }
+        else if (strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) data_dir = argv[++i];
         else if (strcmp(argv[i], "--memdump") == 0 && i + 1 < argc) memdump = argv[++i];
         else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys_csv = argv[++i];
         else if (strcmp(argv[i], "--keys-file") == 0 && i + 1 < argc) keys_file = argv[++i];
+        else if (strcmp(argv[i], "--record-keys") == 0 && i + 1 < argc) record_keys = argv[++i];
+        else if (strcmp(argv[i], "--key-delay") == 0 && i + 1 < argc) key_delay_ms = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) sim_speed = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--autoplay") == 0) autoplay = 1;
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
-        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
+        else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
+            headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
+            seed_explicit = 1;
+        }
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode = argv[++i];
         else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) cfg.scale = atoi(argv[++i]);
         else if (strcmp(argv[i], "--headless") == 0) cfg.headless = 1;
@@ -115,7 +151,17 @@ int main(int argc, char **argv) {
     if (!data_dir) data_dir = auto_discover_data_dir(auto_dir_buf, sizeof(auto_dir_buf));
     s_alarm_screenshot = screenshot;
     if (timeout_sec > 0) alarm((unsigned int)timeout_sec);
-    dos_hal_set_headless_seed(headless_seed);
+    if (seed_explicit) dos_hal_set_seed_explicit(headless_seed);
+    else dos_hal_set_headless_seed(headless_seed);
+    if (key_delay_ms >= 0) dos_hal_set_key_delay_ms(key_delay_ms);
+    if (sim_speed > 0) dos_hal_set_sim_speed(sim_speed);
+    if (autoplay) dos_hal_set_autoplay(1);
+    if (record_keys) {
+        if (dos_hal_set_record_keys(record_keys) != 0) {
+            fprintf(stderr, "[native39] failed to open --record-keys: %s\n", record_keys);
+            return 2;
+        }
+    }
     if (keys_file && !keys_csv) {
         FILE *kf = fopen(keys_file, "rb");
         if (!kf) {
@@ -125,18 +171,11 @@ int main(int argc, char **argv) {
         fseek(kf, 0, SEEK_END);
         long sz = ftell(kf);
         fseek(kf, 0, SEEK_SET);
-        if (sz > 0 && sz < 4 * 1024 * 1024) {
+        if (sz > 0 && sz < 8 * 1024 * 1024) {
             keys_file_buf = (char *)malloc((size_t)sz + 1);
             if (keys_file_buf) {
                 size_t nr = fread(keys_file_buf, 1, (size_t)sz, kf);
-                size_t k;
                 keys_file_buf[nr] = '\0';
-                /* Normalize newlines/whitespace to commas so multi-line tapes work cleanly */
-                for (k = 0; k < nr; ++k) {
-                    if (keys_file_buf[k] == '\n' || keys_file_buf[k] == '\r' || keys_file_buf[k] == '\t') {
-                        keys_file_buf[k] = ',';
-                    }
-                }
                 keys_csv = keys_file_buf;
             }
         }

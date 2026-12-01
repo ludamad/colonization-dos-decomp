@@ -47,7 +47,8 @@ typedef enum {
   DOS_KEY_F8,
   DOS_KEY_F9,
   DOS_KEY_F10,
-  DOS_KEY_F11
+  DOS_KEY_F11,
+  DOS_KEY_F12
 } DosSpecialKey;
 
 typedef struct {
@@ -83,6 +84,7 @@ uint32_t dos_sdl_ms(void);                 /* monotonic milliseconds */
 void dos_sdl_delay(uint32_t ms);
 void dos_sdl_set_scale(int scale);
 void dos_sdl_toggle_fullscreen(void);
+void dos_sdl_set_title(const char *title);
 
 /* VGA DAC & framebuffer helpers */
 void dos_vga_set_dac_rgb6(int index, uint8_t r6, uint8_t g6, uint8_t b6);

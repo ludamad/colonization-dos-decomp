@@ -6,6 +6,7 @@
  *   - Real ovl_07 movement + ovl_19 pathfinding + ovl_16 combat + ovl_06 Congress/REF
  */
 #include <stdio.h>
+#include <string.h>
 #include "trade_route_harness.h"
 #include "ovl_full_bridge.h"
 #include "ovl_ai_bridge.h"
@@ -163,6 +164,51 @@ int main(void) {
   }
   check(unit_count > 0, "units survived 40 AI turns cleanly");
   check(colony_count >= 1, "real European AI (ovl_13+ovl_14) crossed Atlantic and founded colonies");
+
+  /* Verify REAL ovl_19_pathfinding.c straight-vs-diagonal preference patch */
+  {
+    extern uint8_t *seg001_map_layer_a, *seg001_map_layer_b, *seg001_map_layer_c;
+    extern int16_t ovl19_compute_unit_movement_step(int16_t unit_index);
+    /* Build an open uniform grassland patch at (8..24, 8..24) clear of tribes/units */
+    for (int py = 8; py <= 24; ++py) {
+      for (int px = 8; px <= 24; ++px) {
+        uint32_t idx = (uint32_t)py * (uint32_t)map_size_x + (uint32_t)px;
+        seg001_map_layer_a[idx] = 2u;   /* TERRAIN_GRASSLAND */
+        seg001_map_layer_b[idx] = 0u;
+        seg001_map_layer_c[idx] = 0xF1u;/* no tribe/owner, region 1 */
+      }
+    }
+    /* Clear coarse_land_edges so greedy fallback runs directly on (10,10)->(20,14) & (20,20) */
+    memset(g_dos_ds + 0x85E8u, 0, 270u);
+    memset(g_dos_ds + 0x86F6u, 0, 270u);
+    int16_t pu = create_unit(0, 3, 10, 10); /* Human Free Colonist at (10,10) */
+    check(pu >= 0, "created test colonist for ovl_19 pathfinding");
+    Unit[pu].order = 11; /* GOTO */
+    Unit[pu].moves_spent = 0;
+    Unit[pu].display_step = (uint8_t)0xFFu;
+    /* Mixed destination (15, 12) from (10, 10) (<7 tiles -> sets path_cursor=dest):
+     * E (dir=2) and SE (dir=3) both take 5 turns! */
+    Unit[pu].goto_x = 15;
+    Unit[pu].goto_y = 12;
+    int16_t dir_mixed = ovl19_compute_unit_movement_step(pu);
+    /* Pure diagonal destination (15, 15) from (10, 10): SE (dir=3) is strictly shorter (5 vs 6)! */
+    Unit[pu].x = 10;
+    Unit[pu].y = 10;
+    Unit[pu].order = 11;
+    Unit[pu].display_step = (uint8_t)0xFFu;
+    Unit[pu].goto_x = 15;
+    Unit[pu].goto_y = 15;
+    int16_t dir_diag = ovl19_compute_unit_movement_step(pu);
+    printf("  [OK] ovl_19 pathfinding (10,10)->(15,12) dir=%d, (10,10)->(15,15) dir=%d\n",
+           (int)dir_mixed, (int)dir_diag);
+    check(dir_diag == 3, "pure diagonal (10,10)->(15,15) still takes optimal SE (dir=3)");
+#if defined(COL_PATCH_PATHFINDING_PREFER_STRAIGHT) || defined(COL_PATCH_ALL)
+    check(dir_mixed == 2, "patched ovl_19 prefers straight E (dir=2) over diagonal SE (dir=3) on equal-cost path");
+#else
+    check(dir_mixed == 3, "stock ovl_19 takes diagonal SE (dir=3) first on (10,10)->(15,12)");
+#endif
+  }
+
   printf("PASS: 16-module full-link AI & mapgen integration test succeeded!\n");
   return 0;
 }

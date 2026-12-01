@@ -57,7 +57,7 @@ AUTOPLAYER_SRCS := $(AUTOPLAYER_EXTRA_SRCS) $(CORE_GAME_SRCS)
 CORE_GAME_OBJS := $(patsubst %.c,out/test_obj/$(TEST_PROFILE)/%.o,$(CORE_GAME_SRCS))
 AUTOPLAYER_OBJS := $(patsubst %.c,out/test_obj/$(TEST_PROFILE)/%.o,$(AUTOPLAYER_SRCS))
 
-.PHONY: all compile-all autoplayer sdl test test-release check-portable casm-test clean
+.PHONY: all compile-all autoplayer test test-release check-portable casm-test clean
 
 all: check-portable compile-all autoplayer test casm-test
 
@@ -77,21 +77,9 @@ compile-all: $(ALL_OBJS)
 check-portable:
 	@$(PYTHON) tools/check_portable_overlays.py $(ALL_C_MODULES)
 
-# Build interactive SDL2 DOS-recreation frontend (VGA Mode 13h, MADSPACK assets, GSOUND/COLDIG audio)
+# SDL2 flags used by out/colonize_native39 (real 1994 37-module engine)
 SDL_CFLAGS ?= $(shell sdl2-config --cflags 2>/dev/null || pkg-config --cflags sdl2 2>/dev/null)
 SDL_LIBS   ?= $(shell sdl2-config --libs 2>/dev/null || pkg-config --libs sdl2 2>/dev/null)
-SDL_SRCS := \
-  src/platform/dos_sdl/dos_sdl_hw.c \
-  src/platform/dos_sdl/dos_sdl_assets.c \
-  src/platform/dos_sdl/dos_sdl_audio.c \
-  src/platform/dos_sdl/dos_sdl_main.c
-
-sdl:
-	@mkdir -p out
-	@$(CC) $(COMMON_CFLAGS) -O2 $(SDL_CFLAGS) -Isrc/platform/dos_sdl \
-	  $(SDL_SRCS) $(AUTOPLAYER_SRCS) \
-	  $(SDL_LIBS) -lm -o out/colonize_sdl
-	@echo "Built out/colonize_sdl (run: ./out/colonize_sdl --data-dir /path/to/COLONIZE)"
 
 # Build dual-mode autoplayer/fuzzer CLI (native C engine + DOSBox-X pipe mode)
 autoplayer: $(AUTOPLAYER_OBJS)
@@ -191,8 +179,8 @@ out/diff_step: $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/diff_step_main.
 # onto 1 MiB virtual DOS RAM + SDL2 DOS Hardware HAL.
 .PHONY: native39
 native39: out/colonize_native39
-out/colonize_native39: tools/gen_native39.py src/platform/dos_hal/dos_hal.h src/platform/dos_hal/dos_hal_core.c src/platform/dos_hal/dos_native39_main.c src/platform/dos_sdl/dos_sdl_hw.c src/platform/dos_sdl/dos_sdl_assets.c src/platform/dos_sdl/dos_sdl_audio.c
-	python3 tools/gen_native39.py --compile
+out/colonize_native39: tools/gen_native39.py src/platform/dos_hal/dos_hal.h src/platform/dos_hal/dos_hal_core.c src/platform/dos_hal/dos_native39_main.c src/platform/dos_hal/dos_native39_autoplay.c src/platform/dos_sdl/dos_sdl_hw.c src/platform/dos_sdl/dos_sdl_assets.c src/platform/dos_sdl/dos_sdl_audio.c
+	EXTRA_CFLAGS="$(EXTRA_CFLAGS)" python3 tools/gen_native39.py --compile
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_ds_layout.S -o out/native39/gen_ds_layout.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_dispatch.S -o out/native39/gen_thunk_dispatch.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_adapters.c -o out/native39/gen_thunk_adapters.o
@@ -200,7 +188,8 @@ out/colonize_native39: tools/gen_native39.py src/platform/dos_hal/dos_hal.h src/
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_unmapped_stubs.c -o out/native39/gen_unmapped_stubs.o
 	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -include out/native39/viceroy_types_packed.h -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_hal_core.c -o out/native39/dos_hal_core.o
 	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_native39_main.c -o out/native39/dos_native39_main.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_native39_autoplay.c -o out/native39/dos_native39_autoplay.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_hw.c -o out/native39/dos_sdl_hw.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_assets.c -o out/native39/dos_sdl_assets.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_audio.c -o out/native39/dos_sdl_audio.o
-	$(CC) -g out/native39/obj/*.o out/native39/gen_ds_layout.o out/native39/gen_thunk_dispatch.o out/native39/gen_thunk_adapters.o out/native39/gen_host_globals.o out/native39/gen_unmapped_stubs.o out/native39/dos_hal_core.o out/native39/dos_native39_main.o out/native39/dos_sdl_hw.o out/native39/dos_sdl_assets.o out/native39/dos_sdl_audio.o $(SDL_LIBS) -lm -o $@
+	$(CC) -g out/native39/obj/*.o out/native39/gen_ds_layout.o out/native39/gen_thunk_dispatch.o out/native39/gen_thunk_adapters.o out/native39/gen_host_globals.o out/native39/gen_unmapped_stubs.o out/native39/dos_hal_core.o out/native39/dos_native39_main.o out/native39/dos_native39_autoplay.o out/native39/dos_sdl_hw.o out/native39/dos_sdl_assets.o out/native39/dos_sdl_audio.o $(SDL_LIBS) -lm -o $@

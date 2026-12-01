@@ -16,6 +16,7 @@
  *   COL_PATCH_TRADE_ROUTE_ZERO_STOP_GUARD  (ovl_18+ovl_08) Clear unit orders on 0-stop route & guard % stop_count divide-by-zero
  *   COL_PATCH_COMBAT_PROMOTION_RANGE       (ovl_16) Clamp promotion_range >= 1 for Petty Criminals/Servants on high difficulty
  *   COL_PATCH_COMBAT_RNG_FAIR              (ovl_16) Best-of-3 fair combat RNG (preserves 50/50 parity, cuts extreme upsets)
+ *   COL_PATCH_PATHFINDING_PREFER_STRAIGHT  (ovl_19) Prefer straight (N/E/S/W) over diagonal steps when total path cost ties
  */
 
 #ifdef COL_PATCH_ALL
@@ -39,6 +40,9 @@
 #endif
 #ifndef COL_PATCH_COMBAT_RNG_FAIR
 #define COL_PATCH_COMBAT_RNG_FAIR 1
+#endif
+#ifndef COL_PATCH_PATHFINDING_PREFER_STRAIGHT
+#define COL_PATCH_PATHFINDING_PREFER_STRAIGHT 1
 #endif
 #endif
 

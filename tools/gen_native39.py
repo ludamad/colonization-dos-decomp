@@ -22,6 +22,7 @@ import glob
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 
@@ -1496,7 +1497,7 @@ def compile_37_modules(obj_dir):
                     "    if (seg003_mouse_present_word != 0) {\n"
                     "        seg003_mouse_query_driver(&buttons, &cur_x, &cur_y);\n"
                     "        scale_cursor_position(&cur_x, &cur_y);\n"
-                    "        if (turn_processing != 0 && (cur_x != scaled_cursor_x || cur_y != scaled_cursor_y)) {\n"
+                    "        if (seg003_custom_cursor_mode != 0 && (cur_x != scaled_cursor_x || cur_y != scaled_cursor_y)) {\n"
                     "            seg003_mouse_event_dispatch((uint16_t)(cur_x << seg003_mouse_coord_x_shift), cur_y, 0);\n"
                     "        }\n"
                     "        saved_x = cur_x;\n"
@@ -2110,6 +2111,7 @@ def compile_37_modules(obj_dir):
             "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-label",
             "-Wno-sign-compare", "-Wno-incompatible-library-redeclaration",
             "-DNATIVE39_BUILD",
+            *shlex.split(os.environ.get("EXTRA_CFLAGS", "")),
             "-include", packed_hdr,
             f"-I{os.path.join(DECOMP_ROOT, 'src/overlays')}",
             f"-I{os.path.join(DECOMP_ROOT, 'src/defs')}",

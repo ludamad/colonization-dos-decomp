@@ -22,10 +22,21 @@ Portable C decompilation, native ASan/UBSan test suites, and dual-mode full-game
 # Run static portability audit + compile all 39 C modules + build autoplayer + run all 9 ASan/UBSan tests + 73 CASM tests
 make all
 
-# Run all 9 native game-logic, economy, market, combat, trade-route, fuzz, and full-game victory suites (ASan + UBSan)
+# Run all 10 native game-logic, economy, market, combat, pathfinding, trade-route, fuzz, and full-game victory suites (ASan + UBSan)
 make test
 
-# Watch the realistic full-game autoplayer win Independence Victory from 1492 -> 1653 with bit-exact replay!
+# Verify the 8 toggleable bugfix & QoL patches (-DCOL_PATCH_ALL) under ASan + UBSan
+make test-patched
+
+# Build and run the full 37-module native SDL2 executable (zero hand-written renderer; links all 37 real 1994 modules)
+# Requires your own legally owned 1994 Colonization asset directory (containing .PAL/.SS/.PIK/GSOUND.COL/etc.)
+make native39
+./out/colonize_native39 /path/to/colonization/assets
+# Optional: build with all 8 toggleable patches enabled, or watch/record/take over from the live autoplayer
+make native39 EXTRA_CFLAGS="-DCOL_PATCH_ALL"
+./out/colonize_native39 /path/to/colonization/assets --seed 1492 --autoplay --speed 4   # F12 toggles autoplay, any key/click takes over
+
+# Watch the headless full-game autoplayer win Independence Victory from 1492 -> 1653 with bit-exact replay!
 make autoplayer
 ./out/autoplayer --mode=native --seed=1492 --steps=7000 --fuzz=0 --record-tape=/tmp/victory.tape
 ./out/autoplayer --mode=native --replay-tape=/tmp/victory.tape
@@ -36,6 +47,19 @@ bash scripts/dosbox-autoplayer.sh 50 0.35 42 15
 # Run the standalone CASM x86-16 compiler test suite (requires Node >= 22.6 and NASM)
 make casm-test
 ```
+
+## Toggleable Patches (`src/defs/col_patches.h`)
+
+By default (no `COL_PATCH_*` macros defined), all modules preserve 100% stock 1994 `VICEROY.EXE` behavior (and compile byte-identically on 16-bit DOS via CASM). Enable individual flags (`-DCOL_PATCH_<NAME>`) or the full suite (`-DCOL_PATCH_ALL`):
+
+- `COL_PATCH_TRADE_ROUTE_DELETE_REINDEX` (`ovl_18`) — Fix route deletion clobbering stop index instead of route index
+- `COL_PATCH_TRADE_ROUTE_DOMESTIC_BOYCOTT` (`ovl_08`) — Only enforce Europe boycotts at Europe stops
+- `COL_PATCH_TRADE_ROUTE_SCORE_OVERFLOW` (`ovl_08`) — Saturate `weight * stock` at `32767` instead of wrapping mod `65536`
+- `COL_PATCH_TRADE_ROUTE_TOPOFF_PARTIAL` (`ovl_08`) — Allow automated trade routes to top off partially filled holds
+- `COL_PATCH_TRADE_ROUTE_ZERO_STOP_GUARD` (`ovl_18` + `ovl_08`) — Clear unit orders on 0-stop route & guard `% stop_count` divide-by-zero
+- `COL_PATCH_COMBAT_PROMOTION_RANGE` (`ovl_16`) — Clamp `promotion_range >= 1` for Petty Criminals/Servants on high difficulty
+- `COL_PATCH_COMBAT_RNG_FAIR` (`ovl_16`) — Best-of-3 fair combat RNG (preserves 50/50 parity, reduces extreme upsets)
+- `COL_PATCH_PATHFINDING_PREFER_STRAIGHT` (`ovl_19`) — Prefer straight (N/E/S/W) over diagonal steps when total path cost ties
 
 ## Native Test Suites (All 9 Pass Under ASan + UBSan + `-O2`)
 

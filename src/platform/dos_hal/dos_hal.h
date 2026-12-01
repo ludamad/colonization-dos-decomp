@@ -47,9 +47,19 @@ void dos_hal_sync_ptr_slots_from_ds(void);
 void *dos_hal_read_far_slot(uint16_t ds_off);
 void *dos_hal_read_near_slot(uint16_t ds_off);
 
-/* Scripted headless key injection (comma-separated: enter,esc,up,down,left,right,space,a..z)
- * and optional screenshot path saved when the scripted key queue finishes. */
+/* Scripted key/mouse replay, recording, speed control, and read-only autoplayer. */
 void dos_hal_set_scripted_keys(const char *keys_csv, const char *exit_screenshot_path);
 void dos_hal_set_headless_seed(uint32_t seed);
+void dos_hal_set_seed_explicit(uint32_t seed);
+void dos_hal_set_key_delay_ms(int delay_ms);
+void dos_hal_set_sim_speed(int speed);
+int  dos_hal_set_record_keys(const char *path);
+void dos_hal_set_autoplay(int enabled);
+
+/* Implemented in dos_native39_autoplay.c (read-only g_dos_ram observer -> UI-legal event). */
+int  native39_autoplay_decide_event(
+    int *out_kind, uint16_t *out_key,
+    uint16_t *out_x1, uint16_t *out_y1,
+    uint16_t *out_x2, uint16_t *out_y2);
 
 #endif /* DOS_HAL_H */
