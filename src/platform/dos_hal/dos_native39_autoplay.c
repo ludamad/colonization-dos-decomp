@@ -504,6 +504,7 @@ static int find_nearest_coastal_land(const uint8_t *terr, int w, int h, int sx, 
                 int dist = abs(x - sx) + abs(y - sy);
                 int site = n39_score_colony_site(terr, w, h, x, y, nation);
                 int val = site - dist * 4;
+                if (site <= -50) continue;
                 if (val > best_val) {
                     best_val = val;
                     *out_tx = x;
@@ -756,8 +757,11 @@ int native39_autoplay_decide_event(
             const Native39Weights *W = n39_weights();
             int target_th = ((double)pop >= W->th_pop3_thresh) ? 3 : (((double)pop >= W->th_pop2_thresh) ? 2 : 1);
             int target_carp = (pop >= 4 && rd16s(c + 0x9Au + 5u * 2u) >= 8) ? 1 : 0;
+            int food_stock = rd16s(c + 0x9Au);
+            int outdoor_cnt = pop - th_workers - carp_workers;
             uint16_t wx = 0, wy = 0, bx = 0, by = 0;
-            if (th_workers < target_th && find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
+            if (th_workers < target_th && (outdoor_cnt >= 2 || pop <= 1 || (food_stock >= 80 && outdoor_cnt >= 1)) &&
+                find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
                 find_colony_building_xy(9, 11, &bx, &by)) {
                 return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
             }
@@ -1184,7 +1188,10 @@ int native39_autoplay_decide_event(
         if (n39_can_found_colony_type(utype)) {
             if (ncols == 0) {
                 int here_sc = n39_score_colony_site(terr, w, h, ux, uy, nation);
-                if (here_sc >= 15 && n39_colony_at(ux, uy, -1) < 0) {
+                if ((here_sc >= 15 || turn >= 5u) &&
+                    n39_colony_at(ux, uy, -1) < 0 &&
+                    !n39_foreign_unit_or_tribe_at(ux, uy, nation) &&
+                    (terr[uy * w + ux] & 0x1Fu) != 0x18u) {
                     s_pending_colony_name = 1;
                     *out_key = (uint16_t)'b';
                     return 1;
