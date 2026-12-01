@@ -186,9 +186,9 @@ out/colonize_native39: tools/gen_native39.py src/platform/dos_hal/dos_hal.h src/
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_adapters.c -o out/native39/gen_thunk_adapters.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_host_globals.c -o out/native39/gen_host_globals.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_unmapped_stubs.c -o out/native39/gen_unmapped_stubs.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -include out/native39/viceroy_types_packed.h -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_hal_core.c -o out/native39/dos_hal_core.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_native39_main.c -o out/native39/dos_native39_main.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) -c src/platform/dos_hal/dos_native39_autoplay.c -o out/native39/dos_native39_autoplay.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -include out/native39/viceroy_types_packed.h -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_hal_core.c -o out/native39/dos_hal_core.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_native39_main.c -o out/native39/dos_native39_main.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_native39_autoplay.c -o out/native39/dos_native39_autoplay.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_hw.c -o out/native39/dos_sdl_hw.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_assets.c -o out/native39/dos_sdl_assets.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_audio.c -o out/native39/dos_sdl_audio.o

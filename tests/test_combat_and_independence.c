@@ -196,12 +196,197 @@ static void test_combat_rng_fairness_distribution(void) {
          wins_1to1, N, wins_4to1, N);
 }
 
+static void setup_ref_war_world(void) {
+  int i;
+  tr_reset();
+  tr_set_active_nation(3);
+  display_lookup_primary_index = 3;
+  display_lookup_secondary_index = 2;
+  royal_nation = 2;
+  ovl03_king_nation_byte = 2;
+  game_options_low = 1; /* GAME_INDEPENDENCE_DECLARED */
+  ovl03_independence_pending = 0;
+  /* Ensure King (slot 2) owns 0 colonies so REF surrender check runs */
+  for (i = 0; i < (int)colony_count; ++i) {
+    if (Colony[i].nation == 2) Colony[i].nation = 0;
+  }
+  /* Ensure New Amsterdam (colony 1 at 30,32) is coastal */
+  Colony[1].nation = 3;
+  Colony[1].production_bonus_flags |= 0x40U;
+  census_owned_colonies[3] = 3;
+  census_owned_colonies[2] = 0;
+}
+
+static void test_ref_deadlock_stuck_mow_restore_ship(void) {
+  extern uint8_t census_unit_type_counts[4][19];
+  setup_ref_war_world();
+  /* Remaining REF land reserves in Europe, 0 warships in reserve, 1 stuck Man-o-War on map */
+  royal_force_counts[0] = 5; /* Regulars */
+  royal_force_counts[1] = 0;
+  royal_force_counts[2] = 0; /* Warships = 0! */
+  royal_force_counts[3] = 0;
+  census_unit_type_counts[2][18] = 1; /* 1 stuck Royal Man-o-War on map */
+
+  land_royal_expeditionary_force(3);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+  CHECK(royal_force_counts[2] == 1,
+        "[PATCHED] restore_ship restores 1 warship when 0 REF land units remain on map");
+#else
+  CHECK(royal_force_counts[2] == 0,
+        "[STOCK] stuck Man-o-War prevents restore_ship forever -> REF deadlock");
+#endif
+  printf("  [PASS] test_ref_deadlock_stuck_mow_restore_ship (warships_after=%d)\n",
+         (int)royal_force_counts[2]);
+}
+
+static void test_ref_deadlock_non_atlantic_and_unlandable(void) {
+  extern uint8_t *seg001_map_layer_a;
+  extern uint8_t *seg001_map_layer_c;
+  int dx, dy;
+  uint32_t tidx;
+
+  /* Part A: Coastal colony whose ONLY adjacent ocean tile has region nibble = 2 (Pacific/west ocean) */
+  setup_ref_war_world();
+  /* Place coastal colony 1 at (30,32) with ocean ONLY at (29,32) having region nibble 2 */
+  for (dy = -1; dy <= 1; ++dy) {
+    for (dx = -1; dx <= 1; ++dx) {
+      if (dx == 0 && dy == 0) continue;
+      tidx = (uint32_t)(32 + dy) * (uint32_t)map_size_x + (uint32_t)(30 + dx);
+      seg001_map_layer_a[tidx] = 0x02; /* Grassland */
+      seg001_map_layer_c[tidx] = 0x03; /* Land island 3 */
+    }
+  }
+  tidx = 32u * (uint32_t)map_size_x + 29u;
+  seg001_map_layer_a[tidx] = 0x19; /* Ocean */
+  seg001_map_layer_c[tidx] = 0x02; /* Ocean region nibble = 2 (NOT 1!) */
+  /* Ensure (30,32) is on land island 3 */
+  seg001_map_layer_c[32u * (uint32_t)map_size_x + 30u] = 0x03;
+  royal_force_counts[0] = 5;
+  royal_force_counts[1] = 0;
+  royal_force_counts[2] = 2;
+  royal_force_counts[3] = 0;
+
+  land_royal_expeditionary_force(3);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+  CHECK(royal_force_counts[0] < 5 && royal_force_counts[2] < 2,
+        "[PATCHED] REF lands from non-Atlantic ocean region nibble == 2");
+#else
+  CHECK(royal_force_counts[0] == 5 && royal_force_counts[2] == 2,
+        "[STOCK] REF refuses ocean region nibble != 1 -> deadlock");
+#endif
+
+  /* Part B: Coastal colony with ZERO valid adjacent ocean tiles -> unlandable reserves discarded */
+  setup_ref_war_world();
+  /* Keep ONLY colony 1 as human coastal colony, surrounded entirely by land (no ocean neighbors) */
+  colony_count = 2;
+  Colony[0].nation = 0;
+  for (dy = -1; dy <= 1; ++dy) {
+    for (dx = -1; dx <= 1; ++dx) {
+      tidx = (uint32_t)(32 + dy) * (uint32_t)map_size_x + (uint32_t)(30 + dx);
+      seg001_map_layer_a[tidx] = 0x02; /* All land */
+      seg001_map_layer_c[tidx] = 0x03;
+    }
+  }
+  royal_force_counts[0] = 6;
+  royal_force_counts[1] = 0;
+  royal_force_counts[2] = 2;
+  royal_force_counts[3] = 0;
+
+  land_royal_expeditionary_force(3);
+  ovl03_independence_stat_a = royal_force_counts[0];
+  ovl03_independence_stat_b = royal_force_counts[1];
+  ovl03_independence_stat_c = royal_force_counts[3];
+  ovl03_process_endgame_state();
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+  CHECK(royal_force_counts[0] == 0 && royal_force_counts[2] == 0,
+        "[PATCHED] unlandable residual REF reserves cleanly discarded");
+  CHECK((game_options_low & 8U) != 0U && ovl03_independence_pending == 1,
+        "[PATCHED] Independence Victory declared after discarding unlandable REF reserves");
+#else
+  CHECK(royal_force_counts[0] == 6 && (game_options_low & 8U) == 0U,
+        "[STOCK] unlandable REF reserves stay at 6 and block Independence Victory forever");
+#endif
+  printf("  [PASS] test_ref_deadlock_non_atlantic_and_unlandable (rem_reg=%d won=%d)\n",
+         (int)royal_force_counts[0], (int)ovl03_independence_pending);
+}
+
+static void test_ref_deadlock_warship_cap_leak(void) {
+  extern uint8_t *seg001_map_layer_a;
+  extern uint8_t *seg001_map_layer_c;
+  int dx, dy;
+  uint32_t tidx;
+  setup_ref_war_world();
+  /* Valid ocean landing tile (region 1) next to colony 1 at (30,32) */
+  for (dy = -1; dy <= 1; ++dy) {
+    for (dx = -1; dx <= 1; ++dx) {
+      tidx = (uint32_t)(32 + dy) * (uint32_t)map_size_x + (uint32_t)(30 + dx);
+      seg001_map_layer_a[tidx] = 0x02;
+      seg001_map_layer_c[tidx] = 0x03;
+    }
+  }
+  tidx = 32u * (uint32_t)map_size_x + 31u;
+  seg001_map_layer_a[tidx] = 0x19; /* Ocean */
+  seg001_map_layer_c[tidx] = 0x01; /* Region 1 */
+
+  /* Saturate 300-unit cap so create_unit(UNIT_TYPE_MAN_O_WAR) fails (u < 0) */
+  unit_count = 300;
+  royal_force_counts[0] = 6;
+  royal_force_counts[1] = 0;
+  royal_force_counts[2] = 1;
+  royal_force_counts[3] = 0;
+
+  land_royal_expeditionary_force(3);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+  CHECK(royal_force_counts[2] == 1,
+        "[PATCHED] warship count preserved when create_unit hits 300-unit cap");
+#else
+  CHECK(royal_force_counts[2] == 0,
+        "[STOCK] warship count leaked to 0 even when create_unit failed");
+#endif
+  printf("  [PASS] test_ref_deadlock_warship_cap_leak (warships_after=%d)\n",
+         (int)royal_force_counts[2]);
+}
+
+static void test_ref_deadlock_ocean_stranded_ref_land_units(void) {
+  extern uint8_t *seg001_map_layer_a;
+  uint32_t tidx;
+  setup_ref_war_world();
+  /* 0 reserves left in Europe, 0 REF colonies, 2 REF Regulars stranded on an ocean tile (40, 32) */
+  royal_force_counts[0] = 0;
+  royal_force_counts[1] = 0;
+  royal_force_counts[2] = 0;
+  royal_force_counts[3] = 0;
+  ovl03_independence_stat_a = 0;
+  ovl03_independence_stat_b = 0;
+  ovl03_independence_stat_c = 0;
+
+  tidx = 32u * (uint32_t)map_size_x + 40u;
+  seg001_map_layer_a[tidx] = 0x19; /* Ocean tile */
+  tr_spawn_unit(6, 2, 40, 32); /* King's Regular stranded at sea */
+  tr_spawn_unit(6, 2, 40, 32); /* Second King's Regular stranded at sea */
+
+  ovl03_process_endgame_state();
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+  CHECK((game_options_low & 8U) != 0U && ovl03_independence_pending == 1,
+        "[PATCHED] ocean-stranded REF land units ignored -> Independence Victory declared");
+#else
+  CHECK((game_options_low & 8U) == 0U && ovl03_independence_pending == 0,
+        "[STOCK] ocean-stranded REF land units block Independence Victory forever");
+#endif
+  printf("  [PASS] test_ref_deadlock_ocean_stranded_ref_land_units (won=%d)\n",
+         (int)ovl03_independence_pending);
+}
+
 int main(void) {
   printf("=== Native Combat & War of Independence Test Suite (REAL ovl_06 + ovl_16) ===\n");
   test_seg001_firepower_and_fortification_defense();
   test_real_ovl16_combat_king_and_artillery_modifiers();
   test_combat_rng_fairness_distribution();
   test_declare_independence_and_ref_landing_combat();
+  test_ref_deadlock_stuck_mow_restore_ship();
+  test_ref_deadlock_non_atlantic_and_unlandable();
+  test_ref_deadlock_warship_cap_leak();
+  test_ref_deadlock_ocean_stranded_ref_land_units();
   if (g_failed) return 1;
   printf("PASS: real ovl_06 + ovl_16 combat & War of Independence test suite succeeded!\n");
   return 0;

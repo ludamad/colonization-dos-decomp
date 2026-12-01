@@ -2713,9 +2713,34 @@ void land_royal_expeditionary_force(int16_t nation) {
 restore_ship:
   {
     int16_t rec = display_lookup_secondary_index * 19;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+    if (ov06_nation_ship_flag_at_offset[(uint16_t)rec] != 0) {
+      int16_t rem_land = (int16_t)royal_force_counts[FORCE_REGULARS]
+                       + (int16_t)royal_force_counts[FORCE_DRAGOONS]
+                       + (int16_t)royal_force_counts[FORCE_ARTILLERY];
+      int16_t ref_land_on_map = 0;
+      int16_t ui;
+      if (rem_land <= 0) goto check_discard_force;
+      for (ui = 0; ui < (int16_t)unit_count; ++ui) {
+        int16_t uo = ui * UNIT_STRIDE;
+        uint8_t ut;
+        if ((uint8_t)(unit_owner_at_offset[(uint16_t)uo] & NATION_INDEX_MASK) != royal_nation_low_byte) continue;
+        ut = independence_unit_type_at_offset[(uint16_t)uo];
+        if (ut != 6 && ut != 8 && ut != 11) continue;
+        if (check_tile_is_ocean((uint16_t)unit_x_at_offset[(uint16_t)uo],
+                                (uint16_t)unit_y_at_offset[(uint16_t)uo]) != 0) continue;
+        ref_land_on_map = 1;
+        break;
+      }
+      if (ref_land_on_map != 0) goto check_discard_force;
+    }
+    ++royal_force_counts[FORCE_WARSHIPS];
+    goto check_discard_force;
+#else
     /* @casm branch=near */ if (ov06_nation_ship_flag_at_offset[(uint16_t)rec] != 0) goto check_discard_force;
     /* @casm form=inc */ ++royal_force_counts[FORCE_WARSHIPS];
     goto check_discard_force;
+#endif
   }
 next_target_colony:
   /* @casm form=inc */ ++colony_index;
@@ -2935,11 +2960,13 @@ inspect_landing_neighbor:
     /* @casm loc=cl */ uint8_t col_x_b;
     /* @casm branch=near */ if (/* @casm form=or */ (/* @casm order=rtl */ check_tile_is_ocean((tile_x = (int16_t)ov06_dir_dx[(uint16_t)dir] + (int16_t)(/* @casm loc=cx form=reuse-zero */ (uint16_t)(col_x_b = col->x))), dy_val)) == 0) goto next_landing_neighbor;
   }
+#if !defined(COL_PATCH_ALL) && !defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
   {
     uint8_t nib = ov06_screen_read_c_nibble(tile_x, tile_y);
     /* @casm form=dec */ --nib;
     /* @casm branch=near */ if (nib != 0) goto next_landing_neighbor;
   }
+#endif
   nearby = 0;
 inspect_coastal_access:
   {
@@ -2985,6 +3012,28 @@ next_landing_neighbor:
   /* @casm form=inc */ ++adjacent;
 test_landing_neighbors:
   /* @casm branch=near */ if (adjacent < DIR_COUNT) goto inspect_landing_neighbor;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+  if (best_access <= 0) {
+    if (++rank < candidate_count) {
+      select_colony((int16_t)(uint16_t)candidates[rank]);
+      island = (int16_t)(find_colony_at_tile((int16_t)((uint16_t)ov06_current_colony->x),
+                                             (int16_t)((uint16_t)ov06_current_colony->y)));
+      best_access = 0;
+      adjacent = 0;
+      goto test_landing_neighbors;
+    }
+    discard_force = 1;
+    goto check_discard_force;
+  }
+  seize_units_at_tile_veneer(landing_x, landing_y);
+  {
+    int16_t u = (int16_t)create_unit(UNIT_TYPE_MAN_O_WAR, display_lookup_secondary_index, landing_x, landing_y);
+    unit_index = u;
+    if (u < 0) goto check_discard_force;
+    --royal_force_counts[FORCE_WARSHIPS];
+    set_unit_field1_hi(u, nation);
+  }
+#else
   /* @casm branch=near */ if (best_access <= 0) goto check_discard_force;
   seize_units_at_tile_veneer(landing_x, landing_y);
   /* @casm form=dec */ --royal_force_counts[FORCE_WARSHIPS];
@@ -2994,6 +3043,7 @@ test_landing_neighbors:
     /* @casm branch=near */ if (/* @casm form=or */ u < 0) goto check_discard_force;
     set_unit_field1_hi(u, nation);
   }
+#endif
   update_viewport_position(landing_x, landing_y, 0);
   ov06_set_music_track(3);
   {

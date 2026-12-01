@@ -484,7 +484,7 @@ uint8_t casm_in8(uint16_t port) {
         return v;
     }
     if (port == 0x40u) {
-        if (s_headless && s_headless_seed != 1u) {
+        if (s_seed_explicit || (s_headless && s_headless_seed != 1u)) {
             return (uint8_t)((s_headless_ticks++) * 1193u);
         }
         return (uint8_t)(dos_sdl_ms() * 1193u);
@@ -748,9 +748,11 @@ static int s_script_enabled = 0;
 static int s_script_paused = 0;
 static int s_script_quiet = 0;
 static int s_autoplay_enabled = 0;
+static int s_uauto_driving = 0;
 static int s_key_delay_ms = -1;       /* -1 = auto (0 headless, 35 live) */
 static uint32_t s_last_inject_ms = 0;
 static int s_sim_speed_override = 0;
+static int s_fast_ai = 0;
 static FILE *s_record_fp = NULL;
 static int s_record_col = 0;
 static char s_script_shot[1024] = "";
@@ -837,6 +839,35 @@ void dos_hal_set_sim_speed(int speed) {
     if (speed < 1) speed = 1;
     if (speed > 20) speed = 20;
     s_sim_speed_override = speed;
+}
+
+void dos_hal_set_fast_ai(int enabled) {
+    s_fast_ai = enabled ? 1 : 0;
+}
+
+int dos_hal_get_fast_ai(void) {
+    return s_fast_ai;
+}
+
+static int hal_in_ai_turn(void) {
+    uint16_t year = rd16(g_dos_ds + 0x538Au);
+    uint16_t unit_count = rd16(g_dos_ds + 0x539Cu);
+    int16_t sess = (int16_t)rd16(g_dos_ds + 0x53C2u);
+    int16_t tp = (int16_t)rd16(g_dos_ds + 0x53C4u);
+    int16_t act = (int16_t)rd16(g_dos_ds + 0x5394u);
+    int human = -1, i;
+    if (year < 1492u || unit_count == 0u || sess == 0) return 0;
+    for (i = 0; i < 4; ++i) {
+        if (g_dos_ds[0x540Eu + (uint32_t)i * 52u + 0x31u] == 0u) {
+            human = i;
+            break;
+        }
+    }
+    /* turn_processing (DS:0x53C4) is 1 inside human ovl01_run_turn_selection and 0
+     * during Native AI (ovl_12), European AI (ovl_13), REF (ovl_06), and end-of-turn. */
+    if (tp == 0) return 1;
+    if (human >= 0 && act != human) return 1;
+    return 0;
 }
 
 void dos_hal_set_autoplay(int enabled) {
@@ -959,20 +990,34 @@ static void hal_update_window_title(int force) {
     year = rd16(g_dos_ds + 0x538Au);
     if (s_script_enabled && s_script_pos < s_script_count) {
         snprintf(title, sizeof(title),
-                 "Sid Meier's Colonization (1994) | %s %d/%d | Year %u | F12: %s",
+                 "Sid Meier's Colonization (1994) | %s %d/%d | Year %u%s | F12: %s",
                  s_script_paused ? "PAUSED" : "REPLAY",
                  s_script_pos, s_script_count, (unsigned)year,
+                 s_fast_ai ? " | FastAI" : "",
                  s_script_paused ? "Resume" : "Takeover");
     } else if (s_autoplay_enabled) {
         snprintf(title, sizeof(title),
-                 "Sid Meier's Colonization (1994) | %s | Year %u | F12: %s",
+                 "Sid Meier's Colonization (1994) | %s | Year %u%s | F12: %s",
                  s_script_paused ? "MANUAL (Autoplay Paused)" : "AUTOPLAY",
                  (unsigned)year,
+                 s_fast_ai ? " | FastAI" : "",
                  s_script_paused ? "Resume Autoplay" : "Takeover");
     } else {
+        int ucnt = native39_unit_auto_count();
+        const char *ulbl = native39_unit_auto_active_label();
+        char ubuf[48];
+        if (ulbl && ulbl[0]) {
+            snprintf(ubuf, sizeof(ubuf), " | Auto:%s", ulbl);
+        } else if (ucnt > 0) {
+            snprintf(ubuf, sizeof(ubuf), " | AutoUnits:%d", ucnt);
+        } else {
+            ubuf[0] = '\0';
+        }
         snprintf(title, sizeof(title),
-                 "Sid Meier's Colonization (1994) | Live Play | Year %u | F12: Autoplay",
-                 (unsigned)year);
+                 "Sid Meier's Colonization (1994) | Live Play | Year %u%s%s | F12: Autoplay",
+                 (unsigned)year,
+                 s_fast_ai ? " | FastAI" : "",
+                 ubuf);
     }
     dos_sdl_set_title(title);
 }
@@ -1098,6 +1143,23 @@ static void hal_pump_live_input(void) {
     dos_hal_present_vga();
     hal_update_window_title(0);
     if (!s_peeked_valid && dos_sdl_pop_key(&ev)) {
+        if ((ev.key == DOS_KEY_F12 && (ev.mods & (1u | 4u)) != 0u) ||
+            ((ev.key == 'f' || ev.key == 'F') && (ev.mods & 2u) != 0u)) {
+            s_fast_ai = !s_fast_ai;
+            fprintf(stderr, "[native39] Fast AI turns %s\n", s_fast_ai ? "ON" : "OFF");
+            hal_update_window_title(1);
+            return;
+        }
+        if ((ev.mods & 2u) != 0u &&
+            (ev.key == 'e' || ev.key == 'E' ||
+             ev.key == 'p' || ev.key == 'P' ||
+             ev.key == 'x' || ev.key == 'X')) {
+            int mode = (ev.key == 'e' || ev.key == 'E') ? 1 :
+                       ((ev.key == 'p' || ev.key == 'P') ? 2 : 3);
+            native39_unit_auto_toggle(mode);
+            hal_update_window_title(1);
+            return;
+        }
         if (ev.key == DOS_KEY_F12) {
             if (s_script_enabled && s_script_pos < s_script_count) {
                 s_script_paused = !s_script_paused;
@@ -1117,6 +1179,16 @@ static void hal_pump_live_input(void) {
             (s_autoplay_enabled && !s_script_paused)) {
             s_script_paused = 1;
             fprintf(stderr, "[native39] Manual takeover (press F12 to resume)\n");
+            hal_update_window_title(1);
+        }
+        if (native39_unit_auto_count() > 0) {
+            native39_unit_auto_cancel_active();
+            if (s_uauto_driving) {
+                s_uauto_driving = 0;
+                s_script_pos = s_script_count;
+                s_mouse_phase = 0;
+                s_mouse_armed = 0;
+            }
             hal_update_window_title(1);
         }
         s_peeked_key = ev;
@@ -1167,13 +1239,53 @@ static int hal_try_enqueue_autoplay(void) {
     return 1;
 }
 
+static int hal_try_enqueue_unit_auto(void) {
+    int kind = 0;
+    uint16_t k = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    ScriptEvent e;
+    if (native39_unit_auto_count() <= 0) {
+        s_uauto_driving = 0;
+        return 0;
+    }
+    if (s_uauto_driving && s_script_pos < s_script_count) return 1;
+    if (s_script_cooldown > 0) {
+        s_script_cooldown--;
+        return 0;
+    }
+    hal_wait_live_key_delay();
+    if (s_peeked_valid) return 0;
+    if (!native39_unit_auto_decide_event(&kind, &k, &x1, &y1, &x2, &y2)) {
+        s_uauto_driving = 0;
+        return 0;
+    }
+    /* Reuse script buffer cleanly when no replay tape is pending */
+    if (!s_script_enabled || s_script_pos >= s_script_count) {
+        s_script_count = 0;
+        s_script_pos = 0;
+    }
+    memset(&e, 0, sizeof(e));
+    e.kind = (uint8_t)kind;
+    e.btn = (kind == 4) ? 2 : 1;
+    if (kind == 4) e.kind = 1;
+    e.key = k;
+    e.x1 = x1; e.y1 = y1;
+    e.x2 = x2; e.y2 = y2;
+    push_script_event(&e);
+    s_uauto_driving = 1;
+    return 1;
+}
+
 static int hal_key_ready(void) {
+    int global_auto = ((s_script_enabled || s_autoplay_enabled) && !s_script_paused);
     if (!s_headless) {
         hal_pump_live_input();
         if (s_peeked_valid) return 1;
     }
-    if ((s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
-        if (s_script_pos >= s_script_count && s_autoplay_enabled) {
+    if (!global_auto && native39_unit_auto_count() > 0) {
+        hal_try_enqueue_unit_auto();
+    }
+    if (global_auto || s_uauto_driving) {
+        if (global_auto && s_script_pos >= s_script_count && s_autoplay_enabled) {
             hal_try_enqueue_autoplay();
         }
         if (s_script_pos < s_script_count) {
@@ -1190,15 +1302,17 @@ static int hal_key_ready(void) {
                     s_mouse_phase = 0;
                     s_mouse_armed = 0;
                     s_mouse_wait_polls = 0;
+                    if (s_uauto_driving && s_script_pos >= s_script_count) s_uauto_driving = 0;
                 }
                 return 0;
             }
             hal_wait_live_key_delay();
-            if (s_script_paused) return s_peeked_valid ? 1 : 0;
+            if (global_auto && s_script_paused) return s_peeked_valid ? 1 : 0;
             s_script_idle_polls = 0;
             return 1;
         }
-        if (s_headless && !s_autoplay_enabled) {
+        if (s_uauto_driving) s_uauto_driving = 0;
+        if (global_auto && s_headless && !s_autoplay_enabled) {
             /* Wait until mapgen/UI finishes and polls for input */
             if (++s_script_idle_polls >= 8000) {
                 int nz = 0, i;
@@ -1233,6 +1347,7 @@ static int hal_key_ready(void) {
 
 static uint16_t hal_read_key(void) {
     DosKeyEvent ev;
+    int global_auto = ((s_script_enabled || s_autoplay_enabled) && !s_script_paused);
     if (s_peeked_valid) {
         uint16_t k;
         ev = s_peeked_key;
@@ -1241,8 +1356,12 @@ static uint16_t hal_read_key(void) {
         record_bios_key(k);
         return k;
     }
-    if ((s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
-        if (s_script_pos >= s_script_count && s_autoplay_enabled) {
+    if (!global_auto && native39_unit_auto_count() > 0) {
+        s_script_cooldown = 0;
+        hal_try_enqueue_unit_auto();
+    }
+    if (global_auto || s_uauto_driving) {
+        if (global_auto && s_script_pos >= s_script_count && s_autoplay_enabled) {
             s_script_cooldown = 0;
             hal_try_enqueue_autoplay();
         }
@@ -1251,8 +1370,17 @@ static uint16_t hal_read_key(void) {
         }
         if (s_script_pos < s_script_count) {
             uint16_t k;
-            hal_maybe_snap_event(s_script_pos);
+            hal_wait_live_key_delay();
+            if (s_peeked_valid) {
+                ev = s_peeked_key;
+                s_peeked_valid = 0;
+                k = key_event_to_bios16(&ev);
+                record_bios_key(k);
+                return k;
+            }
+            if (global_auto) hal_maybe_snap_event(s_script_pos);
             k = s_script_events[s_script_pos++].key;
+            if (s_uauto_driving && s_script_pos >= s_script_count) s_uauto_driving = 0;
             s_script_cooldown = (s_headless || s_seed_explicit) ? 2000 : 120;
             if (!s_headless) s_last_inject_ms = dos_sdl_ms();
             record_bios_key(k);
@@ -1266,7 +1394,8 @@ static uint16_t hal_read_key(void) {
             }
             return k;
         }
-        if (s_headless && !s_autoplay_enabled) {
+        if (s_uauto_driving) s_uauto_driving = 0;
+        if (global_auto && s_headless && !s_autoplay_enabled) {
             if (s_script_shot[0]) {
                 dos_hal_save_ppm(s_script_shot);
                 fprintf(stderr, "[native39] Scripted keys done (%d sent); saved screenshot to %s\n",
@@ -1289,16 +1418,23 @@ static uint16_t hal_read_key(void) {
             record_bios_key(k);
             return k;
         }
-        if ((s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
-            if (s_script_pos >= s_script_count && s_autoplay_enabled) {
+        global_auto = ((s_script_enabled || s_autoplay_enabled) && !s_script_paused);
+        if (!global_auto && native39_unit_auto_count() > 0) {
+            hal_try_enqueue_unit_auto();
+        }
+        if (global_auto || s_uauto_driving) {
+            if (global_auto && s_script_pos >= s_script_count && s_autoplay_enabled) {
                 hal_try_enqueue_autoplay();
             }
             if (s_script_pos < s_script_count && s_script_events[s_script_pos].kind == 0) {
                 int delay = hal_effective_key_delay_ms();
                 uint32_t now = dos_sdl_ms();
                 if (delay == 0 || s_last_inject_ms == 0 || (int)(now - s_last_inject_ms) >= delay) {
-                    uint16_t k = s_script_events[s_script_pos++].key;
-                    s_script_cooldown = 120;
+                    uint16_t k;
+                    if (global_auto) hal_maybe_snap_event(s_script_pos);
+                    k = s_script_events[s_script_pos++].key;
+                    if (s_uauto_driving && s_script_pos >= s_script_count) s_uauto_driving = 0;
+                    s_script_cooldown = (s_headless || s_seed_explicit) ? 2000 : 120;
                     s_last_inject_ms = now;
                     record_bios_key(k);
                     return k;
@@ -1462,22 +1598,42 @@ void dos_hal_pump_vsync_timer(void) {
         wr32(g_dos_ds + 0x92E8u, game + 2u);
         return;
     }
+    if (s_seed_explicit && (s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
+        /* Keep exact headless timer step cadence during seeded live replay so replays never drift */
+        static uint32_t s_det_pumps = 0;
+        uint32_t spd = hal_sim_speed();
+        if (!dos_sdl_poll_events()) {
+            dos_hal_shutdown();
+            exit(0);
+        }
+        dos_hal_present_vga();
+        wr32(g_dos_ds + 0x8338u, raw + 16u);
+        wr32(g_dos_ds + 0x92E8u, game + 2u);
+        if (!(s_fast_ai && hal_in_ai_turn())) {
+            if ((++s_det_pumps % (spd > 0u ? spd : 1u)) == 0u) {
+                dos_sdl_delay(1);
+            }
+        }
+        return;
+    }
+    if (s_fast_ai && hal_in_ai_turn()) {
+        static uint32_t s_fast_ai_pumps = 0;
+        wr32(g_dos_ds + 0x8338u, raw + 64u);
+        wr32(g_dos_ds + 0x92E8u, game + 8u);
+        if ((++s_fast_ai_pumps & 0x1Fu) == 0u) {
+            if (!dos_sdl_poll_events()) {
+                dos_hal_shutdown();
+                exit(0);
+            }
+            dos_hal_present_vga();
+        }
+        return;
+    }
     if (!dos_sdl_poll_events()) {
         dos_hal_shutdown();
         exit(0);
     }
     dos_hal_present_vga();
-    if (s_seed_explicit && (s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
-        /* Keep exact headless timer step cadence during seeded live replay so replays never drift */
-        static uint32_t s_det_pumps = 0;
-        uint32_t spd = hal_sim_speed();
-        wr32(g_dos_ds + 0x8338u, raw + 16u);
-        wr32(g_dos_ds + 0x92E8u, game + 2u);
-        if ((++s_det_pumps % (spd > 0u ? spd : 1u)) == 0u) {
-            dos_sdl_delay(1);
-        }
-        return;
-    }
     {
         uint32_t now = dos_sdl_ms();
         uint32_t dt;
@@ -1510,18 +1666,19 @@ void dos_hal_pump_vsync_timer(void) {
 
 void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t *out_y) {
     DosMouseState ms;
+    int global_auto = ((s_script_enabled || s_autoplay_enabled) && !s_script_paused);
     if (!s_headless) {
         hal_pump_live_input();
     }
-    if ((s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
+    if (global_auto || s_uauto_driving) {
         int have_mouse_ev = (s_script_pos < s_script_count && s_script_cooldown == 0 &&
                              s_script_events[s_script_pos].kind != 0 &&
                              (s_mouse_phase > 0 || s_mouse_armed));
         if (have_mouse_ev && !s_headless && s_mouse_phase == 0) {
             hal_wait_live_key_delay();
-            if (s_script_paused) have_mouse_ev = 0;
+            if (global_auto && s_script_paused) have_mouse_ev = 0;
         }
-        if (have_mouse_ev && s_mouse_phase == 0) {
+        if (have_mouse_ev && s_mouse_phase == 0 && global_auto) {
             hal_maybe_snap_event(s_script_pos);
         }
         if (have_mouse_ev) {
@@ -1548,6 +1705,7 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                         record_token(mbuf);
                     }
                     s_script_pos++;
+                    if (s_uauto_driving && s_script_pos >= s_script_count) s_uauto_driving = 0;
                     s_mouse_phase = 0;
                     s_mouse_armed = 0;
                     s_script_cooldown = (s_headless || s_seed_explicit) ? 1500 : 120;
@@ -1580,6 +1738,7 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                         record_token(mbuf);
                     }
                     s_script_pos++;
+                    if (s_uauto_driving && s_script_pos >= s_script_count) s_uauto_driving = 0;
                     s_mouse_phase = 0;
                     s_mouse_armed = 0;
                     s_script_cooldown = (s_headless || s_seed_explicit) ? 1500 : 120;
@@ -1605,8 +1764,17 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
              * keep pointer coordinates deterministic so host cursor hover cannot alter game state. */
             dos_sdl_get_mouse(&ms);
             if (ms.clicked) {
-                s_script_paused = 1;
-                fprintf(stderr, "[native39] Manual mouse takeover (press F12 to resume)\n");
+                if (global_auto) {
+                    s_script_paused = 1;
+                    fprintf(stderr, "[native39] Manual mouse takeover (press F12 to resume)\n");
+                }
+                if (native39_unit_auto_count() > 0) {
+                    native39_unit_auto_cancel_active();
+                    s_uauto_driving = 0;
+                    s_script_pos = s_script_count;
+                    s_mouse_phase = 0;
+                    s_mouse_armed = 0;
+                }
                 hal_update_window_title(1);
                 if (out_buttons) *out_buttons = ms.buttons;
                 if (out_x) *out_x = (uint16_t)(ms.x * 2u);
@@ -1632,6 +1800,10 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
             (s_autoplay_enabled && !s_script_paused)) {
             s_script_paused = 1;
             fprintf(stderr, "[native39] Manual mouse takeover (press F12 to resume)\n");
+            hal_update_window_title(1);
+        }
+        if (native39_unit_auto_count() > 0) {
+            native39_unit_auto_cancel_active();
             hal_update_window_title(1);
         }
         if (out_buttons) *out_buttons = ms.clicked;
@@ -2513,11 +2685,17 @@ int16_t tl_measure_buffer_ax(uint16_t live_style_offset, uint8_t *text, uint16_t
 }
 
 uint32_t dos_hal_pit_ticks(void) {
-    if (s_headless) return s_headless_ticks++;
+    static uint32_t s_fast_ai_pit_bonus = 0;
+    if (s_headless || (s_seed_explicit && (s_script_enabled || s_autoplay_enabled) && !s_script_paused)) {
+        return s_headless_ticks++;
+    }
+    if (s_fast_ai && hal_in_ai_turn()) {
+        s_fast_ai_pit_bonus += 8u;
+    }
     /* Authentic 60 Hz UI/game tick counter (matching DS:0x92E8):
      * - Idle unit blink (tick += 20) runs at a calm ~333ms half-period
      * - Overworld drag-to-move hold (held > 20) activates the "TO" cursor in ~333ms */
-    return (uint32_t)(((uint64_t)dos_sdl_ms() * 60ULL) / 1000ULL);
+    return (uint32_t)(((uint64_t)dos_sdl_ms() * 60ULL) / 1000ULL) + s_fast_ai_pit_bonus;
 }
 
 uint16_t ovl30_load_segment(const uint8_t *path) { (void)path; return 0; }

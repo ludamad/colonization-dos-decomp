@@ -91,6 +91,7 @@ int main(int argc, char **argv) {
     int timeout_sec = 0;
     int key_delay_ms = -1;
     int sim_speed = 0;
+    int fast_ai = 0;
     int autoplay = 0;
     int seed_explicit = 0;
     uint32_t headless_seed = 1u;
@@ -117,6 +118,7 @@ int main(int argc, char **argv) {
                     "  --record-keys FILE   Record all live/autoplay BIOS keys & mouse clicks to FILE\n"
                     "  --key-delay MS       Delay between injected replay/autoplay events in live mode (default 35ms)\n"
                     "  --speed 1..20        Animation & timer speed multiplier (default 1)\n"
+                    "  --fast-ai            Skip AI/native turn animation delays (toggle live with Ctrl+F or Shift+F12)\n"
                     "  --seed N             Deterministic RNG/BIOS-tick seed (matches headless & live replay)\n"
                     "  --scale 1..5         SDL2 window integer scale factor (default 3 = 960x600)\n"
                     "  --headless           Run without SDL2 window/audio (for tests/recording)\n"
@@ -126,7 +128,11 @@ int main(int argc, char **argv) {
                     "Hotkeys while playing live:\n"
                     "  F11                  Toggle fullscreen\n"
                     "  F12                  Pause/resume tape replay or toggle live autoplayer\n"
-                    "  Any key / click      Immediately pause replay/autoplay and hand control to player\n",
+                    "  Ctrl+F / Shift+F12   Toggle Fast AI turns\n"
+                    "  Ctrl+E               Toggle Auto-Shuttle Europe for active ship\n"
+                    "  Ctrl+P               Toggle Auto-Pioneer for active pioneer\n"
+                    "  Ctrl+X               Toggle Auto-Explore / Visit Villages for active unit\n"
+                    "  Any key / click      Immediately pause replay/autoplay or cancel active unit auto\n",
                     argv[0]);
             return 0;
         }
@@ -140,6 +146,8 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--snap-at") == 0 && i + 1 < argc) snap_at = argv[++i];
         else if (strcmp(argv[i], "--key-delay") == 0 && i + 1 < argc) key_delay_ms = atoi(argv[++i]);
         else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) sim_speed = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--fast-ai") == 0) fast_ai = 1;
+        else if (strcmp(argv[i], "--no-fast-ai") == 0) fast_ai = 0;
         else if (strcmp(argv[i], "--autoplay") == 0) autoplay = 1;
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
@@ -159,6 +167,7 @@ int main(int argc, char **argv) {
     else dos_hal_set_headless_seed(headless_seed);
     if (key_delay_ms >= 0) dos_hal_set_key_delay_ms(key_delay_ms);
     if (sim_speed > 0) dos_hal_set_sim_speed(sim_speed);
+    if (fast_ai) dos_hal_set_fast_ai(1);
     if (autoplay) dos_hal_set_autoplay(1);
     if (snap_dir && snap_at) dos_hal_set_snap_events(snap_dir, snap_at);
     if (record_keys) {

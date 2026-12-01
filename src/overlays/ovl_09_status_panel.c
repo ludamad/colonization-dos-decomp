@@ -159,6 +159,12 @@ extern struct PanelVillageKind panel_village_kinds[];
 /* @casm-mem addr=0x8EA2 */
 extern struct PanelProfessionFormat panel_profession_formats[];
 
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)) && !defined(__CASM__)
+extern int8_t col_patch_village_skill[72];
+extern int8_t col_patch_village_wants[72];
+extern uint16_t col_patch_village_xy[72];
+#endif
+
 /* @casm-mem addr=0x2DB0 */
 extern uint16_t panel_label_formats[];
 /* @casm-mem addr=0x2E3C */
@@ -1285,7 +1291,11 @@ check_village_contact:
   {
     int16_t found = load_string_pool_inner_18506(village_index, 0);
     mission_or_contact_nation = found;
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)) && !defined(__CASM__)
+    if (/* @casm form=or */ found < 0) goto draw_visited_village_info;
+#else
     if (/* @casm form=or */ found < 0) goto check_unit_chain;
+#endif
     text[0] = 0;
   }
   {
@@ -1297,6 +1307,42 @@ check_village_contact:
   panel_draw_text(text, text_x, text_y);
   ax_value = line_height;
   text_y += ax_value;
+
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)) && !defined(__CASM__)
+draw_visited_village_info:
+  if (village_index >= 0 && village_index < 72 &&
+      (panel_village_state_bytes[saved_record_offset] & 0x80U) != 0U) {
+    uint16_t xy = (uint16_t)(((uint16_t)Tribe[village_index].x << 8) | (uint16_t)Tribe[village_index].y);
+    uint8_t st = panel_village_state_bytes[saved_record_offset];
+    int16_t sk = (col_patch_village_xy[village_index] == xy) ? col_patch_village_skill[village_index] : -1;
+    int16_t wt = (col_patch_village_xy[village_index] == xy) ? col_patch_village_wants[village_index] : -1;
+    int16_t drew_any = 0;
+    if (sk >= 0 && sk < 29 && text_y < 190) {
+      uint16_t col_c = ((st & 0x02U) != 0U && (st & 0x04U) == 0U) ? 11U : 14U;
+      panel_draw_colored_text(
+          find_nth_string_in_buf((uint16_t)panel_profession_formats[sk].format),
+          text_x, text_y, col_c);
+      text_y += line_height;
+      drew_any = 1;
+    }
+    if (wt >= 0 && wt < 16 && text_y < 190) {
+      uint16_t cid = *(uint16_t *)(void *)(g_dos_ds + 0x97C0U + (uint16_t)wt * 2U);
+      uint8_t *cname = find_nth_string_in_buf(cid);
+      text[0] = 'W'; text[1] = 'a'; text[2] = 'n'; text[3] = 't';
+      text[4] = 's'; text[5] = ':'; text[6] = ' '; text[7] = 0;
+      if (cname) crt_strcat(text, cname);
+      panel_draw_colored_text(text, text_x, text_y, 14U);
+      text_y += line_height;
+      drew_any = 1;
+    }
+    if (!drew_any && text_y < 190) {
+      text[0] = 'V'; text[1] = 'i'; text[2] = 's'; text[3] = 'i';
+      text[4] = 't'; text[5] = 'e'; text[6] = 'd'; text[7] = 0;
+      panel_draw_colored_text(text, text_x, text_y, 14U);
+      text_y += line_height;
+    }
+  }
+#endif
 
 /* Draw the remaining friendly units or a visible foreign unit. */
 check_unit_chain:

@@ -271,6 +271,7 @@ static int test_multi_hold_load_and_unload_same_commodity(void) {
   tr_set_active_nation(3);
   col_a = tr_add_colony("Plantation", 3, 20, 20, 4, 1);
   col_b = tr_add_colony("Warehouse",  3, 22, 20, 4, 1);
+  tr_set_colony_warehouse_tier(col_b, 2); /* 300-ton Warehouse Expansion */
   tr_set_colony_stock(col_a, CARGO_SUGAR, 250);
   tr_set_colony_stock(col_b, CARGO_SUGAR, 0);
 
@@ -880,10 +881,17 @@ static int test_bug_repro_06_auto_route_overflows_colony_warehouse(void) {
 
   advance_trade_route(wagon, 0);
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 100,
+            "[PATCHED] smart unload capped at 100-ton warehouse capacity (zero spoilage!)");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 80,
+            "[PATCHED] wagon safely retained remaining 80 Sugar in hold");
+#else
   /* ORIGINAL BUG VERIFIED: unloaded straight past 100-ton cap to 180 without prompt or cap! */
   ASSERT_EQ(tr_spies.warehouse_prompts, 0, "[ORIGINAL BUG] no warehouse capacity check during auto route");
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 180,
             "[ORIGINAL BUG] colony stock overflowed to 180 (> 100 warehouse cap -> spoilage!)");
+#endif
   return 0;
 }
 
@@ -948,6 +956,171 @@ static int test_rebuild_nation_census_counts_units_ships_and_colonies(void) {
 }
 
 /* ============================================================================
+ * G. Extended Trade Routes & Suggest Route (COL_PATCH_TRADE_ROUTES_EXTENDED)
+ * ============================================================================ */
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+static int test_extended_64_routes_and_cross_boundary_delete(void) {
+  int16_t col_a, col_b, wagon, i, r_high;
+  int16_t sugar[1] = { CARGO_SUGAR };
+  char name[32];
+
+  tr_set_active_nation(3);
+  col_a = tr_add_colony("Plantation", 3, 20, 20, 4, 0);
+  col_b = tr_add_colony("Port Royal", 3, 22, 20, 4, 1);
+  tr_set_colony_stock(col_a, CARGO_SUGAR, 100);
+  tr_set_colony_stock(col_b, CARGO_SUGAR, 0);
+
+  /* Create 20 routes (> stock 12-route limit!) */
+  for (i = 0; i < 20; ++i) {
+    snprintf(name, sizeof(name), "Ext Route %d", (int)i);
+    int16_t r = tr_create_route(name, 0);
+    ASSERT_EQ(r, i, "created extended route index cleanly");
+    tr_add_stop(r, col_a, 0, 0, sugar, 1);
+    tr_add_stop(r, col_b, sugar, 1, 0, 0);
+  }
+  ASSERT_EQ(tr_get_route_count(), 20, "20 routes active (> stock 12 limit)");
+
+  /* Assign wagon to route 18 (lives in extended storage beyond DGROUP 0..11) */
+  r_high = 18;
+  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 20, 20);
+  tr_assign_unit_route(wagon, r_high, 0);
+  ASSERT_EQ(get_unit_field15_lo(wagon), 18, "unit remembers route index 18 (>15!)");
+
+  /* Delete route 10 -> shifts route 12 across the 11/12 DGROUP boundary and reindexes 18 -> 17 */
+  remove_route_record_and_reindex_units(10);
+  ASSERT_EQ(tr_get_route_count(), 19, "route count decremented 20 -> 19");
+  ASSERT_EQ(get_unit_field15_lo(wagon), 17, "wagon route index shifted 18 -> 17 across boundary");
+
+  /* Execute wagon on route 17: loads 100 Sugar at col_a, travels to col_b, delivers cleanly */
+  ASSERT_TRUE(tr_run_unit_until_stop_changes(wagon, 10) > 0, "wagon loaded at stop 0 on route 17");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 100, "wagon loaded 100 Sugar on route 17");
+  ASSERT_TRUE(tr_run_unit_until_stop_changes(wagon, 10) > 0, "wagon arrived and unloaded at stop 1");
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 100, "Port Royal received 100 Sugar from route 17");
+  return 0;
+}
+
+static int test_extended_16_commodities_per_stop(void) {
+  int16_t col_a, col_b, r, wagon, c;
+  int16_t all16[16];
+
+  tr_set_active_nation(3);
+  col_a = tr_add_colony("Mega Hub", 3, 20, 20, 4, 0);
+  col_b = tr_add_colony("Mega Outpost", 3, 21, 20, 4, 1);
+  for (c = 0; c < 16; ++c) {
+    all16[c] = c;
+    tr_set_colony_stock(col_a, c, 0);
+    tr_set_colony_stock(col_b, c, 0);
+  }
+  /* Only commodity #12 (Coats) and #15 (Muskets) are stocked — both sit past stock slot 5! */
+  tr_set_colony_stock(col_a, CARGO_COATS, 80);
+  tr_set_colony_stock(col_a, CARGO_MUSKETS, 70);
+
+  r = tr_create_route("All-16 Freight", 0);
+  tr_add_stop(r, col_a, 0, 0, all16, 16);
+  tr_add_stop(r, col_b, all16, 16, 0, 0);
+
+  select_trade_route_record(r);
+  select_trade_route_stop(0);
+  ASSERT_EQ(get_stop_cargo_count(1), 16, "stop 0 holds all 16 load commodities");
+  ASSERT_EQ(ovl18_get_stop_cargo_mask(1), 0xFFFFU, "full 16-bit load_mask set");
+  ASSERT_EQ(ovl18_get_stop_cargo_ext(1, 15), 15, "slot 15 is Muskets");
+
+  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 20, 20);
+  tr_assign_unit_route(wagon, r, 0);
+  advance_trade_route(wagon, 0);
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_COATS), 80, "loaded Coats from slot 12 (>6 cap)");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_MUSKETS), 70, "loaded Muskets from slot 15 (>6 cap)");
+
+  /* Next step moves 1 tile to (21,20) AND immediately unloads on arrival! */
+  Unit[wagon].moves_spent = 0;
+  advance_trade_route(wagon, 1);
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_COATS), 80, "unloaded Coats from slot 12 on arrival");
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_MUSKETS), 70, "unloaded Muskets from slot 15 on arrival");
+  return 0;
+}
+
+static int test_extended_smart_reserves_and_arrival_exchange(void) {
+  int16_t col_a, col_b, r, wagon;
+  int16_t essentials[3] = { CARGO_FOOD, CARGO_HORSES, CARGO_TOOLS };
+
+  tr_set_active_nation(3);
+  col_a = tr_add_colony("Farmstead", 3, 20, 20, 4, 0);
+  col_b = tr_add_colony("Frontier",  3, 21, 20, 4, 1);
+  /* Food=80 (surplus 30 above 50 reserve), Horses=50 (0 surplus), Tools=45 (surplus 25 above 20 reserve) */
+  tr_set_colony_stock(col_a, CARGO_FOOD, 80);
+  tr_set_colony_stock(col_a, CARGO_HORSES, 50);
+  tr_set_colony_stock(col_a, CARGO_TOOLS, 45);
+  tr_set_colony_stock(col_b, CARGO_FOOD, 0);
+  tr_set_colony_stock(col_b, CARGO_TOOLS, 0);
+
+  r = tr_create_route("Supply Line", 0);
+  tr_add_stop(r, col_a, 0, 0, essentials, 3);
+  tr_add_stop(r, col_b, essentials, 3, 0, 0);
+
+  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 20, 20);
+  tr_assign_unit_route(wagon, r, 0);
+  advance_trade_route(wagon, 0);
+  ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_FOOD), 50, "Food reserve (50) respected");
+  ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_HORSES), 50, "Horses reserve (50) respected");
+  ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_TOOLS), 20, "Tools reserve (20) respected");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_FOOD), 30, "loaded exact 30 Food surplus");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_TOOLS), 25, "loaded exact 25 Tools surplus");
+  ASSERT_EQ(get_unit_field15_hi(wagon), 1, "queued stop 1 immediately");
+
+  /* Single step moves wagon (20,20)->(21,20) AND immediately unloads at col_b (no idle turn!) */
+  Unit[wagon].moves_spent = 0;
+  advance_trade_route(wagon, 1);
+  ASSERT_EQ(Unit[wagon].x, 21, "wagon arrived at Frontier");
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_FOOD), 30, "unloaded Food immediately on arrival");
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_TOOLS), 25, "unloaded Tools immediately on arrival");
+  ASSERT_EQ(get_unit_field15_hi(wagon), 0, "stop advanced back to 0 on arrival turn");
+  return 0;
+}
+
+static int test_extended_suggest_route_factory_and_europe(void) {
+  int16_t col_farm, col_mill, r1, r2;
+  uint16_t load_mask, unload_mask;
+
+  tr_set_active_nation(3);
+  /* Clear any preexisting colonies from snapshot for clean test */
+  colony_count = 0;
+  col_farm = tr_add_colony("Cane Fields", 3, 20, 20, 4, 0); /* Inland Sugar producer */
+  col_mill = tr_add_colony("Rum Harbor",  3, 24, 20, 4, 1); /* Coastal Rum Factory + export port */
+  tr_set_colony_stock(col_farm, CARGO_SUGAR, 90);
+  tr_set_colony_stock(col_mill, CARGO_SUGAR, 10);
+  tr_set_colony_stock(col_mill, CARGO_RUM, 100);
+  /* Give Rum Harbor a Rum Factory (building bit 29) */
+  Colony[col_mill].buildings[29 >> 3] |= (uint8_t)(1U << (29 & 7));
+  tr_set_cargo_price(3, CARGO_RUM, 12);
+  tr_set_cargo_price(3, CARGO_SUGAR, 4);
+
+  /* 1st suggestion (land hint=0): should suggest Sugar feeder Cane Fields -> Rum Harbor! */
+  r1 = ovl18_suggest_trade_route(0);
+  ASSERT_TRUE(r1 >= 0, "Suggest Route created land factory-feed route");
+  ASSERT_EQ(tr_get_route_stop_dest(r1, 0), col_farm, "stop 0 is Cane Fields");
+  ASSERT_EQ(tr_get_route_stop_dest(r1, 1), col_mill, "stop 1 is Rum Harbor");
+  select_trade_route_record(r1);
+  select_trade_route_stop(0);
+  load_mask = ovl18_get_stop_cargo_mask(1);
+  ASSERT_TRUE((load_mask & (1U << CARGO_SUGAR)) != 0U, "loads Sugar at Cane Fields");
+  select_trade_route_stop(1);
+  unload_mask = ovl18_get_stop_cargo_mask(0);
+  ASSERT_TRUE((unload_mask & (1U << CARGO_SUGAR)) != 0U, "unloads Sugar at Rum Harbor");
+
+  /* 2nd suggestion (sea hint=1): should suggest Rum Harbor -> Europe export! */
+  r2 = ovl18_suggest_trade_route(1);
+  ASSERT_TRUE(r2 >= 0 && r2 != r1, "Suggest Route created distinct coastal->Europe sea route");
+  ASSERT_EQ(tr_get_route_stop_dest(r2, 0), col_mill, "sea stop 0 is coastal Rum Harbor");
+  ASSERT_EQ(tr_get_route_stop_dest(r2, 1), TR_DEST_EUROPE, "sea stop 1 is Europe");
+  select_trade_route_record(r2);
+  select_trade_route_stop(0);
+  load_mask = ovl18_get_stop_cargo_mask(1);
+  ASSERT_TRUE((load_mask & (1U << CARGO_RUM)) != 0U, "sea route loads high-value Rum for Europe");
+  return 0;
+}
+#endif
+
+/* ============================================================================
  * Main runner
  * ============================================================================ */
 int main(int argc, char **argv) {
@@ -993,6 +1166,14 @@ int main(int argc, char **argv) {
 
   /* F. Nation census */
   RUN_TEST(test_rebuild_nation_census_counts_units_ships_and_colonies);
+
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+  /* G. Extended Trade Routes & Suggest Route */
+  RUN_TEST(test_extended_64_routes_and_cross_boundary_delete);
+  RUN_TEST(test_extended_16_commodities_per_stop);
+  RUN_TEST(test_extended_smart_reserves_and_arrival_exchange);
+  RUN_TEST(test_extended_suggest_route_factory_and_europe);
+#endif
 
   printf("=== Summary: %d/%d passed (%d failed) ===\n",
          g_tests_passed, g_tests_run, g_tests_failed);

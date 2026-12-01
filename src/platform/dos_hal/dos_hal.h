@@ -53,12 +53,25 @@ void dos_hal_set_headless_seed(uint32_t seed);
 void dos_hal_set_seed_explicit(uint32_t seed);
 void dos_hal_set_key_delay_ms(int delay_ms);
 void dos_hal_set_sim_speed(int speed);
+void dos_hal_set_fast_ai(int enabled);
+int  dos_hal_get_fast_ai(void);
 int  dos_hal_set_record_keys(const char *path);
 void dos_hal_set_autoplay(int enabled);
 void dos_hal_set_snap_events(const char *dir, const char *indices_csv);
 
 /* Implemented in dos_native39_autoplay.c (read-only g_dos_ram observer -> UI-legal event). */
 int  native39_autoplay_decide_event(
+    int *out_kind, uint16_t *out_key,
+    uint16_t *out_x1, uint16_t *out_y1,
+    uint16_t *out_x2, uint16_t *out_y2);
+
+/* Per-unit automation modes (100% read-only observer + UI-legal inputs;
+ * mode: 1=Auto-Shuttle Europe (Ctrl+E), 2=Auto-Pioneer (Ctrl+P), 3=Auto-Explore (Ctrl+X)). */
+void native39_unit_auto_toggle(int mode);
+void native39_unit_auto_cancel_active(void);
+int  native39_unit_auto_count(void);
+const char *native39_unit_auto_active_label(void);
+int  native39_unit_auto_decide_event(
     int *out_kind, uint16_t *out_key,
     uint16_t *out_x1, uint16_t *out_y1,
     uint16_t *out_x2, uint16_t *out_y2);

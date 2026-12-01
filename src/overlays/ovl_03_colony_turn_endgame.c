@@ -3462,6 +3462,10 @@ count_ref_loop:
     uint16_t candidate_unit_type = colony_owner_index[unit_type_offset];
     unit_type = (int16_t)candidate_unit_type;
     if (candidate_unit_type != 6 && candidate_unit_type != 8 && candidate_unit_type != 11) goto count_ref_next;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
+    if (check_tile_is_ocean((uint16_t)ds_unit_x_get(unit_offset),
+                            (uint16_t)ds_unit_y_get(unit_offset)) != 0) goto count_ref_next;
+#endif
     /* @casm form=inc */ ++opposing_units;
   }
 count_ref_next:

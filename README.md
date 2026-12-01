@@ -25,16 +25,22 @@ make all
 # Run all 10 native game-logic, economy, market, combat, pathfinding, trade-route, fuzz, and full-game victory suites (ASan + UBSan)
 make test
 
-# Verify the 8 toggleable bugfix & QoL patches (-DCOL_PATCH_ALL) under ASan + UBSan
+# Verify all 11 toggleable bugfix & QoL patches (-DCOL_PATCH_ALL) under ASan + UBSan
 make test-patched
 
 # Build and run the full 37-module native SDL2 executable (zero hand-written renderer; links all 37 real 1994 modules)
 # Requires your own legally owned 1994 Colonization asset directory (containing .PAL/.SS/.PIK/GSOUND.COL/etc.)
 make native39
-./out/colonize_native39 /path/to/colonization/assets
-# Optional: build with all 8 toggleable patches enabled, or watch/record/take over from the live autoplayer
+./out/colonize_native39 --data-dir /path/to/colonization/assets
+
+# Build with all 11 community QoL & bugfix patches enabled (Fast AI, REF surrender fix, visited village badges, 64-route/16-item Trade Routes + Suggest Route)
+rm -f out/colonize_native39 out/native39/obj/*.o
 make native39 EXTRA_CFLAGS="-DCOL_PATCH_ALL"
-./out/colonize_native39 /path/to/colonization/assets --seed 1492 --autoplay --speed 4   # F12 toggles autoplay, any key/click takes over
+./out/colonize_native39 --data-dir /path/to/colonization/assets --fast-ai --speed 2
+
+# Watch the realistic multi-colony autoplayer or replay the Extended Trade Route + Suggest Route demo live (F12 pauses, any key/click takes over!)
+./out/colonize_native39 --data-dir /path/to/colonization/assets --seed 1492 --autoplay --fast-ai --speed 4
+./out/colonize_native39 --data-dir /path/to/colonization/assets --seed 1492 --keys-file tapes/native39_trade_demo.keys --fast-ai --speed 10 --key-delay 15
 
 # Watch the headless full-game autoplayer win Independence Victory from 1492 -> 1653 with bit-exact replay!
 make autoplayer
@@ -60,6 +66,21 @@ By default (no `COL_PATCH_*` macros defined), all modules preserve 100% stock 19
 - `COL_PATCH_COMBAT_PROMOTION_RANGE` (`ovl_16`) — Clamp `promotion_range >= 1` for Petty Criminals/Servants on high difficulty
 - `COL_PATCH_COMBAT_RNG_FAIR` (`ovl_16`) — Best-of-3 fair combat RNG (preserves 50/50 parity, reduces extreme upsets)
 - `COL_PATCH_PATHFINDING_PREFER_STRAIGHT` (`ovl_19`) — Prefer straight (N/E/S/W) over diagonal steps when total path cost ties
+- `COL_PATCH_REF_SURRENDER_DEADLOCK` (`ovl_03` + `ovl_06`) — Fix all 4 verified 1994 War of Independence REF surrender soft-locks (stuck Man-o-War warship restore, non-Atlantic/unlandable landing fallback, warship reserve leak on 300-unit cap failure, and ocean-stranded REF land units blocking victory)
+- `COL_PATCH_VISITED_VILLAGES_INFO` (`ovl_12` + `ovl_21` + `ovl_09`) — Remember visited native villages (using unused `Tribe.state` bit `0x80`), render a crisp gold/cyan visited badge on the 1994 map, and display retained taught skill & desired commodity in the sidebar
+- `COL_PATCH_TRADE_ROUTES_EXTENDED` (`seg001` + `ovl_08` + `ovl_18`, native host builds) — Expand Trade Routes from 12 → 64 slots and 6 → all 16 commodity types per stop, add warehouse-safe & reserve-respecting arrival/end-of-turn load/unload, and add a **Suggest** button / `Suggest Smart Route` menu option (auto-detecting raw-to-factory feeds, high-price coastal→Europe exports, and inland→port feeders)
+
+## `native39` Live Flags & Hotkeys
+
+All `native39` QoL controls are 100% read-only on `g_dos_ram[]` and drive the real 1994 engine using only UI-legal keyboard/mouse inputs:
+
+- `--fast-ai` — Skip AI/native turn animation delays and accelerate timer pumps during non-human turns (`| FastAI` shown in window title; live toggle **`Ctrl+F`** or **`Shift+F12`**)
+- **`F11`** — Toggle fullscreen
+- **`F12`** — Pause/resume `--keys-file` replay or toggle the live multi-colony autoplayer
+- **`Ctrl+E`** — Toggle **Auto-Shuttle Europe** for the active ship (loads colony exports, sails to High Seas → Europe, sells cargo, boards dock units, returns & unloads)
+- **`Ctrl+P`** — Toggle **Auto-Pioneer** for the active pioneer (clears forest, plows, and builds roads around your colonies until tools run out)
+- **`Ctrl+X`** — Toggle **Auto-Explore / Visit Villages** for the active scout/ship/explorer (prioritizes unvisited peaceful native villages and unexplored fog)
+- **Any manual key / mouse click** — Immediately hands control back to the player and cancels automation for the active unit
 
 ## Native Test Suites (All 9 Pass Under ASan + UBSan + `-O2`)
 

@@ -1021,6 +1021,46 @@ void draw_tribes_in_rectangle(int16_t x, int16_t y, int16_t width, int16_t heigh
     (render_tribe_tile(
         py, px, tribe_index, map_scale,
         map_surface.height, map_surface.stride, map_surface.offset, map_surface.segment));
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)) && !defined(__CASM__)
+    if (tribe_index >= 0 && tribe_index < 71 && (Tribe[tribe_index].state & 0x80U) != 0U) {
+      uint8_t *surf = dos_make_far_ptr(map_surface.segment, map_surface.offset);
+      int16_t stride = (int16_t)map_surface.stride;
+      int16_t sh = (int16_t)map_surface.height;
+      uint8_t st = Tribe[tribe_index].state;
+      uint8_t fill = ((st & 0x02U) != 0U && (st & 0x04U) == 0U) ? 11U : 14U;
+      if (surf && stride > 0 && sh > 0) {
+        if (tile_pixel_width >= 8 && tile_pixel_height >= 8) {
+          static const uint8_t badge[5][5] = {
+            {0, 1, 1, 1, 0},
+            {1, 2, 2, 2, 1},
+            {1, 2, 3, 2, 1},
+            {1, 2, 2, 2, 1},
+            {0, 1, 1, 1, 0}
+          };
+          int16_t bx = (int16_t)(px + tile_pixel_width - 6);
+          int16_t by = (int16_t)(py + 1);
+          int16_t rx, ry;
+          for (ry = 0; ry < 5; ++ry) {
+            int16_t dy = (int16_t)(by + ry);
+            if (dy < 0 || dy >= sh) continue;
+            for (rx = 0; rx < 5; ++rx) {
+              int16_t dx = (int16_t)(bx + rx);
+              uint8_t m = badge[ry][rx];
+              if (m == 0 || dx < 0 || dx >= stride) continue;
+              surf[(int32_t)dy * (int32_t)stride + (int32_t)dx] =
+                  (m == 1) ? 0U : ((m == 3) ? 15U : fill);
+            }
+          }
+        } else {
+          int16_t bx = (int16_t)(px + tile_pixel_width - 2);
+          int16_t by = (int16_t)(py + 1);
+          if (bx >= 0 && bx < stride && by >= 0 && by < sh) {
+            surf[(int32_t)by * (int32_t)stride + (int32_t)bx] = fill;
+          }
+        }
+      }
+    }
+#endif
   }
   next:
   tribe_ptr += 18;

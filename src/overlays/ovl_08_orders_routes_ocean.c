@@ -1323,6 +1323,9 @@ extern void route_select_stop(int16_t stop_index);
 #else
 extern void select_trade_route_stop(int16_t index);
 #define route_select_stop select_trade_route_stop
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+extern int16_t ovl18_get_stop_cargo_ext(int16_t load_column, int16_t index);
+#endif
 #endif
 #ifdef __CASM__
 /* @casm-stub addr=0x1368 seg=0x0000 cc=far-caller */
@@ -1422,6 +1425,13 @@ check_route_europe:
     goto return_route;
   }
   (/* @casm form=shared-call */ route_advance_goto_veneer(unit_index));
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  /* Smart end-of-turn/arrival exchange: if the unit just arrived at its route stop
+   * on this move, immediately unload/load and queue the next stop instead of idling a turn. */
+  if (unit_at_route_destination_veneer(unit_index, destination) != 0) {
+    goto unload_at_destination;
+  }
+#endif
   goto return_route;
 unload_at_destination:
   if (destination == ROUTE_EUROPE_DESTINATION) {
@@ -1441,6 +1451,23 @@ prepare_unloading:
   cargo_index = 0;
   /* @casm pad=nop */ goto scan_unload_cargo;
 unload_colony_cargo:
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  if (cargo != 0 && slot >= 0 && slot < 6) {
+    int16_t cap = get_difficulty_multiplier();
+    int16_t *stock_ptr = (int16_t *)(selected_colony_bytes + (cargo << 1) + 154);
+    int16_t room = (int16_t)(cap - *stock_ptr);
+    uint8_t *hold_ptr = ((uint8_t *)(void *)&Unit[unit_index]) + 0x10 + slot;
+    int16_t hold_qty = (int16_t)(*hold_ptr);
+    if (room <= 0) {
+      goto next_unload_cargo;
+    }
+    if (room < hold_qty) {
+      *stock_ptr = (int16_t)(*stock_ptr + room);
+      *hold_ptr = (uint8_t)(hold_qty - room);
+      goto next_unload_cargo;
+    }
+  }
+#endif
   (/* @casm order=rtl form=shared-call */ ovl_02_thunk_1594__far_191F_0594(unit_index, cargo, 0));
 repeat_unload_cargo:
   if (slot >= 0) goto find_route_cargo;
@@ -1449,7 +1476,11 @@ next_unload_cargo:
 scan_unload_cargo:
   value = count;
   if (cargo_index >= value) goto prepare_loading;
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  value = ovl18_get_stop_cargo_ext(0, cargo_index);
+#else
   value = order_route_cargo_at(cargo_index);
+#endif
   cargo = value;
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DOMESTIC_BOYCOTT)
   if (destination == ROUTE_EUROPE_DESTINATION) {
@@ -1478,7 +1509,11 @@ next_europe_cargo:
 scan_europe_cargo:
   value = count;
   /* @casm branch=near */ if (cargo_index >= value) goto advance_route_stop;
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  cargo = ovl18_get_stop_cargo_ext(1, cargo_index);
+#else
   cargo = order_route_cargo_at((cargo_index + 6));
+#endif
   (/* @casm order=rtl */ route_load_europe_cargo(unit_index, cargo, 1, 0));
   goto next_europe_cargo;
 prepare_colony_loading:
@@ -1501,9 +1536,13 @@ initialize_cargo_indices:
   cargo_index = 0;
   goto check_score_loop;
 score_route_cargo:
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  value = ovl18_get_stop_cargo_ext(1, cargo_index);
+#else
   value = cargo_index;
   value += 6;
   value = order_route_cargo_at(value);
+#endif
   cargo = value;
   {
     unit_offset = unit_index * UNIT_STRIDE;
@@ -1520,6 +1559,10 @@ score_route_cargo:
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_SCORE_OVERFLOW)
   {
     int16_t stock = *(int16_t *)(colony_bytes + cached_si + 154);
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+    int16_t reserve = (cargo == 0) ? 50 : ((cargo == 8) ? 50 : ((cargo == 14) ? 20 : 0));
+    stock = (int16_t)(stock - reserve);
+#endif
     if (stock <= 0 || value <= 0) {
       value = 0;
     } else if (stock >= (int16_t)(32767 / value)) {
@@ -1539,7 +1582,19 @@ check_score_loop:
   sort_route_cargo(16, scores, cargo_order);
   load_more = 0;
   if (scores[15] != 0) {
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+    cargo = (int16_t)((uint16_t)cargo_order[15]);
+    {
+      int16_t reserve = (cargo == 0) ? 50 : ((cargo == 8) ? 50 : ((cargo == 14) ? 20 : 0));
+      int16_t *stock_ptr = (int16_t *)(selected_colony_bytes + (cargo << 1) + 154);
+      int16_t hold_back = (reserve > 0 && *stock_ptr >= reserve) ? reserve : 0;
+      if (hold_back > 0) *stock_ptr = (int16_t)(*stock_ptr - hold_back);
+      value = ovl_02_thunk_17F8__far_191F_07F8(unit_index, cargo, 1, 0);
+      if (hold_back > 0) *stock_ptr = (int16_t)(*stock_ptr + hold_back);
+    }
+#else
     value = (/* @casm order=rtl */ ovl_02_thunk_17F8__far_191F_07F8(unit_index, (cargo = ((uint16_t)cargo_order[15])), 1, 0));
+#endif
     value = ((uint16_t)value < 1);
     load_more = value;
   }

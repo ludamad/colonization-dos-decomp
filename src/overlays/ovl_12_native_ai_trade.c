@@ -486,6 +486,40 @@ extern uint8_t ovl12_cargo_name_bytes[];
 #define ovl12_cargo_name_bytes (((uint8_t *)(void *)(g_dos_ds + 0x97C0)))
 #endif
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)
+#define TRIBE_STATE_FLAG_VISITED 0x80U
+#ifndef __CASM__
+int8_t col_patch_village_skill[72];
+int8_t col_patch_village_wants[72];
+uint16_t col_patch_village_xy[72];
+static uint8_t col_patch_village_init = 0;
+
+void col_patch_record_village_visit(int16_t village_idx, int16_t skill, int16_t wants) {
+  int i;
+  if (!col_patch_village_init) {
+    for (i = 0; i < 72; ++i) {
+      col_patch_village_skill[i] = -1;
+      col_patch_village_wants[i] = -1;
+      col_patch_village_xy[i] = 0xFFFFU;
+    }
+    col_patch_village_init = 1;
+  }
+  if (village_idx < 0 || village_idx >= 72) return;
+  Tribe[village_idx].state |= TRIBE_STATE_FLAG_VISITED;
+  {
+    uint16_t xy = (uint16_t)(((uint16_t)Tribe[village_idx].x << 8) | (uint16_t)Tribe[village_idx].y);
+    if (col_patch_village_xy[village_idx] != xy) {
+      col_patch_village_xy[village_idx] = xy;
+      col_patch_village_skill[village_idx] = -1;
+      col_patch_village_wants[village_idx] = -1;
+    }
+  }
+  if (skill >= 0 && skill < 32) col_patch_village_skill[village_idx] = (int8_t)skill;
+  if (wants >= 0 && wants < 16) col_patch_village_wants[village_idx] = (int8_t)wants;
+}
+#endif
+#endif
+
 /* ovl_12_thunk_2410: ; resident image 0x1A600; target 0000:0000 */
 
 /* Calculate the population ceiling from native technology and capital status. */
@@ -3763,6 +3797,12 @@ sort_village_demand:
     (/* @casm order=rtl */ vt_sort_words(16, (uint16_t)0x9e58, dos_get_ds(), casm_ptr_to_ds16(order_address), dos_get_ss()));
   }
   a = (int8_t)sorted_buy_idx[15];
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)
+  current_tribe->state |= TRIBE_STATE_FLAG_VISITED;
+#ifndef __CASM__
+  col_patch_record_village_visit(ovl12_current_tribe_index, -1, a);
+#endif
+#endif
   b = a;
   b <<= 1;
   (/* @casm order=rtl */ turn_overlay_set_nation_palette(1, *(int16_t *)(ovl12_cargo_name_bytes + b)));
@@ -4701,6 +4741,14 @@ neighbour_test:
   skill = 8;
 teach:
   call_palette_update(ovl12_rng_seed_word);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)
+  if (is_human != 0) {
+    current_tribe->state |= TRIBE_STATE_FLAG_VISITED;
+#ifndef __CASM__
+    col_patch_record_village_visit(ovl12_current_tribe_index, skill, -1);
+#endif
+  }
+#endif
   /* @casm branch=near */ if (query_only != 0) goto done;
   old_profession = (int8_t)Unit[unit_index].profession;
   draw_related_18628(0, get_type_value_a_cached(tribe_nation));
@@ -4885,6 +4933,12 @@ sort_chief_trade_cargo:
   (/* @casm order=rtl */ turn_overlay_set_nation_palette(0, *(int16_t *)(ovl12_profession_plural_name_bytes + b)));
   {
     /* @casm loc=bl */ uint8_t cargo = cargo_order[15];
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)
+    current_tribe->state |= TRIBE_STATE_FLAG_VISITED;
+#ifndef __CASM__
+    col_patch_record_village_visit(ovl12_current_tribe_index, skill, (int16_t)cargo);
+#endif
+#endif
     b = cargo;
   }
   b <<= 1;
@@ -5694,6 +5748,12 @@ type_dispatch:
     default: goto check_ai_training_status;
   }
 prepare_visit_dialog:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)
+  current_tribe->state |= TRIBE_STATE_FLAG_VISITED;
+#ifndef __CASM__
+  col_patch_record_village_visit(colony, -1, -1);
+#endif
+#endif
   dispatch_flag_action(7);
   b = (int16_t)current_colony_row_ptr;
   {

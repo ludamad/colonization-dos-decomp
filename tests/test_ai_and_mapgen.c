@@ -209,6 +209,36 @@ int main(void) {
 #endif
   }
 
+  /* 9. Real ovl_12 visited native village memory test (COL_PATCH_VISITED_VILLAGES_INFO) */
+  {
+    extern int16_t ovl12_visit_native_chief(int16_t unit_index, int16_t nation_index, int16_t tribe_nation);
+    check(tribe_count > 0, "at least one native village exists for visit memory test");
+    Tribe[0].state &= (uint8_t)~0x80U;
+    tr_set_player_control(3, 0); /* Nation 3 is human */
+    int16_t scout = create_unit(5, 3, Tribe[0].x, Tribe[0].y); /* Human Scout */
+    check(scout >= 0, "created human scout for native village visit");
+    Unit[scout].profession = 22; /* Seasoned Scout */
+    set_colony_by_route(0);
+    ovl12_visit_native_chief(scout, 3, (int16_t)Tribe[0].nation);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_VISITED_VILLAGES_INFO)
+    {
+      extern int8_t col_patch_village_skill[72];
+      extern int8_t col_patch_village_wants[72];
+      check((Tribe[0].state & 0x80U) != 0U,
+            "[PATCHED] visiting village sets Tribe.state bit 0x80 (VISITED)");
+      check(col_patch_village_skill[0] >= 0 && col_patch_village_skill[0] < 29,
+            "[PATCHED] village taught specialty skill remembered cleanly");
+      check(col_patch_village_wants[0] >= 0 && col_patch_village_wants[0] < 16,
+            "[PATCHED] village desired trade commodity remembered cleanly");
+      printf("  [OK] ovl_12 visited village memory: state=0x%02X skill=%d wants=%d\n",
+             (unsigned)Tribe[0].state, (int)col_patch_village_skill[0], (int)col_patch_village_wants[0]);
+    }
+#else
+    check((Tribe[0].state & 0x80U) == 0U,
+          "[STOCK] Tribe.state bit 0x80 remains clear when patch is disabled");
+#endif
+  }
+
   printf("PASS: 16-module full-link AI & mapgen integration test succeeded!\n");
   return 0;
 }

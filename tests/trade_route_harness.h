@@ -33,7 +33,11 @@
 #define TR_UNIT_MAN_O_WAR    18
 
 #define TR_DEST_EUROPE       999 /* 0x3E7 */
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+#define TR_MAX_ROUTES        64
+#else
 #define TR_MAX_ROUTES        12
+#endif
 
 /* Real decompiled functions from ovl_03.c (colony turn, founding, endgame) */
 extern void ovl03_process_colony_turn(int16_t colony);
@@ -100,6 +104,15 @@ extern void set_stop_cargo_type(int16_t cargo_slot, int16_t cargo);
 extern void set_stop_colony(int16_t colony);
 extern void remove_trade_route_stop(int16_t index);
 extern void remove_route_record_and_reindex_units(int16_t removed);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+extern void ovl18_reset_ext_routes(void);
+extern int16_t ovl18_get_stop_cargo_ext(int16_t load_column, int16_t index);
+extern void ovl18_set_stop_cargo_ext(int16_t load_column, int16_t index, int16_t cargo);
+extern uint16_t ovl18_get_stop_cargo_mask(int16_t load_column);
+extern void ovl18_set_stop_cargo_mask(int16_t load_column, uint16_t mask);
+extern int16_t ovl18_suggest_trade_route(int16_t transport_hint);
+extern int16_t ovl18_suggest_into_current_route(void);
+#endif
 
 /* Cargo hold helpers (faithful seg002.c implementations) */
 extern int16_t calc_colony_slot_score(int16_t unit_idx, int16_t cargo_type, int16_t *out_space);

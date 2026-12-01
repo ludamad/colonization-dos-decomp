@@ -2784,6 +2784,12 @@ capacity_full:
     }
   }
 return_unit:
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  if (new_unit >= 0 && new_unit < 300) {
+    extern int8_t col_patch_unit_route[300];
+    col_patch_unit_route[new_unit] = -1;
+  }
+#endif
   return new_unit;
 }
 
@@ -2852,6 +2858,18 @@ int16_t delete_unit_from_array(int16_t unit_index)
     removed_index = unit_index;
   }
 decrement_count:
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  {
+    extern int8_t col_patch_unit_route[300];
+    int16_t k;
+    for (k = unit_index; k + 1 < (int16_t)unit_count && k + 1 < 300; ++k) {
+      col_patch_unit_route[k] = col_patch_unit_route[k + 1];
+    }
+    if ((int16_t)unit_count > 0 && (int16_t)unit_count <= 300) {
+      col_patch_unit_route[unit_count - 1] = -1;
+    }
+  }
+#endif
   {
     /* @casm loc=cx form=sub-zero */ int16_t zero_cx = 0;
     /* @casm loc=ax */ int16_t new_count = (int16_t)unit_count;
@@ -3577,9 +3595,30 @@ int16_t remove_all_units_in_chain(int16_t chain_head)
   #endif
 }
 
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+int8_t col_patch_unit_route[300];
+static uint8_t col_patch_unit_route_inited = 0;
+
+static void col_patch_unit_route_ensure(void) {
+  int i;
+  if (col_patch_unit_route_inited) return;
+  for (i = 0; i < 300; ++i) col_patch_unit_route[i] = -1;
+  col_patch_unit_route_inited = 1;
+}
+#endif
+
 /* ── get_unit_field15_lo.casm ─────────────────────────────────────────────── */
 /* @casm-func addr=0x051D4 size=16 note="Returns low nibble of Unit[unit_index].profession (at 0x315B)." */
 int16_t get_unit_field15_lo(int16_t unit_index) {
+#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
+  col_patch_unit_route_ensure();
+  if (unit_index >= 0 && unit_index < 300) {
+    int8_t r = col_patch_unit_route[unit_index];
+    if (r >= 0 && ((uint8_t)r & 15U) == (Unit[unit_index].profession & 15U)) {
+      return (int16_t)r;
+    }
+  }
+#endif
   return Unit[unit_index].profession & 15;
 }
 
@@ -3595,6 +3634,10 @@ int16_t set_unit_field15_lo(int16_t unit_index, int16_t value)
   int16_t unit = unit_index;
 #ifndef __CASM__
   if (unit >= 0 && (uint16_t)unit < 300U) {
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
+  col_patch_unit_route_ensure();
+  col_patch_unit_route[unit] = (value >= 0 && value < 64) ? (int8_t)value : -1;
+#endif
 #endif
   /* @casm loc=al */
   uint8_t delta = (/* @casm form=imul loc=bx */ Unit[unit]).profession;
