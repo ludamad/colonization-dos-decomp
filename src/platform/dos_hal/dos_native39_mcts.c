@@ -1,0 +1,1143 @@
+/* Fair, Multi-Core POSIX fork() Monte Carlo Lookahead Engine (--lookahead)
+ * for the real 37-module 1994 Sid Meier's Colonization native engine.
+ *
+ * Key properties:
+ *   - Runs in --headless --no-audio mode (no Cocoa/SDL2/CoreAudio initialized),
+ *     so POSIX fork() snapshots the exact 1 MiB virtual DOS RAM (g_dos_ram[]),
+ *     C globals, and 37-module call stack in ~0.2 ms via copy-on-write.
+ *   - Strictly FAIR (ZERO RNG exploitation): every forked rollout child
+ *     immediately re-seeds the 1994 CRT LCG (crt_srand_and_rand), host rand(),
+ *     and BIOS tick counter via dos_hal_reseed_rollout() with an independent
+ *     rollout seed: (decision_id * 131 + candidate_idx * 17 + rollout_k * 997) ^ 0x5A3Cu.
+ *   - Strictly read-only on g_dos_ram[] / g_dos_ds[]: emits ONLY UI-legal BIOS
+ *     keys and INT 33h mouse events.
+ *   - Heuristic-pruned macro-action branching at 5 strategic branch points:
+ *       A. FOUND_SITE / LANDFALL (Colony #1, #2, #3 site selection)
+ *       B. EXPAND_VS_JOIN        (Colonist join vs found 2nd/3rd colony)
+ *       C. COMBAT_POSTURE        (Fortify vs Sortie vs Reinforce)
+ *       D. EUROPE_BUY            (Artillery vs Recruit vs Ship vs Save gold)
+ *       E. DECLARE_INDEP         (Declare Independence NOW vs Wait 15 turns)
+ *   - Pure intrinsic Colonization victory & empire leaf evaluator (no hand-coded
+ *     "avoid native villages" heuristics).
+ */
+#include "dos_native39_ai.h"
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define MCTS_MAX_CANDS 4
+#define MCTS_MAX_PROCS 8
+
+typedef struct {
+    double   score;
+    int      terminal; /* 0=horizon, 1=victory, -1=defeat/abort */
+    uint16_t end_turn;
+    uint16_t end_year;
+    int      colonies;
+    int      total_pop;
+} MctsRolloutResult;
+
+/* ── Configuration & Runtime State ──────────────────────────────────────── */
+static int s_mcts_enabled = 0;
+static int s_mcts_horizon = 25;
+static int s_mcts_rollouts = 3;
+static int s_mcts_decision_id = 0;
+
+/* Child rollout state (only active inside forked children) */
+static int s_mcts_in_child = 0;
+static int s_mcts_child_pipe_fd = -1;
+static int s_mcts_child_nation = 0;
+static int s_mcts_target_turn = 0;
+static int s_mcts_child_steps = 0;
+static int s_mcts_child_max_steps = 0;
+static uint32_t s_playout_rng = 0x12345678u;
+
+/* Persistent macro & cooldown state (copied into children on fork, reset/applied per candidate) */
+static Native39Macro s_unit_macro;
+static int s_combat_posture = 0;       /* 0=default, 1=fortify, 2=sortie, 3=reinforce */
+static int s_combat_posture_until = -1;
+static int s_eu_buy_override = -1;     /* -1=default, 0=art, 1=recruit, 2=caravel, 3=merch, 4=save */
+static int s_wait_indep_until = 0;
+
+static int s_last_landfall_turn = -99;
+static int s_last_found_turn = -99;
+static int s_last_expand_turn = -99;
+static int s_last_combat_turn = -99;
+static int s_last_eu_turn = -99;
+static int s_last_indep_turn = -99;
+
+/* ── Public Configuration & Query API ───────────────────────────────────── */
+void native39_mcts_configure(int enabled, int horizon_turns, int rollouts) {
+    s_mcts_enabled = enabled ? 1 : 0;
+    if (horizon_turns < 5) horizon_turns = 5;
+    if (horizon_turns > 80) horizon_turns = 80;
+    if (rollouts < 1) rollouts = 1;
+    if (rollouts > 12) rollouts = 12;
+    s_mcts_horizon = horizon_turns;
+    s_mcts_rollouts = rollouts;
+    memset(&s_unit_macro, 0, sizeof(s_unit_macro));
+    if (s_mcts_enabled) {
+        fprintf(stderr, "[mcts] Enabled fair multi-core fork() lookahead (horizon=%d turns, rollouts=%d/candidate)\n",
+                s_mcts_horizon, s_mcts_rollouts);
+    }
+}
+
+int native39_mcts_is_enabled(void) {
+    return s_mcts_enabled;
+}
+
+int native39_mcts_is_rollout_child(void) {
+    return s_mcts_in_child;
+}
+
+uint32_t native39_mcts_playout_rand(void) {
+    uint32_t x = s_playout_rng;
+    if (x == 0u) x = 0x9E3779B9u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    s_playout_rng = x;
+    return x;
+}
+
+int native39_mcts_indep_wait_until(void) {
+    return s_wait_indep_until;
+}
+
+int native39_mcts_europe_buy_override(void) {
+    return s_eu_buy_override;
+}
+
+void native39_mcts_clear_europe_buy_override(void) {
+    s_eu_buy_override = -1;
+}
+
+int native39_mcts_combat_posture(void) {
+    return s_combat_posture;
+}
+
+/* ── Intrinsic Game-Objective Leaf Evaluator ──────────────────────────────
+ * Pure Colonization victory & empire metrics — ZERO hand-coded village rules!
+ */
+static MctsRolloutResult mcts_evaluate_leaf(int nation) {
+    MctsRolloutResult r;
+    uint16_t year = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Au);
+    uint16_t turn = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
+    uint16_t unit_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    uint16_t col_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+    uint16_t rebel_pct = n39_rd16(g_dos_ds + DS_REBEL_PCT);
+    int16_t king_nation = n39_rd16s(g_dos_ds + DS_KING_NATION);
+    uint16_t endgame_active = n39_rd16(g_dos_ds + DS_ENDGAME_ACTIVE);
+    int indep_win = (n39_rd16(g_dos_ds + DS_INDEP_PENDING) != 0u) ||
+                    ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x08u) != 0u);
+    int indep_war = ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x01u) != 0u);
+    const uint8_t *nat_rec = g_dos_ds + DS_NATIONS_BASE + (uint32_t)nation * NATION_STRIDE;
+    int32_t gold = n39_rd32s(nat_rec + 0x2Au);
+    int fathers = (int)nat_rec[0x14u];
+    uint8_t eu_xy = (uint8_t)(nation - 20);
+
+    int total_pop = 0;
+    int my_cols = 0;
+    int fort_cnt = 0;
+    int stockade_cnt = 0;
+    int my_mil = 0;
+    int my_art = 0;
+    int enemies_near_cols = 0;
+    int ref_map_units = 0;
+    int ref_reserves = 0;
+    int col_xs[50], col_ys[50];
+    int i, ci;
+    double score = 0.0;
+
+    memset(&r, 0, sizeof(r));
+    r.end_turn = turn;
+    r.end_year = year;
+
+    if (col_count > 50u) col_count = 50u;
+    for (ci = 0; ci < (int)col_count; ++ci) {
+        const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci * COLONY_STRIDE;
+        int pop = (int8_t)c[0x1F];
+        if (pop > 0 && (int)c[0x1A] == nation) {
+            col_xs[my_cols] = (int)c[0x00];
+            col_ys[my_cols] = (int)c[0x01];
+            my_cols++;
+            total_pop += pop;
+            if ((c[0x84u] & 0x06u) != 0u) fort_cnt++;
+            else if ((c[0x84u] & 0x01u) != 0u) stockade_cnt++;
+        }
+    }
+
+    if (unit_count > 300u) unit_count = 300u;
+    for (i = 0; i < (int)unit_count; ++i) {
+        const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+        int uo = (int)(u[3] & 0x0Fu);
+        if (uo == nation) {
+            if (n39_is_military_type(u[2]) && (u[0] != eu_xy || u[1] != eu_xy)) {
+                my_mil++;
+                if (u[2] == 11u) my_art++;
+            }
+        } else if (n39_is_hostile_unit(u, nation, indep_war, king_nation)) {
+            int ux = (int)u[0], uy = (int)u[1];
+            for (ci = 0; ci < my_cols; ++ci) {
+                int dx = abs(ux - col_xs[ci]);
+                int dy = abs(uy - col_ys[ci]);
+                if ((dx > dy ? dx : dy) <= 4) {
+                    enemies_near_cols++;
+                    break;
+                }
+            }
+            if (indep_war && king_nation >= 0 && uo == (int)king_nation && !n39_is_ship_type(u[2])) {
+                ref_map_units++;
+            }
+        }
+    }
+
+    ref_reserves = (int)n39_rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
+                   (int)n39_rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
+                   (int)n39_rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+    if (ref_reserves < 0) ref_reserves = 0;
+
+    if (indep_win) {
+        score += 100000.0;
+        r.terminal = 1;
+    } else if (endgame_active == 0u) {
+        score -= 50000.0;
+        r.terminal = -1;
+    }
+
+    score += 180.0 * (double)total_pop;
+    score += 350.0 * (double)my_cols;
+    score += 140.0 * (double)my_mil + 60.0 * (double)my_art;
+    score += 250.0 * (double)fathers;
+    score += 12.0 * (double)rebel_pct;
+    score += 0.15 * (double)gold;
+    score += 120.0 * (double)fort_cnt + 60.0 * (double)stockade_cnt;
+    score -= 220.0 * (double)enemies_near_cols;
+
+    /* Offset REF reserve penalty by baseline +8800 (22 * 400) so pre-war scores
+     * stay clean positive numbers while preserving exact -400*ref_reserves and
+     * penalizing active invading ref_map_units (-450 each) so merely unloading
+     * REF onto the map NEVER creates a phantom bonus — ONLY killing REF units
+     * or winning Independence increases score! */
+    if (indep_war) {
+        score += 8800.0 - 400.0 * (double)ref_reserves - 450.0 * (double)ref_map_units;
+    } else {
+        score += 8800.0 - 400.0 * (double)ref_reserves;
+    }
+
+    r.score = score;
+    r.colonies = my_cols;
+    r.total_pop = total_pop;
+    return r;
+}
+
+static void mcts_child_finish_and_exit(int forced_terminal) {
+    if (s_mcts_child_pipe_fd >= 0) {
+        MctsRolloutResult res = mcts_evaluate_leaf(s_mcts_child_nation);
+        if (forced_terminal != 0 && res.terminal == 0) {
+            res.terminal = forced_terminal;
+        }
+        ssize_t nw = write(s_mcts_child_pipe_fd, &res, sizeof(res));
+        (void)nw;
+        close(s_mcts_child_pipe_fd);
+        s_mcts_child_pipe_fd = -1;
+    }
+    _exit(0);
+}
+
+static void mcts_child_exit_hook(int exit_code) {
+    (void)exit_code;
+    mcts_child_finish_and_exit(0);
+}
+
+static void mcts_child_alarm_handler(int sig) {
+    (void)sig;
+    mcts_child_finish_and_exit(0);
+}
+
+/* ── Compass Direction Helper for Clean Candidate Labels ────────────────── */
+static const char *compass_dir(int dx, int dy) {
+    if (dx == 0 && dy == 0) return "here";
+    if (dy < 0 && abs(dy) >= abs(dx) * 2) return "N";
+    if (dy > 0 && abs(dy) >= abs(dx) * 2) return "S";
+    if (dx < 0 && abs(dx) >= abs(dy) * 2) return "W";
+    if (dx > 0 && abs(dx) >= abs(dy) * 2) return "E";
+    if (dx < 0 && dy < 0) return "NW";
+    if (dx > 0 && dy < 0) return "NE";
+    if (dx < 0 && dy > 0) return "SW";
+    return "SE";
+}
+
+/* ── Candidate Generation via Read-Only Land BFS (ZERO Village Rules!) ──── */
+typedef struct {
+    int x, y, dist, site_score;
+} ReachableSite;
+
+/* True Atlantic/open-ocean harbor check via read-only ocean BFS (excludes inland lakes!) */
+static int tile_has_open_sea(const uint8_t *terr, int w, int h, int x, int y) {
+    static const int dirs[8][2] = {
+        {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}
+    };
+    int16_t qx[1024], qy[1024];
+    uint8_t vis[128 * 128];
+    int head = 0, tail = 0, dx, dy, i;
+    if (!terr || w <= 0 || h <= 0 || w * h > (int)sizeof(vis)) return 0;
+    memset(vis, 0, (size_t)(w * h));
+    for (dy = -1; dy <= 1; ++dy) {
+        for (dx = -1; dx <= 1; ++dx) {
+            int nx = x + dx, ny = y + dy;
+            if (!dx && !dy) continue;
+            if (n39_tile_is_ocean(terr, w, h, nx, ny)) {
+                if (n39_is_high_seas_tile(terr[ny * w + nx])) return 1;
+                if (!vis[ny * w + nx] && tail < 1024) {
+                    vis[ny * w + nx] = 1;
+                    qx[tail] = (int16_t)nx;
+                    qy[tail] = (int16_t)ny;
+                    tail++;
+                }
+            }
+        }
+    }
+    while (head < tail) {
+        int cx = qx[head], cy = qy[head];
+        head++;
+        for (i = 0; i < 8; ++i) {
+            int nx = cx + dirs[i][0], ny = cy + dirs[i][1];
+            if (!n39_tile_is_ocean(terr, w, h, nx, ny)) continue;
+            if (n39_is_high_seas_tile(terr[ny * w + nx])) return 1;
+            if (!vis[ny * w + nx] && tail < 1024) {
+                vis[ny * w + nx] = 1;
+                qx[tail] = (int16_t)nx;
+                qy[tail] = (int16_t)ny;
+                tail++;
+            }
+        }
+    }
+    return 0;
+}
+
+static int collect_reachable_sites(const uint8_t *terr, int w, int h,
+                                   int sx, int sy, int min_dist, int max_dist,
+                                   int min_col_dist, int require_coast, int nation,
+                                   ReachableSite *out, int max_out) {
+    static const int dirs[8][2] = {
+        {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}
+    };
+    int16_t qx[512], qy[512], qd[512];
+    uint8_t vis[128 * 128];
+    int head = 0, tail = 0, n = 0, i;
+    if (!terr || w <= 0 || h <= 0 || w * h > (int)sizeof(vis)) return 0;
+    memset(vis, 0, (size_t)(w * h));
+    vis[sy * w + sx] = 1;
+    qx[tail] = (int16_t)sx;
+    qy[tail] = (int16_t)sy;
+    qd[tail] = 0;
+    tail++;
+
+    while (head < tail) {
+        int cx = qx[head], cy = qy[head], cd = qd[head];
+        head++;
+        if (cd >= min_dist && cd <= max_dist) {
+            int sc = n39_score_colony_site(terr, w, h, cx, cy, nation);
+            if (sc >= 10 &&
+                (!require_coast || tile_has_open_sea(terr, w, h, cx, cy)) &&
+                n39_nearest_colony_dist(cx, cy, -1, NULL, NULL) >= min_col_dist) {
+                if (n < max_out) {
+                    out[n].x = cx;
+                    out[n].y = cy;
+                    out[n].dist = cd;
+                    out[n].site_score = sc;
+                    n++;
+                }
+            }
+        }
+        if (cd >= max_dist) continue;
+        for (i = 0; i < 8 && tail < 512; ++i) {
+            int nx = cx + dirs[i][0], ny = cy + dirs[i][1];
+            if (!n39_tile_is_land(terr, w, h, nx, ny)) continue;
+            if ((terr[ny * w + nx] & 0x1Fu) == 0x18u) continue;
+            if (vis[ny * w + nx]) continue;
+            if (n39_foreign_unit_or_tribe_at(nx, ny, nation)) continue;
+            vis[ny * w + nx] = 1;
+            qx[tail] = (int16_t)nx;
+            qy[tail] = (int16_t)ny;
+            qd[tail] = (int16_t)(cd + 1);
+            tail++;
+        }
+    }
+    return n;
+}
+
+/* Pick up to max_pick spatially distinct sites (at least sep tiles apart) */
+static int pick_diverse_sites(const ReachableSite *sites, int n_sites,
+                              int ux, int uy, int sep,
+                              ReachableSite *picked, int max_pick) {
+    int chosen = 0, iter;
+    for (iter = 0; iter < max_pick; ++iter) {
+        int best_i = -1, best_val = -99999, i, j;
+        for (i = 0; i < n_sites; ++i) {
+            int too_close = 0;
+            for (j = 0; j < chosen; ++j) {
+                int dx = abs(sites[i].x - picked[j].x);
+                int dy = abs(sites[i].y - picked[j].y);
+                if ((dx > dy ? dx : dy) < sep) { too_close = 1; break; }
+            }
+            if (too_close) continue;
+            /* Prefer high terrain quality and reasonable travel distance */
+            {
+                int val = sites[i].site_score - sites[i].dist * 2;
+                if (iter > 0) {
+                    /* Reward angular / spatial diversity from previous picks */
+                    int min_d = 999;
+                    for (j = 0; j < chosen; ++j) {
+                        int d = abs(sites[i].x - picked[j].x) + abs(sites[i].y - picked[j].y);
+                        if (d < min_d) min_d = d;
+                    }
+                    val += (min_d > 8 ? 8 : min_d) * 3;
+                } else {
+                    (void)ux; (void)uy;
+                }
+                if (val > best_val) {
+                    best_val = val;
+                    best_i = i;
+                }
+            }
+        }
+        if (best_i < 0) break;
+        picked[chosen++] = sites[best_i];
+    }
+    return chosen;
+}
+
+/* ── Multi-Core Parallel POSIX fork() Rollout Orchestrator ──────────────── */
+typedef struct {
+    pid_t pid;
+    int   read_fd;
+    int   cand_idx;
+    int   rollout_k;
+} ActiveChild;
+
+static int mcts_run_parallel_branch(
+    const char *branch_name,
+    uint16_t year, uint16_t turn, int nation,
+    const Native39Macro *cands, int n_cands,
+    int horizon_override,
+    int *out_is_child)
+{
+    int dec_id = ++s_mcts_decision_id;
+    int eff_horizon = (horizon_override > 0) ? horizon_override : s_mcts_horizon;
+    int total_jobs = n_cands * s_mcts_rollouts;
+    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+    int max_procs = (int)(ncpu > 0 ? ncpu : 4);
+    ActiveChild active[MCTS_MAX_PROCS];
+    int active_cnt = 0;
+    int next_job = 0;
+    double score_sum[MCTS_MAX_CANDS];
+    int score_cnt[MCTS_MAX_CANDS];
+    int wins_cnt[MCTS_MAX_CANDS];
+    int i, best_c = 0;
+
+    if (max_procs < 2) max_procs = 2;
+    if (max_procs > MCTS_MAX_PROCS) max_procs = MCTS_MAX_PROCS;
+    if (out_is_child) *out_is_child = 0;
+
+    for (i = 0; i < MCTS_MAX_CANDS; ++i) {
+        score_sum[i] = 0.0;
+        score_cnt[i] = 0;
+        wins_cnt[i] = 0;
+    }
+
+    /* CRITICAL: flush all stdio (including --record-keys file) before fork()! */
+    fflush(NULL);
+
+    while (next_job < total_jobs || active_cnt > 0) {
+        while (active_cnt < max_procs && next_job < total_jobs) {
+            int cidx = next_job / s_mcts_rollouts;
+            int rk = next_job % s_mcts_rollouts;
+            int pfd[2];
+            pid_t pid;
+            next_job++;
+
+            if (pipe(pfd) != 0) {
+                continue;
+            }
+            pid = fork();
+            if (pid < 0) {
+                close(pfd[0]);
+                close(pfd[1]);
+                continue;
+            }
+            if (pid == 0) {
+                /* ── CHILD PROCESS ── */
+                uint32_t rollout_seed = (((uint32_t)dec_id * 131u) +
+                                         ((uint32_t)cidx * 17u) +
+                                         ((uint32_t)rk * 997u)) ^ 0x5A3Cu;
+                int j;
+                close(pfd[0]);
+                for (j = 0; j < active_cnt; ++j) {
+                    if (active[j].read_fd >= 0) close(active[j].read_fd);
+                }
+
+                /* Isolate child from parent recording, DOS file offsets, and disk writes */
+                dos_hal_disable_recording_in_child();
+                dos_hal_set_child_exit_hook(mcts_child_exit_hook);
+                signal(SIGALRM, mcts_child_alarm_handler);
+                alarm(15);
+
+                /* Strictly FAIR independent RNG re-seed (ZERO RNG exploitation!) */
+                dos_hal_reseed_rollout(rollout_seed);
+
+                s_mcts_in_child = 1;
+                s_mcts_child_pipe_fd = pfd[1];
+                s_mcts_child_nation = nation;
+                s_mcts_target_turn = (int)turn + eff_horizon;
+                s_mcts_child_steps = 0;
+                s_mcts_child_max_steps = eff_horizon * 35 + 450;
+                s_playout_rng = rollout_seed ^ 0x9E3779B9u;
+                if (s_playout_rng == 0u) s_playout_rng = 0xCAFEBABEu;
+
+                if (out_is_child) *out_is_child = 1;
+                return cidx;
+            }
+            /* ── PARENT PROCESS ── */
+            close(pfd[1]);
+            active[active_cnt].pid = pid;
+            active[active_cnt].read_fd = pfd[0];
+            active[active_cnt].cand_idx = cidx;
+            active[active_cnt].rollout_k = rk;
+            active_cnt++;
+        }
+
+        if (active_cnt > 0) {
+            int status = 0;
+            pid_t done = waitpid(-1, &status, 0);
+            if (done < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            for (i = 0; i < active_cnt; ++i) {
+                if (active[i].pid == done) {
+                    MctsRolloutResult res;
+                    ssize_t nr = read(active[i].read_fd, &res, sizeof(res));
+                    int ci = active[i].cand_idx;
+                    close(active[i].read_fd);
+                    if (nr == (ssize_t)sizeof(res)) {
+                        score_sum[ci] += res.score;
+                        score_cnt[ci]++;
+                        if (res.terminal > 0) wins_cnt[ci]++;
+                    } else {
+                        /* Crashed or aborted rollout gets a conservative penalty */
+                        score_sum[ci] += -50000.0;
+                        score_cnt[ci]++;
+                    }
+                    active[i] = active[active_cnt - 1];
+                    active_cnt--;
+                    break;
+                }
+            }
+        }
+    }
+
+    /* Pick candidate with highest average rollout score */
+    {
+        double best_avg = -1e18;
+        int prefer_sortie_tie = (strcmp(branch_name, "COMBAT_POSTURE") == 0 &&
+                                 (g_dos_ds[DS_GAME_OPTS_LOW] & 1u) != 0u);
+        for (i = 0; i < n_cands; ++i) {
+            double avg = (score_cnt[i] > 0) ? (score_sum[i] / (double)score_cnt[i]) : -1e18;
+            if (avg > best_avg + 1e-6 || (prefer_sortie_tie && i == 1 && avg >= best_avg - 1e-6)) {
+                best_avg = avg;
+                best_c = i;
+            }
+        }
+    }
+
+    /* Emit crisp observability log on stderr */
+    fprintf(stderr, "[mcts#%d Yr %u] BRANCH=%s (H=%d R=%d):",
+            dec_id, (unsigned)year, branch_name, eff_horizon, s_mcts_rollouts);
+    for (i = 0; i < n_cands; ++i) {
+        double avg = (score_cnt[i] > 0) ? (score_sum[i] / (double)score_cnt[i]) : 0.0;
+        fprintf(stderr, "%s cand%d(%s)=%.0f%s",
+                (i == 0 ? "" : " vs"), i, cands[i].label, avg,
+                (wins_cnt[i] > 0 ? "*" : ""));
+    }
+    fprintf(stderr, " -> PICK cand%d(%s)\n", best_c, cands[best_c].label);
+    fflush(stderr);
+    return best_c;
+}
+
+/* ── Activate & Execute a Selected Macro-Action ─────────────────────────── */
+static int mcts_activate_and_emit(
+    const Native39Macro *m,
+    Native39Screen scr, int nation, uint16_t turn, int16_t active_u,
+    int *out_kind, uint16_t *out_key,
+    uint16_t *out_x1, uint16_t *out_y1,
+    uint16_t *out_x2, uint16_t *out_y2)
+{
+    int w = 0, h = 0;
+    const uint8_t *terr = n39_get_terrain_ptr(&w, &h);
+    (void)scr;
+
+    switch (m->kind) {
+        case MACRO_FOUND_AT:
+        case MACRO_EXPAND_COLONY: {
+            const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)active_u * UNIT_STRIDE;
+            int ux = (int)u[0], uy = (int)u[1];
+            s_unit_macro = *m;
+            s_unit_macro.last_x = ux;
+            s_unit_macro.last_y = uy;
+            if (ux == m->tx && uy == m->ty) {
+                s_unit_macro.kind = MACRO_NONE;
+                if (n39_colony_at(ux, uy, -1) < 0) {
+                    native39_mcts_set_pending_flags(1, -1, -1, -1, -1);
+                    *out_key = (uint16_t)'b';
+                    return 1;
+                }
+                return 0;
+            }
+            if (terr) {
+                int sdx = 0, sdy = 0;
+                if (n39_bfs_next_land_step(terr, w, h, ux, uy, m->tx, m->ty, nation, 0, &sdx, &sdy)) {
+                    s_unit_macro.last_x = ux + sdx;
+                    s_unit_macro.last_y = uy + sdy;
+                    *out_key = n39_dir_to_key(sdx, sdy);
+                    return 1;
+                }
+            }
+            s_unit_macro.kind = MACRO_NONE;
+            return 0;
+        }
+        case MACRO_SHIP_LANDFALL_AT: {
+            const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)active_u * UNIT_STRIDE;
+            int ux = (int)u[0], uy = (int)u[1];
+            s_unit_macro = *m;
+            if (terr) {
+                int dx = m->tx - ux, dy = m->ty - uy;
+                if (abs(dx) <= 1 && abs(dy) <= 1 && (dx || dy) &&
+                    n39_tile_is_land(terr, w, h, m->tx, m->ty) &&
+                    !n39_foreign_unit_or_tribe_at(m->tx, m->ty, nation)) {
+                    s_unit_macro.kind = MACRO_NONE;
+                    native39_mcts_set_pending_flags(-1, 1, -1, -1, -1);
+                    *out_key = n39_dir_to_key(dx, dy);
+                    return 1;
+                }
+                *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, m->tx, m->ty, 0, nation);
+                return 1;
+            }
+            s_unit_macro.kind = MACRO_NONE;
+            return 0;
+        }
+        case MACRO_JOIN_COLONY:
+            s_unit_macro.kind = MACRO_NONE;
+            *out_key = (uint16_t)'b';
+            return 1;
+        case MACRO_COMBAT_FORTIFY:
+            s_combat_posture = 1;
+            s_combat_posture_until = (int)turn + 6;
+            return 0; /* let autoplay immediately execute posture 1 */
+        case MACRO_COMBAT_SORTIE:
+            s_combat_posture = 2;
+            s_combat_posture_until = (int)turn + 6;
+            return 0; /* let autoplay immediately execute posture 2 */
+        case MACRO_COMBAT_REINFORCE:
+            s_combat_posture = 3;
+            s_combat_posture_until = (int)turn + 6;
+            return 0; /* let autoplay immediately execute posture 3 */
+        case MACRO_EUROPE_BUY_ART:
+            s_eu_buy_override = 0;
+            return 0; /* let SCR_EUROPE execute buy_ov=0 */
+        case MACRO_EUROPE_RECRUIT:
+            s_eu_buy_override = 1;
+            return 0; /* let SCR_EUROPE execute buy_ov=1 */
+        case MACRO_EUROPE_BUY_SHIP:
+            s_eu_buy_override = m->param; /* 2=Caravel, 3=Merchantman */
+            return 0;
+        case MACRO_EUROPE_SAVE:
+            s_eu_buy_override = 4;
+            return 0;
+        case MACRO_DECLARE_INDEP:
+            s_wait_indep_until = 0;
+            native39_mcts_set_pending_flags(-1, -1, 1, -1, -1);
+            *out_kind = 1;
+            *out_x1 = 20;
+            *out_y1 = 3;
+            *out_x2 = *out_y2 = 0;
+            return 1;
+        case MACRO_WAIT_INDEP:
+            s_wait_indep_until = m->expire_turn;
+            return 0; /* fall through to normal map turn */
+        default:
+            return 0;
+    }
+}
+
+/* Continue executing an in-flight unit macro (FOUND_AT, EXPAND_COLONY, SHIP_LANDFALL_AT) */
+static int mcts_continue_unit_macro(
+    int nation, uint16_t turn, int16_t active_u, uint16_t unit_count,
+    int *out_kind, uint16_t *out_key,
+    uint16_t *out_x1, uint16_t *out_y1,
+    uint16_t *out_x2, uint16_t *out_y2)
+{
+    const uint8_t *u;
+    int ux, uy, w = 0, h = 0;
+    const uint8_t *terr;
+    (void)out_kind; (void)out_x1; (void)out_y1; (void)out_x2; (void)out_y2;
+
+    if (s_unit_macro.kind == MACRO_NONE) return 0;
+    if ((int)turn > s_unit_macro.expire_turn) {
+        s_unit_macro.kind = MACRO_NONE;
+        return 0;
+    }
+    if (active_u < 0 || active_u >= (int)unit_count) return 0;
+
+    u = g_dos_ds + DS_UNITS_BASE + (uint32_t)active_u * UNIT_STRIDE;
+    if ((int)(u[3] & 0x0Fu) != nation) return 0;
+    ux = (int)u[0];
+    uy = (int)u[1];
+
+    /* Handle Unit[] index compaction cleanly: if another earlier unit died or joined a colony,
+     * re-bind to our marching colonist using its expected tile (last_x, last_y). */
+    if ((int)active_u != s_unit_macro.unit_idx) {
+        if ((s_unit_macro.kind == MACRO_FOUND_AT || s_unit_macro.kind == MACRO_EXPAND_COLONY) &&
+            n39_can_found_colony_type(u[2]) &&
+            n39_colony_at(ux, uy, nation) < 0 &&
+            abs(ux - s_unit_macro.last_x) <= 2 && abs(uy - s_unit_macro.last_y) <= 2) {
+            s_unit_macro.unit_idx = (int)active_u;
+        } else {
+            return 0;
+        }
+    }
+
+    terr = n39_get_terrain_ptr(&w, &h);
+    if (!terr) {
+        s_unit_macro.kind = MACRO_NONE;
+        return 0;
+    }
+
+    if (s_unit_macro.kind == MACRO_FOUND_AT || s_unit_macro.kind == MACRO_EXPAND_COLONY) {
+        if (!n39_can_found_colony_type(u[2]) || n39_tile_is_ocean(terr, w, h, ux, uy)) {
+            s_unit_macro.kind = MACRO_NONE;
+            return 0;
+        }
+        s_unit_macro.last_x = ux;
+        s_unit_macro.last_y = uy;
+        if (ux == s_unit_macro.tx && uy == s_unit_macro.ty) {
+            s_unit_macro.kind = MACRO_NONE;
+            if (n39_colony_at(ux, uy, -1) < 0 && n39_nearest_colony_dist(ux, uy, -1, NULL, NULL) >= 3) {
+                native39_mcts_set_pending_flags(1, -1, -1, -1, -1);
+                *out_key = (uint16_t)'b';
+                return 1;
+            }
+            return 0;
+        }
+        {
+            int sdx = 0, sdy = 0;
+            if (n39_bfs_next_land_step(terr, w, h, ux, uy, s_unit_macro.tx, s_unit_macro.ty, nation, 0, &sdx, &sdy)) {
+                s_unit_macro.last_x = ux + sdx;
+                s_unit_macro.last_y = uy + sdy;
+                *out_key = n39_dir_to_key(sdx, sdy);
+                return 1;
+            }
+        }
+        /* Temporarily blocked (e.g. passing brave): if already >=3 from colonies on valid land,
+         * found right here; otherwise wait 1 turn instead of walking back! */
+        if (n39_score_colony_site(terr, w, h, ux, uy, nation) >= 12 &&
+            n39_colony_at(ux, uy, -1) < 0 &&
+            n39_nearest_colony_dist(ux, uy, -1, NULL, NULL) >= 3) {
+            s_unit_macro.kind = MACRO_NONE;
+            native39_mcts_set_pending_flags(1, -1, -1, -1, -1);
+            *out_key = (uint16_t)'b';
+            return 1;
+        }
+        *out_key = K_SPACE;
+        return 1;
+    }
+
+    if (s_unit_macro.kind == MACRO_SHIP_LANDFALL_AT) {
+        int dx = s_unit_macro.tx - ux;
+        int dy = s_unit_macro.ty - uy;
+        if (!n39_is_ship_type(u[2]) || n39_my_colony_count(nation) > 0) {
+            s_unit_macro.kind = MACRO_NONE;
+            return 0;
+        }
+        if (abs(dx) <= 1 && abs(dy) <= 1 && (dx || dy) &&
+            n39_tile_is_land(terr, w, h, s_unit_macro.tx, s_unit_macro.ty) &&
+            !n39_foreign_unit_or_tribe_at(s_unit_macro.tx, s_unit_macro.ty, nation)) {
+            s_unit_macro.kind = MACRO_NONE;
+            native39_mcts_set_pending_flags(-1, 1, -1, -1, -1);
+            *out_key = n39_dir_to_key(dx, dy);
+            return 1;
+        }
+        *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, s_unit_macro.tx, s_unit_macro.ty, 0, nation);
+        return 1;
+    }
+
+    return 0;
+}
+
+/* ── Main Strategic Decision Hook ───────────────────────────────────────── */
+int native39_mcts_on_decision(
+    Native39Screen scr,
+    int nation, uint16_t year, uint16_t turn,
+    int16_t active_u, uint16_t active_nat, uint16_t unit_count,
+    uint16_t rebel_pct, int16_t king_nation, int indep_war, uint16_t indep_win,
+    int32_t gold, uint16_t art_bought, int prim_col, int cx, int cy,
+    int mil_cnt, int art_cnt, int at_col_mil,
+    int *out_kind, uint16_t *out_key,
+    uint16_t *out_x1, uint16_t *out_y1,
+    uint16_t *out_x2, uint16_t *out_y2)
+{
+    (void)cx; (void)cy; (void)mil_cnt; (void)at_col_mil;
+
+    /* Expire timed combat posture cleanly */
+    if (s_combat_posture != 0 && (int)turn > s_combat_posture_until) {
+        s_combat_posture = 0;
+    }
+
+    /* ── CHILD ROLLOUT TERMINATION CHECK ── */
+    if (s_mcts_in_child) {
+        uint16_t endgame_active = n39_rd16(g_dos_ds + DS_ENDGAME_ACTIVE);
+        int won = (indep_win != 0u) || ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x08u) != 0u);
+        s_mcts_child_steps++;
+        if (won || endgame_active == 0u ||
+            (int)turn >= s_mcts_target_turn ||
+            s_mcts_child_steps >= s_mcts_child_max_steps) {
+            mcts_child_finish_and_exit(won ? 1 : (endgame_active == 0u ? -1 : 0));
+        }
+        /* Continue executing the child's chosen candidate unit macro (if any) */
+        if (scr == SCR_MAP && (int)active_nat == nation) {
+            if (mcts_continue_unit_macro(nation, turn, active_u, unit_count,
+                                         out_kind, out_key, out_x1, out_y1, out_x2, out_y2)) {
+                return 1;
+            }
+        }
+        return 0; /* Use fast 15% epsilon-greedy playout policy in autoplay.c! */
+    }
+
+    /* ── PARENT: Continue in-flight unit macro without re-forking ── */
+    if (scr == SCR_MAP && (int)active_nat == nation) {
+        if (mcts_continue_unit_macro(nation, turn, active_u, unit_count,
+                                     out_kind, out_key, out_x1, out_y1, out_x2, out_y2)) {
+            return 1;
+        }
+    }
+
+    /* Never fork inside dialogs or colony screen or after victory */
+    if (indep_win != 0u || ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x08u) != 0u)) return 0;
+
+    /* ── BRANCH POINT D: Europe Purchase Choice (in SCR_EUROPE when gold >= 500) ── */
+    if (scr == SCR_EUROPE && gold >= 500 && s_eu_buy_override < 0 &&
+        (int)turn >= s_last_eu_turn + 5) {
+        int ucount = (int)unit_count;
+        uint8_t eu_xy = (uint8_t)(nation - 20);
+        int i, has_port_ship = 0, cargo_holds = 0;
+        int dock_cnt = (int)n39_rd16(g_dos_ds + DS_EUROPE_DOCK_CNT);
+        int32_t art_cost = 500 + (int32_t)art_bought * 100;
+        int32_t rec_cost = n39_europe_recruit_cost(nation);
+        int ship_cnt = n39_count_my_ships(nation);
+
+        if (ucount > 300) ucount = 300;
+        for (i = 0; i < ucount; ++i) {
+            const uint8_t *su = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+            if ((int)(su[3] & 0x0Fu) == nation && su[0] == eu_xy && su[1] == eu_xy &&
+                n39_is_ship_type(su[2]) && (su[4] & 0x80u) == 0u) {
+                has_port_ship = 1;
+                cargo_holds = (int)su[0x0C];
+                break;
+            }
+        }
+        /* Wait until cargo is unloaded/sold before branching on gold spending! */
+        if (has_port_ship && cargo_holds == 0) {
+            Native39Macro cands[MCTS_MAX_CANDS];
+            int nc = 0;
+            memset(cands, 0, sizeof(cands));
+
+            if (gold >= art_cost && art_cnt < 16 && dock_cnt < 5 && nc < MCTS_MAX_CANDS) {
+                cands[nc].kind = MACRO_EUROPE_BUY_ART;
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "buy_art_%dg", (int)art_cost);
+                nc++;
+            }
+            if (gold >= rec_cost && dock_cnt < 5 && nc < MCTS_MAX_CANDS) {
+                cands[nc].kind = MACRO_EUROPE_RECRUIT;
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "recruit_%dg", (int)rec_cost);
+                nc++;
+            }
+            if (gold >= 2000 && ship_cnt < 3 && nc < MCTS_MAX_CANDS) {
+                cands[nc].kind = MACRO_EUROPE_BUY_SHIP;
+                cands[nc].param = 3; /* Merchantman */
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "buy_merch");
+                nc++;
+            } else if (gold >= 1000 && ship_cnt < 3 && nc < MCTS_MAX_CANDS) {
+                cands[nc].kind = MACRO_EUROPE_BUY_SHIP;
+                cands[nc].param = 2; /* Caravel */
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "buy_caravel");
+                nc++;
+            }
+            if (nc < MCTS_MAX_CANDS) {
+                cands[nc].kind = MACRO_EUROPE_SAVE;
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "save_gold");
+                nc++;
+            }
+
+            if (nc >= 2) {
+                int is_child = 0, pick;
+                s_last_eu_turn = (int)turn;
+                pick = mcts_run_parallel_branch("EUROPE_BUY", year, turn, nation, cands, nc, 0, &is_child);
+                return mcts_activate_and_emit(&cands[pick], scr, nation, turn, active_u,
+                                              out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+            }
+        }
+    }
+
+    if (scr != SCR_MAP || (int)active_nat != nation) return 0;
+
+    /* ── BRANCH POINT E: Declaration of Independence Timing (rebel >= 50%, pre-war) ── */
+    if (!indep_war && rebel_pct >= 50u && prim_col >= 0 &&
+        (int)turn >= s_wait_indep_until && (int)turn >= s_last_indep_turn + 12) {
+        Native39Macro cands[2];
+        int is_child = 0, pick;
+        int eff_h = (s_mcts_horizon < 35) ? 35 : s_mcts_horizon;
+        memset(cands, 0, sizeof(cands));
+
+        cands[0].kind = MACRO_DECLARE_INDEP;
+        snprintf(cands[0].label, sizeof(cands[0].label), "declare_now");
+        cands[1].kind = MACRO_WAIT_INDEP;
+        cands[1].expire_turn = (int)turn + 15;
+        snprintf(cands[1].label, sizeof(cands[1].label), "wait_15t");
+
+        s_last_indep_turn = (int)turn;
+        pick = mcts_run_parallel_branch("DECLARE_INDEP", year, turn, nation, cands, 2, eff_h, &is_child);
+        return mcts_activate_and_emit(&cands[pick], scr, nation, turn, active_u,
+                                      out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+    }
+
+    if (active_u < 0 || active_u >= (int)unit_count) return 0;
+
+    {
+        const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)active_u * UNIT_STRIDE;
+        int ux = (int)u[0], uy = (int)u[1];
+        uint8_t utype = u[2];
+        uint8_t uflags = u[4];
+        int w = 0, h = 0;
+        const uint8_t *terr = n39_get_terrain_ptr(&w, &h);
+        int ncols = n39_my_colony_count(nation);
+
+        if ((int)(u[3] & 0x0Fu) != nation || !terr) return 0;
+
+        /* ── BRANCH POINT A1: Initial Ship Landfall Choice (Colony #1) ── */
+        if (ncols == 0 && n39_is_ship_type(utype) && (int)turn >= s_last_landfall_turn + 12) {
+            int has_pass = 0, adj_land = 0, i, dx, dy;
+            int land_x = -1, land_y = -1, best_sc = -999;
+            for (i = 0; i < (int)unit_count && i < 300; ++i) {
+                const uint8_t *pu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+                if (i != active_u && !n39_is_ship_type(pu[2]) &&
+                    (int)(pu[3] & 0x0Fu) == nation && (int)pu[0] == ux && (int)pu[1] == uy) {
+                    has_pass = 1;
+                    break;
+                }
+            }
+            if (has_pass) {
+                for (dy = -1; dy <= 1; ++dy) {
+                    for (dx = -1; dx <= 1; ++dx) {
+                        int nx = ux + dx, ny = uy + dy;
+                        if (!dx && !dy) continue;
+                        if (n39_tile_is_land(terr, w, h, nx, ny) && !n39_foreign_unit_or_tribe_at(nx, ny, nation)) {
+                            int sc = n39_score_colony_site(terr, w, h, nx, ny, nation);
+                            if (sc > best_sc) {
+                                best_sc = sc;
+                                land_x = nx;
+                                land_y = ny;
+                                adj_land = 1;
+                            }
+                        }
+                    }
+                }
+            }
+            if (adj_land && land_x >= 0) {
+                Native39Macro cands[3];
+                int nc = 0, y, x;
+                int n_best_x = -1, n_best_y = -1, n_best_val = -9999;
+                int s_best_x = -1, s_best_y = -1, s_best_val = -9999;
+                memset(cands, 0, sizeof(cands));
+
+                cands[nc].kind = MACRO_SHIP_LANDFALL_AT;
+                cands[nc].unit_idx = active_u;
+                cands[nc].tx = land_x;
+                cands[nc].ty = land_y;
+                cands[nc].expire_turn = (int)turn + 4;
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "land_here(%d,%d)", land_x, land_y);
+                nc++;
+
+                /* Scan coastal land 4..9 tiles North and 4..9 tiles South */
+                for (y = 4; y < h - 4; ++y) {
+                    for (x = 4; x < w - 4; ++x) {
+                        int ddy = y - land_y, ddx = abs(x - land_x);
+                        int has_sea = 0, sc;
+                        if (ddx > 8 || abs(ddy) < 4 || abs(ddy) > 10) continue;
+                        if (!n39_tile_is_land(terr, w, h, x, y)) continue;
+                        for (dy = -1; dy <= 1 && !has_sea; ++dy)
+                            for (dx = -1; dx <= 1 && !has_sea; ++dx)
+                                if (n39_tile_is_ocean(terr, w, h, x + dx, y + dy)) has_sea = 1;
+                        if (!has_sea) continue;
+                        sc = n39_score_colony_site(terr, w, h, x, y, nation) - (ddx + abs(ddy));
+                        if (ddy < 0 && sc > n_best_val) { n_best_val = sc; n_best_x = x; n_best_y = y; }
+                        if (ddy > 0 && sc > s_best_val) { s_best_val = sc; s_best_x = x; s_best_y = y; }
+                    }
+                }
+                if (n_best_x >= 0 && nc < 3) {
+                    cands[nc].kind = MACRO_SHIP_LANDFALL_AT;
+                    cands[nc].unit_idx = active_u;
+                    cands[nc].tx = n_best_x;
+                    cands[nc].ty = n_best_y;
+                    cands[nc].expire_turn = (int)turn + 6;
+                    snprintf(cands[nc].label, sizeof(cands[nc].label), "coast_N(%d,%d)", n_best_x, n_best_y);
+                    nc++;
+                }
+                if (s_best_x >= 0 && nc < 3) {
+                    cands[nc].kind = MACRO_SHIP_LANDFALL_AT;
+                    cands[nc].unit_idx = active_u;
+                    cands[nc].tx = s_best_x;
+                    cands[nc].ty = s_best_y;
+                    cands[nc].expire_turn = (int)turn + 6;
+                    snprintf(cands[nc].label, sizeof(cands[nc].label), "coast_S(%d,%d)", s_best_x, s_best_y);
+                    nc++;
+                }
+
+                if (nc >= 2) {
+                    int is_child = 0, pick;
+                    s_last_landfall_turn = (int)turn;
+                    pick = mcts_run_parallel_branch("LANDFALL", year, turn, nation, cands, nc, 0, &is_child);
+                    return mcts_activate_and_emit(&cands[pick], scr, nation, turn, active_u,
+                                                  out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+                }
+            }
+        }
+
+        /* ── BRANCH POINT A2: Colony Founding Site Choice (Colony #1, #2, #3) ── */
+        if (n39_can_found_colony_type(utype) && !n39_tile_is_ocean(terr, w, h, ux, uy) &&
+            ncols < 3 && n39_colony_at(ux, uy, -1) < 0 &&
+            (ncols == 0 || n39_nearest_colony_dist(ux, uy, -1, NULL, NULL) >= 3) &&
+            (int)turn >= s_last_found_turn + 8) {
+            ReachableSite sites[128], picked[3];
+            Native39Macro cands[MCTS_MAX_CANDS];
+            int nc = 0, n_sites, n_pick, k;
+            int here_sc = n39_score_colony_site(terr, w, h, ux, uy, nation);
+            memset(cands, 0, sizeof(cands));
+
+            if (here_sc >= 10) {
+                cands[nc].kind = MACRO_FOUND_AT;
+                cands[nc].unit_idx = active_u;
+                cands[nc].tx = ux;
+                cands[nc].ty = uy;
+                cands[nc].expire_turn = (int)turn + 2;
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "here(%d,%d)", ux, uy);
+                nc++;
+            }
+
+            n_sites = collect_reachable_sites(terr, w, h, ux, uy, 2, 6, 3, (ncols == 0 ? 1 : 0), nation, sites, 128);
+            n_pick = pick_diverse_sites(sites, n_sites, ux, uy, 3, picked, MCTS_MAX_CANDS - nc);
+            for (k = 0; k < n_pick && nc < MCTS_MAX_CANDS; ++k) {
+                cands[nc].kind = MACRO_FOUND_AT;
+                cands[nc].unit_idx = active_u;
+                cands[nc].tx = picked[k].x;
+                cands[nc].ty = picked[k].y;
+                cands[nc].expire_turn = (int)turn + 6;
+                snprintf(cands[nc].label, sizeof(cands[nc].label), "move_%s(%d,%d)",
+                         compass_dir(picked[k].x - ux, picked[k].y - uy), picked[k].x, picked[k].y);
+                nc++;
+            }
+
+            if (nc >= 2) {
+                int is_child = 0, pick;
+                s_last_found_turn = (int)turn;
+                pick = mcts_run_parallel_branch("FOUND_SITE", year, turn, nation, cands, nc, 0, &is_child);
+                return mcts_activate_and_emit(&cands[pick], scr, nation, turn, active_u,
+                                              out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+            }
+        }
+
+        /* ── BRANCH POINT B: Colonist Expand vs Join Existing Colony ── */
+        if (!indep_war && n39_can_found_colony_type(utype) && ncols >= 1 && ncols < 3 &&
+            (int)turn >= s_last_expand_turn + 12) {
+            int here_col = n39_colony_at(ux, uy, nation);
+            if (here_col >= 0) {
+                const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)here_col * COLONY_STRIDE;
+                int pop = (int8_t)c[0x1F];
+                if (pop >= 4) {
+                    ReachableSite sites[128], picked[2];
+                    Native39Macro cands[3];
+                    int nc = 0, n_sites, n_pick, k;
+                    memset(cands, 0, sizeof(cands));
+
+                    cands[nc].kind = MACRO_JOIN_COLONY;
+                    cands[nc].unit_idx = active_u;
+                    snprintf(cands[nc].label, sizeof(cands[nc].label), "join_pop%d", pop);
+                    nc++;
+
+                    n_sites = collect_reachable_sites(terr, w, h, ux, uy, 4, 12, 4, 0, nation, sites, 128);
+                    n_pick = pick_diverse_sites(sites, n_sites, ux, uy, 4, picked, 2);
+                    for (k = 0; k < n_pick && nc < 3; ++k) {
+                        cands[nc].kind = MACRO_EXPAND_COLONY;
+                        cands[nc].unit_idx = active_u;
+                        cands[nc].tx = picked[k].x;
+                        cands[nc].ty = picked[k].y;
+                        cands[nc].expire_turn = (int)turn + 14;
+                        snprintf(cands[nc].label, sizeof(cands[nc].label), "expand_%s(%d,%d)",
+                                 compass_dir(picked[k].x - ux, picked[k].y - uy), picked[k].x, picked[k].y);
+                        nc++;
+                    }
+
+                    if (nc >= 2) {
+                        int is_child = 0, pick;
+                        s_last_expand_turn = (int)turn;
+                        pick = mcts_run_parallel_branch("EXPAND_VS_JOIN", year, turn, nation, cands, nc, 0, &is_child);
+                        return mcts_activate_and_emit(&cands[pick], scr, nation, turn, active_u,
+                                                      out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+                    }
+                }
+            }
+        }
+
+        /* ── BRANCH POINT C: Hostile Native / Combat Posture ── */
+        if (n39_is_military_type(utype) && (uflags & 0x08u) == 0u &&
+            prim_col >= 0 && !n39_tile_is_ocean(terr, w, h, ux, uy) &&
+            (int)turn >= s_last_combat_turn + (indep_war ? 8 : 12)) {
+            int hostile_near = 0, i;
+            for (i = 0; i < (int)unit_count && i < 300; ++i) {
+                const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+                if (!n39_is_hostile_unit(eu, nation, indep_war, king_nation)) continue;
+                {
+                    int du = abs((int)eu[0] - ux) + abs((int)eu[1] - uy);
+                    int dc = n39_nearest_colony_dist((int)eu[0], (int)eu[1], nation, NULL, NULL);
+                    if (du <= 6 || dc <= 5) {
+                        hostile_near = 1;
+                        break;
+                    }
+                }
+            }
+            if (hostile_near) {
+                Native39Macro cands[3];
+                int is_child = 0, pick;
+                memset(cands, 0, sizeof(cands));
+
+                cands[0].kind = MACRO_COMBAT_FORTIFY;
+                snprintf(cands[0].label, sizeof(cands[0].label), "fortify");
+                cands[1].kind = MACRO_COMBAT_SORTIE;
+                snprintf(cands[1].label, sizeof(cands[1].label), "sortie");
+                cands[2].kind = MACRO_COMBAT_REINFORCE;
+                snprintf(cands[2].label, sizeof(cands[2].label), "reinforce");
+
+                s_last_combat_turn = (int)turn;
+                pick = mcts_run_parallel_branch("COMBAT_POSTURE", year, turn, nation, cands, 3, 0, &is_child);
+                return mcts_activate_and_emit(&cands[pick], scr, nation, turn, active_u,
+                                              out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+            }
+        }
+    }
+
+    return 0;
+}

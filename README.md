@@ -38,9 +38,13 @@ rm -f out/colonize_native39 out/native39/obj/*.o
 make native39 EXTRA_CFLAGS="-DCOL_PATCH_ALL"
 ./out/colonize_native39 --data-dir /path/to/colonization/assets --fast-ai --speed 2
 
-# Watch the realistic multi-colony autoplayer or replay the Extended Trade Route + Suggest Route demo live (F12 pauses, any key/click takes over!)
+# Watch the realistic multi-colony autoplayer, the Extended Trade Route + Suggest Route demo, or the emergent Fork-MCTS 3-colony 1492->1829 Victory tape live (F12 pauses, any key/click takes over!)
 ./out/colonize_native39 --data-dir /path/to/colonization/assets --seed 1492 --autoplay --fast-ai --speed 4
 ./out/colonize_native39 --data-dir /path/to/colonization/assets --seed 1492 --keys-file tapes/native39_trade_demo.keys --fast-ai --speed 10 --key-delay 15
+./out/colonize_native39 --data-dir /path/to/colonization/assets --seed 1492 --keys-file tapes/native39_mcts_victory_1492.keys --speed 12 --key-delay 10
+
+# Run multi-core POSIX fork() Fair Monte Carlo Lookahead headless (records a pure UI-legal replay tape you can watch live!)
+./out/colonize_native39 --headless --no-audio --data-dir /path/to/colonization/assets --seed 1492 --lookahead --lookahead-horizon 30 --lookahead-rollouts 4 --record-keys /tmp/mcts_run.keys
 
 # Watch the headless full-game autoplayer win Independence Victory from 1492 -> 1653 with bit-exact replay!
 make autoplayer
@@ -75,6 +79,7 @@ By default (no `COL_PATCH_*` macros defined), all modules preserve 100% stock 19
 All `native39` QoL controls are 100% read-only on `g_dos_ram[]` and drive the real 1994 engine using only UI-legal keyboard/mouse inputs:
 
 - `--fast-ai` — Skip AI/native turn animation delays and accelerate timer pumps during non-human turns (`| FastAI` shown in window title; live toggle **`Ctrl+F`** or **`Shift+F12`**)
+- `--lookahead` (`--lookahead-horizon H`, `--lookahead-rollouts R`, requires `--headless --no-audio`) — Multi-core POSIX `fork()` Fair Monte Carlo Lookahead that re-seeds every rollout independently and evaluates 5 heuristic-pruned strategic choices (`LANDFALL/FOUND_SITE`, `EXPAND_VS_JOIN`, `COMBAT_POSTURE`, `EUROPE_BUY`, `DECLARE_INDEP`) using real game rollouts
 - **`F11`** — Toggle fullscreen
 - **`F12`** — Pause/resume `--keys-file` replay or toggle the live multi-colony autoplayer
 - **`Ctrl+E`** — Toggle **Auto-Shuttle Europe** for the active ship (loads colony exports, sails to High Seas → Europe, sells cargo, boards dock units, returns & unloads)

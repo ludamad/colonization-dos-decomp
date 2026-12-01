@@ -59,6 +59,17 @@ int  dos_hal_set_record_keys(const char *path);
 void dos_hal_set_autoplay(int enabled);
 void dos_hal_set_snap_events(const char *dir, const char *indices_csv);
 
+/* Fork-based Monte Carlo lookahead support (strictly fair rollout child isolation). */
+void dos_hal_reseed_rollout(uint32_t seed);
+void dos_hal_disable_recording_in_child(void);
+void dos_hal_set_child_exit_hook(void (*hook)(int exit_code));
+int  dos_hal_is_headless(void);
+int  dos_hal_is_rollout_child(void);
+
+/* Implemented in dos_native39_mcts.c (multi-core POSIX fork() lookahead). */
+void native39_mcts_configure(int enabled, int horizon_turns, int rollouts);
+int  native39_mcts_is_enabled(void);
+
 /* Implemented in dos_native39_autoplay.c (read-only g_dos_ram observer -> UI-legal event). */
 int  native39_autoplay_decide_event(
     int *out_kind, uint16_t *out_key,

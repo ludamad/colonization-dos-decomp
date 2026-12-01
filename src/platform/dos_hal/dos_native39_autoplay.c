@@ -11,7 +11,7 @@
  *   - On landfall dialog, emit Down then Enter in two separate steps.
  *   - Use (owner_flags & 0x0F) == nation for European unit ownership.
  */
-#include "dos_hal.h"
+#include "dos_native39_ai.h"
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <stdio.h>
@@ -19,82 +19,23 @@
 #include <string.h>
 
 /* ── Read-only little-endian helpers over g_dos_ds ──────────────────────── */
-static inline uint16_t rd16(const uint8_t *p) {
+uint16_t n39_rd16(const uint8_t *p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
-static inline int16_t rd16s(const uint8_t *p) {
-    return (int16_t)rd16(p);
+int16_t n39_rd16s(const uint8_t *p) {
+    return (int16_t)n39_rd16(p);
 }
-static inline int32_t rd32s(const uint8_t *p) {
+int32_t n39_rd32s(const uint8_t *p) {
     return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) |
                      ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
 }
 
-/* ── Real 1994 DGROUP offsets (verified against gen_ds_layout.S) ────────── */
-#define DS_COLONY_DX         0x00C8u /* colony_x_coords[20] (int8_t) */
-#define DS_COLONY_DY         0x00DEu /* colony_y_coords[20] (int8_t) */
-#define DS_INDEP_PENDING     0x0104u /* ovl03_independence_pending (1 = VICTORY!) */
-#define DS_MAP_TERRAIN_FAR   0x015Cu /* Layer A: terrain + forest/river */
-#define DS_MAP_LAYER_B_FAR   0x0160u /* Layer B: improvements (0x08=road, 0x40=plowed) */
-#define DS_MAP_LAYER_D_FAR   0x0168u /* Layer D: visibility ((1 << (4+nation)) = explored) */
-#define DS_BLDG_SLOT_XY      0x0266u /* 15 pairs of (u16 x, u16 y) for colony panorama */
-#define DS_COLONY_VIEW_FLAG  0x0890u
-#define DS_EUROPE_VIEW_FLAG  0x0892u
-#define DS_EUROPE_PANEL      0x0F9Au /* 0=cargo, 1=ships, 2=dock units */
-#define DS_EUROPE_SHIP_CNT   0x0FA2u
-#define DS_DIALOG_PORTRAIT   0x1F66u
-#define DS_UNITS_BASE        0x3144u /* Unit[300], stride 28 */
-#define DS_HEAD_BASE         0x5370u /* Head, 156 bytes */
-#define DS_GAME_OPTS_LOW     0x5382u /* game_options_low */
-#define DS_TRADE_ROUTE_CNT   0x53A0u /* trade_route_count */
-#define DS_DECL_CENTURY      0x53A7u /* declaration_year_century (>0 once Independence declared!) */
-#define DS_ENDGAME_ACTIVE    0x53C2u /* ovl03_endgame_active */
-#define DS_REBEL_PCT         0x53D0u /* rebel_percent_global (0..100) */
-#define DS_KING_NATION       0x53D2u /* display_lookup_secondary_index (-1 pre-war) */
-#define DS_INDEP_ALLY        0x53D4u /* independence_ally (-1 none) */
-#define DS_REF_COUNTS        0x53DAu /* royal_force_counts[4]: Reg, Cav, MoW, Art */
-#define DS_PLAYERS_BASE      0x540Eu /* Player[4], stride 52 */
-#define DS_TRIBES_BASE       0x54ECu /* Tribe[71], stride 18 */
-#define DS_COLONIES_BASE     0x5D46u /* Colony[50], stride 202 */
-#define DS_MAP_WIDTH         0x853Au
-#define DS_MAP_HEIGHT        0x853Cu
-#define DS_CURRENT_COLONY    0x8542u /* near ptr to active Colony[] */
-#define DS_NATIONS_BASE      0x8808u /* Nation[4], stride 316 */
-#define DS_NATION_DIP_BASE   0x883Cu /* Nation[n] diplomacy bytes: 0x20=contact, 0x40=peace */
-#define DS_CARGO_BLDG_MAP    0x8E82u /* cargo_building_map[15] (int8_t building ID per slot) */
-#define DS_EUROPE_DOCK_CNT   0x9E2Au
+#define rd16  n39_rd16
+#define rd16s n39_rd16s
+#define rd32s n39_rd32s
 
-#define UNIT_STRIDE   28u
-#define TRIBE_STRIDE  18u
-#define COLONY_STRIDE 202u
-#define NATION_STRIDE 316u
-
-/* BIOS 16-bit keycodes matching dos_hal_core.c */
-#define K_ENTER 0x1C0Du
-#define K_ESC   0x011Bu
-#define K_SPACE 0x3920u
-#define K_UP    0x4800u
-#define K_DOWN  0x5000u
-#define K_LEFT  0x4B00u
-#define K_RIGHT 0x4D00u
-#define K_HOME  0x4700u /* NW */
-#define K_PGUP  0x4900u /* NE */
-#define K_END   0x4F00u /* SW */
-#define K_PGDN  0x5100u /* SE */
-#define K_ALT_O 0x1800u /* Alt+O = ORDERS menu */
-#define K_ALT_T 0x1400u /* Alt+T = TRADE menu */
-
-/* Screen classes inferred from real 1994 call stack + DGROUP flags */
-typedef enum {
-    SCR_PRE_GAME = 0,
-    SCR_DIALOG,
-    SCR_COLONY,
-    SCR_EUROPE,
-    SCR_MAP,
-    SCR_OTHER
-} Native39Screen;
-
-static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase, int *out_in_col_buy) {
+static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase,
+                                    int *out_in_recruit, int *out_in_col_buy) {
     uint16_t year = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Au);
     uint16_t unit_count = rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
     void *frames[28];
@@ -104,6 +45,7 @@ static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase, 
 
     if (out_sym) *out_sym = "";
     if (out_in_purchase) *out_in_purchase = 0;
+    if (out_in_recruit) *out_in_recruit = 0;
     if (out_in_col_buy) *out_in_col_buy = 0;
     if (year == 0 || unit_count == 0) return SCR_PRE_GAME;
 
@@ -115,13 +57,14 @@ static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase, 
             if (strstr(s, "confirm_europe_purchase")) {
                 if (out_in_purchase) *out_in_purchase = 1;
             }
+            if (strstr(s, "show_europe_trade_confirmation")) {
+                if (out_in_recruit) *out_in_recruit = 1;
+            }
             if (strstr(s, "ovl02_show_colony_purchase_offer") || strstr(s, "show_colony_purchase_offer")) {
                 if (out_in_col_buy) *out_in_col_buy = 1;
             }
             if (!saw_dialog && (strstr(s, "run_loaded_dialog") || strstr(s, "ovl01_show_unit_tutorial") ||
-                                strstr(s, "ovl_23") || strstr(s, "run_dialog") ||
-                                strstr(s, "ovl10_run_menu") || strstr(s, "edit_trade_route_dialog") ||
-                                strstr(s, "choose_trade_route_dialog") || strstr(s, "choose_trade_stop_dialog"))) {
+                                strstr(s, "ovl_23") || strstr(s, "run_dialog"))) {
                 saw_dialog = 1;
                 dlg_sym = s;
             }
@@ -151,30 +94,30 @@ static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase, 
 }
 
 /* ── Terrain & Unit Helpers (100% read-only) ────────────────────────────── */
-static int is_ocean_tile(uint8_t t) {
+int n39_is_ocean_tile(uint8_t t) {
     uint8_t base = (uint8_t)(t & 0x1Fu);
     return (base == 0x19u || base == 0x1Au);
 }
 
-static int is_high_seas_tile(uint8_t t) {
+int n39_is_high_seas_tile(uint8_t t) {
     return ((uint8_t)(t & 0x1Fu) == 0x1Au);
 }
 
-static int is_ship_type(uint8_t utype) {
+int n39_is_ship_type(uint8_t utype) {
     return (utype >= 13 && utype <= 18);
 }
 
-static int is_military_type(uint8_t utype) {
+int n39_is_military_type(uint8_t utype) {
     return (utype == 1 || utype == 4 || (utype >= 6 && utype <= 9) || utype == 11);
 }
 
-static int can_found_colony_type(uint8_t utype) {
-    if (is_ship_type(utype) || is_military_type(utype)) return 0;
-    if (utype == 10 || utype == 12 || utype >= 19) return 0;
+int n39_can_found_colony_type(uint8_t utype) {
+    if (n39_is_ship_type(utype) || n39_is_military_type(utype)) return 0;
+    if (utype == 5 || utype == 10 || utype == 12 || utype >= 19) return 0; /* Scout, Treasure, Wagon */
     return 1;
 }
 
-static int ship_hold_capacity(uint8_t utype) {
+int n39_ship_hold_capacity(uint8_t utype) {
     switch (utype) {
         case 13: case 16: return 2;
         case 14: case 17: return 4;
@@ -183,7 +126,7 @@ static int ship_hold_capacity(uint8_t utype) {
     }
 }
 
-static const uint8_t *get_terrain_ptr(int *out_w, int *out_h) {
+const uint8_t *n39_get_terrain_ptr(int *out_w, int *out_h) {
     int w = (int)rd16(g_dos_ds + DS_MAP_WIDTH);
     int h = (int)rd16(g_dos_ds + DS_MAP_HEIGHT);
     const uint8_t *p;
@@ -195,112 +138,17 @@ static const uint8_t *get_terrain_ptr(int *out_w, int *out_h) {
     return p;
 }
 
-static const uint8_t *get_layer_b_ptr(void) {
-    return (const uint8_t *)dos_hal_read_far_slot(DS_MAP_LAYER_B_FAR);
-}
-
-static const uint8_t *get_layer_d_ptr(void) {
-    return (const uint8_t *)dos_hal_read_far_slot(DS_MAP_LAYER_D_FAR);
-}
-
-static int find_opened_colony(int nation, int fallback) {
-    uint16_t off = rd16(g_dos_ds + DS_CURRENT_COLONY);
-    if (off >= DS_COLONIES_BASE && off < DS_COLONIES_BASE + 50u * COLONY_STRIDE) {
-        uint32_t delta = (uint32_t)(off - DS_COLONIES_BASE);
-        if ((delta % COLONY_STRIDE) == 0u) {
-            int idx = (int)(delta / COLONY_STRIDE);
-            const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)idx * COLONY_STRIDE;
-            if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) return idx;
-        }
-    }
-    return fallback;
-}
-
-static int native_is_hostile(int nation, int tribe_nation) {
-    if (nation < 0 || nation >= 4 || tribe_nation < 4 || tribe_nation >= 12) return 0;
-    uint8_t dip = g_dos_ds[DS_NATION_DIP_BASE + (uint32_t)nation * NATION_STRIDE + (uint32_t)tribe_nation];
-    /* Contacted (0x20) and NOT at peace (!0x40) => at war with this tribe */
-    if ((dip & 0x20u) != 0u && (dip & 0x40u) == 0u) return 1;
-    return 0;
-}
-
-static int nearest_tribe_dist(int x, int y) {
-    int tcount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
-    int i, best = 9999;
-    if (tcount > 71) tcount = 71;
-    for (i = 0; i < tcount; ++i) {
-        const uint8_t *tr = g_dos_ds + DS_TRIBES_BASE + (uint32_t)i * TRIBE_STRIDE;
-        if (tr[4] > 0) {
-            int dx = abs((int)tr[0] - x);
-            int dy = abs((int)tr[1] - y);
-            int d = dx > dy ? dx : dy;
-            if (d < best) best = d;
-        }
-    }
-    return best;
-}
-
-static int count_my_ships(int nation) {
-    int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
-    int i, n = 0;
-    if (ucount > 300) ucount = 300;
-    for (i = 0; i < ucount; ++i) {
-        const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-        if ((int)(u[3] & 0x0Fu) == nation && is_ship_type(u[2])) n++;
-    }
-    return n;
-}
-
-static int tile_is_coastal(const uint8_t *terr, int w, int h, int x, int y) {
-    int dx, dy;
+int n39_tile_is_land(const uint8_t *terr, int w, int h, int x, int y) {
     if (!terr || x < 1 || x >= w - 1 || y < 1 || y >= h - 1) return 0;
-    for (dy = -1; dy <= 1; ++dy) {
-        for (dx = -1; dx <= 1; ++dx) {
-            if (!dx && !dy) continue;
-            if (is_ocean_tile(terr[(y + dy) * w + (x + dx)])) return 1;
-        }
-    }
-    return 0;
+    return !n39_is_ocean_tile(terr[y * w + x]);
 }
 
-static int colony_sellable_stock(int col_idx);
-
-static int find_nearest_coastal_colony(const uint8_t *terr, int w, int h, int x, int y,
-                                       int nation, int min_sellable, int *out_cx, int *out_cy) {
-    int count = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
-    int i, best = -1, best_d = 9999;
-    if (count > 50) count = 50;
-    for (i = 0; i < count; ++i) {
-        const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
-        if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) {
-            int cx = (int)c[0x00], cy = (int)c[0x01];
-            if (!tile_is_coastal(terr, w, h, cx, cy)) continue;
-            if (min_sellable > 0 && colony_sellable_stock(i) < min_sellable) continue;
-            {
-                int d = abs(cx - x) + abs(cy - y);
-                if (d < best_d) {
-                    best_d = d;
-                    best = i;
-                    if (out_cx) *out_cx = cx;
-                    if (out_cy) *out_cy = cy;
-                }
-            }
-        }
-    }
-    return best;
-}
-
-static int tile_is_land(const uint8_t *terr, int w, int h, int x, int y) {
-    if (!terr || x < 1 || x >= w - 1 || y < 1 || y >= h - 1) return 0;
-    return !is_ocean_tile(terr[y * w + x]);
-}
-
-static int tile_is_ocean(const uint8_t *terr, int w, int h, int x, int y) {
+int n39_tile_is_ocean(const uint8_t *terr, int w, int h, int x, int y) {
     if (!terr || x < 0 || x >= w || y < 0 || y >= h) return 0;
-    return is_ocean_tile(terr[y * w + x]);
+    return n39_is_ocean_tile(terr[y * w + x]);
 }
 
-static int human_nation(void) {
+int n39_human_nation(void) {
     int i;
     for (i = 0; i < 4; ++i) {
         if (g_dos_ds[DS_PLAYERS_BASE + (uint32_t)i * 52u + 0x31u] == 0) return i;
@@ -308,20 +156,20 @@ static int human_nation(void) {
     return 0;
 }
 
-static int colony_at(int x, int y, int nation) {
+int n39_colony_at(int x, int y, int nation) {
     int count = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
     int i;
     if (count > 50) count = 50;
     for (i = 0; i < count; ++i) {
         const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
-        if (c[0x1F] > 0 && (int)c[0x00] == x && (int)c[0x01] == y && (nation < 0 || (int)c[0x1A] == nation)) {
+        if ((int8_t)c[0x1F] > 0 && (int)c[0x00] == x && (int)c[0x01] == y && (nation < 0 || (int)c[0x1A] == nation)) {
             return i;
         }
     }
     return -1;
 }
 
-static int find_primary_colony(int nation, int *out_cx, int *out_cy) {
+int n39_find_primary_colony(int nation, int *out_cx, int *out_cy) {
     int count = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
     int i, best = -1, best_pop = -1;
     if (count > 50) count = 50;
@@ -339,13 +187,13 @@ static int find_primary_colony(int nation, int *out_cx, int *out_cy) {
     return best;
 }
 
-static int nearest_colony_dist(int x, int y, int nation, int *out_cx, int *out_cy) {
+int n39_nearest_colony_dist(int x, int y, int nation, int *out_cx, int *out_cy) {
     int count = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
     int i, best = 9999;
     if (count > 50) count = 50;
     for (i = 0; i < count; ++i) {
         const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
-        if (c[0x1F] > 0 && (nation < 0 || (int)c[0x1A] == nation)) {
+        if ((int8_t)c[0x1F] > 0 && (nation < 0 || (int)c[0x1A] == nation)) {
             int dx = abs((int)c[0x00] - x);
             int dy = abs((int)c[0x01] - y);
             int d = dx > dy ? dx : dy;
@@ -359,18 +207,18 @@ static int nearest_colony_dist(int x, int y, int nation, int *out_cx, int *out_c
     return best;
 }
 
-static int my_colony_count(int nation) {
+int n39_my_colony_count(int nation) {
     int count = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
     int i, n = 0;
     if (count > 50) count = 50;
     for (i = 0; i < count; ++i) {
         const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
-        if (c[0x1F] > 0 && (int)c[0x1A] == nation) n++;
+        if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) n++;
     }
     return n;
 }
 
-static int count_my_military(int nation, int *out_art, int *out_at_col, int cx, int cy) {
+int n39_count_my_military(int nation, int *out_art, int *out_at_col, int cx, int cy) {
     int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
     int i, mil = 0, art = 0, at_col = 0;
     uint8_t eu_xy = (uint8_t)(nation - 20);
@@ -378,7 +226,7 @@ static int count_my_military(int nation, int *out_art, int *out_at_col, int cx, 
     for (i = 0; i < ucount; ++i) {
         const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
         if ((int)(u[3] & 0x0Fu) != nation) continue;
-        if (is_military_type(u[2])) {
+        if (n39_is_military_type(u[2])) {
             if (u[0] != eu_xy || u[1] != eu_xy) mil++;
             if (u[2] == 11) art++;
             if (cx >= 0 && (int)u[0] == cx && (int)u[1] == cy) at_col++;
@@ -389,6 +237,54 @@ static int count_my_military(int nation, int *out_art, int *out_at_col, int cx, 
     return mil;
 }
 
+int n39_count_my_ships(int nation) {
+    int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    int i, n = 0;
+    if (ucount > 300) ucount = 300;
+    for (i = 0; i < ucount; ++i) {
+        const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+        if ((int)(u[3] & 0x0Fu) == nation && n39_is_ship_type(u[2])) n++;
+    }
+    return n;
+}
+
+int n39_is_hostile_unit(const uint8_t *u, int nation, int indep_war, int king_nation) {
+    uint8_t uo = (uint8_t)(u[3] & 0x0Fu);
+    if ((int)uo == nation) return 0;
+    if (n39_is_ship_type(u[2])) return 0;
+    if (u[0] >= 128u || u[1] >= 128u) return 0; /* in Europe */
+    if (indep_war && king_nation >= 0 && (int)uo == king_nation) return 1;
+    if (uo < 12u) {
+        const uint8_t *nat_rec = g_dos_ds + DS_NATIONS_BASE + (uint32_t)nation * NATION_STRIDE;
+        if ((nat_rec[0x34u + (uint32_t)uo] & 0x20u) != 0u) {
+            if (uo >= 4u || n39_is_military_type(u[2])) return 1;
+        }
+        if (uo >= 4u && uo <= 11u) {
+            const uint8_t *nn = g_dos_ds + DS_NATIVE_NAT_BASE + (uint32_t)(uo - 4u) * NATIVE_NAT_STRIDE;
+            int16_t raid = rd16s(nn + 0x2Eu + (uint32_t)nation * 2u);
+            if (raid == 1 || (nn[3] & 0x60u) != 0u) return 1;
+        }
+    }
+    return 0;
+}
+
+int n39_europe_recruit_cost(int nation) {
+    const uint8_t *nat_rec = g_dos_ds + DS_NATIONS_BASE + (uint32_t)nation * NATION_STRIDE;
+    int diff = (int)g_dos_ds[0x53A6u]; /* difficulty */
+    int base = (int)nat_rec[0x06u] + diff + 7;
+    int price = base * 20;
+    int min_price = price / 5;
+    int16_t crosses = rd16s(nat_rec + 0x2Eu);
+    int16_t thresh = rd16s(nat_rec + 0x30u);
+    if (min_price < 100) min_price = 100;
+    if (thresh > 0 && crosses > 0) {
+        int32_t span = -1 - (int32_t)thresh;
+        price += (int)(((int32_t)(price - min_price) * (int32_t)crosses) / span);
+    }
+    if (price < 10) price = 10;
+    return price;
+}
+
 static int count_europe_dock_units(int nation) {
     int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
     uint8_t eu_xy = (uint8_t)(nation - 20);
@@ -396,7 +292,7 @@ static int count_europe_dock_units(int nation) {
     if (ucount > 300) ucount = 300;
     for (i = 0; i < ucount; ++i) {
         const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-        if ((int)(u[3] & 0x0Fu) == nation && u[0] == eu_xy && u[1] == eu_xy && !is_ship_type(u[2])) {
+        if ((int)(u[3] & 0x0Fu) == nation && u[0] == eu_xy && u[1] == eu_xy && !n39_is_ship_type(u[2])) {
             n++;
         }
     }
@@ -414,17 +310,14 @@ static int find_europe_port_ship(int nation, int *out_free_holds, int *out_cargo
     for (i = 0; i < ucount; ++i) {
         const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
         if ((int)(u[3] & 0x0Fu) == nation && u[0] == eu_xy && u[1] == eu_xy &&
-            is_ship_type(u[2]) && (u[4] & 0x80u) == 0) {
-            int cap = ship_hold_capacity(u[2]);
+            n39_is_ship_type(u[2]) && (u[4] & 0x80u) == 0) {
+            int cap = n39_ship_hold_capacity(u[2]);
             int cargo = (int)u[0x0C];
-            /* Count passengers boarded onto this ship (units at eu_xy with order==sentry/transport?
-             * In Colonization, boarded units in Europe leave the dock counter DS:0x9E2A and sit in
-             * the ship's cargo/transport count; approximate remaining holds via cap - cargo - boarded). */
             int boarded = 0;
             int j;
             for (j = 0; j < ucount; ++j) {
                 const uint8_t *pu = g_dos_ds + DS_UNITS_BASE + (uint32_t)j * UNIT_STRIDE;
-                if (j != i && (int)(pu[3] & 0x0Fu) == nation && !is_ship_type(pu[2]) &&
+                if (j != i && (int)(pu[3] & 0x0Fu) == nation && !n39_is_ship_type(pu[2]) &&
                     pu[0] == eu_xy && pu[1] == eu_xy && pu[8] == 2) {
                     boarded++;
                 }
@@ -441,7 +334,6 @@ static int find_europe_port_ship(int nation, int *out_free_holds, int *out_cargo
 static int colony_sellable_stock(int col_idx) {
     const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)col_idx * COLONY_STRIDE;
     int g, total = 0;
-    /* Commodities 1..4 (sugar, tobacco, cotton, furs), 6..7 (ore, silver), 9..13 (rum, cigars, cloth, coats, trade goods) */
     for (g = 1; g <= 13; ++g) {
         if (g == 5 || g == 8) continue; /* keep lumber and horses */
         total += (int)rd16s(c + 0x9Au + (uint32_t)g * 2u);
@@ -449,7 +341,7 @@ static int colony_sellable_stock(int col_idx) {
     return total;
 }
 
-static int foreign_unit_or_tribe_at(int x, int y, int nation) {
+int n39_foreign_unit_or_tribe_at(int x, int y, int nation) {
     int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
     int tcount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
     int i;
@@ -470,48 +362,36 @@ static int foreign_unit_or_tribe_at(int x, int y, int nation) {
     return 0;
 }
 
-static int score_colony_site(const uint8_t *terr, int w, int h, int x, int y, int nation) {
-    int dx, dy, score = 0, has_coast = 0, has_forest = 0, tribe_d, land_5x5 = 0;
-    if (!tile_is_land(terr, w, h, x, y)) return -200;
-    if ((terr[y * w + x] & 0x1Fu) == 0x18u) return -200; /* impassable mountain peak */
-    if (foreign_unit_or_tribe_at(x, y, nation)) return -200;
-    if (nearest_colony_dist(x, y, -1, NULL, NULL) < 3) return -200;
-    for (dy = -2; dy <= 2; ++dy) {
-        for (dx = -2; dx <= 2; ++dx) {
-            if (tile_is_land(terr, w, h, x + dx, y + dy)) land_5x5++;
-        }
-    }
+int n39_score_colony_site(const uint8_t *terr, int w, int h, int x, int y, int nation) {
+    int dx, dy, score = 0, has_coast = 0, has_forest = 0;
+    if (!n39_tile_is_land(terr, w, h, x, y)) return -100;
+    if ((terr[y * w + x] & 0x1Fu) == 0x18u) return -100; /* impassable mountain peak */
+    if (n39_foreign_unit_or_tribe_at(x, y, nation)) return -100;
+    if (n39_nearest_colony_dist(x, y, -1, NULL, NULL) < 3) return -100;
     for (dy = -1; dy <= 1; ++dy) {
         for (dx = -1; dx <= 1; ++dx) {
             int nx = x + dx, ny = y + dy;
             if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
             uint8_t t = terr[ny * w + nx];
             uint8_t base = (uint8_t)(t & 0x1Fu);
-            if (is_ocean_tile(t)) {
+            if (n39_is_ocean_tile(t)) {
                 has_coast = 1;
                 score += 4;
             } else {
-                if ((t & 0x08u) != 0) { has_forest = 1; score += 5; } /* forest */
-                if ((t & 0x40u) != 0) score += 6; /* river */
-                if (base == 2 || base == 3 || base == 4) score += 5; /* grassland/prairie/savannah */
-                else if (base == 1) score += 4; /* plains */
+                if ((t & 0x08u) != 0) { has_forest = 1; score += 5; }
+                if ((t & 0x40u) != 0) score += 6;
+                if (base == 2 || base == 3 || base == 4) score += 5;
+                else if (base == 1) score += 4;
                 else score += 1;
             }
         }
     }
     if (has_coast) score += 18;
     if (has_forest) score += 10;
-    /* Penalize tiny 1-4 tile islands so colonies settle on real continents with room to expand! */
-    if (land_5x5 < 9) score -= 50;
-    /* Heavily penalize settling within Chebyshev distance <= 2 of any native village
-     * so we avoid stealing native land and provoking immediate raids. */
-    tribe_d = nearest_tribe_dist(x, y);
-    if (tribe_d <= 1) score -= 120;
-    else if (tribe_d == 2) score -= 80;
     return score;
 }
 
-static uint16_t dir_to_key(int dx, int dy) {
+uint16_t n39_dir_to_key(int dx, int dy) {
     if (dx < 0 && dy < 0) return K_HOME;
     if (dx == 0 && dy < 0) return K_UP;
     if (dx > 0 && dy < 0) return K_PGUP;
@@ -523,62 +403,88 @@ static uint16_t dir_to_key(int dx, int dy) {
     return K_SPACE;
 }
 
-static uint16_t steer_land_toward(const uint8_t *terr, int w, int h, int ux, int uy,
-                                  int tx, int ty, int nation, int avoid_foreign) {
+/* Read-only bounded BFS on land tiles to compute exact shortest next step (dx, dy). */
+int n39_bfs_next_land_step(const uint8_t *terr, int w, int h, int ux, int uy,
+                           int tx, int ty, int nation, int allow_attack_target,
+                           int *out_dx, int *out_dy) {
     static const int dirs[8][2] = {
-        {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}
     };
-    int i, best_d = 999999, best_dx = 0, best_dy = 0;
-    for (i = 0; i < 8; ++i) {
+    int16_t qx[2048], qy[2048];
+    int8_t first_dir[2048];
+    uint8_t vis[128 * 128];
+    int head = 0, tail = 0, i;
+    if (!terr || w <= 0 || h <= 0 || w * h > (int)sizeof(vis)) return 0;
+    if (ux == tx && uy == ty) return 0;
+    if (abs(tx - ux) <= 1 && abs(ty - uy) <= 1) {
+        if (n39_tile_is_land(terr, w, h, tx, ty) &&
+            (terr[ty * w + tx] & 0x1Fu) != 0x18u &&
+            (allow_attack_target || !n39_foreign_unit_or_tribe_at(tx, ty, nation))) {
+            *out_dx = tx - ux;
+            *out_dy = ty - uy;
+            return 1;
+        }
+    }
+    memset(vis, 0, (size_t)(w * h));
+    vis[uy * w + ux] = 1;
+    for (i = 0; i < 8 && tail < 2048; ++i) {
         int nx = ux + dirs[i][0], ny = uy + dirs[i][1];
-        if (!tile_is_land(terr, w, h, nx, ny)) continue;
+        if (!n39_tile_is_land(terr, w, h, nx, ny)) continue;
         if ((terr[ny * w + nx] & 0x1Fu) == 0x18u) continue;
-        if (avoid_foreign && foreign_unit_or_tribe_at(nx, ny, nation)) continue;
-        {
-            int d = (nx - tx) * (nx - tx) + (ny - ty) * (ny - ty);
-            if (d < best_d) {
-                best_d = d;
-                best_dx = dirs[i][0];
-                best_dy = dirs[i][1];
+        if (!(allow_attack_target && nx == tx && ny == ty) && n39_foreign_unit_or_tribe_at(nx, ny, nation)) continue;
+        if (nx == tx && ny == ty) {
+            *out_dx = dirs[i][0];
+            *out_dy = dirs[i][1];
+            return 1;
+        }
+        vis[ny * w + nx] = 1;
+        qx[tail] = (int16_t)nx;
+        qy[tail] = (int16_t)ny;
+        first_dir[tail] = (int8_t)i;
+        tail++;
+    }
+    while (head < tail) {
+        int cx = qx[head], cy = qy[head], fd = first_dir[head];
+        head++;
+        for (i = 0; i < 8; ++i) {
+            int nx = cx + dirs[i][0], ny = cy + dirs[i][1];
+            if (!n39_tile_is_land(terr, w, h, nx, ny)) continue;
+            if ((terr[ny * w + nx] & 0x1Fu) == 0x18u) continue;
+            if (vis[ny * w + nx]) continue;
+            if (!(allow_attack_target && nx == tx && ny == ty) && n39_foreign_unit_or_tribe_at(nx, ny, nation)) continue;
+            if (nx == tx && ny == ty) {
+                *out_dx = dirs[fd][0];
+                *out_dy = dirs[fd][1];
+                return 1;
+            }
+            if (tail < 2048) {
+                vis[ny * w + nx] = 1;
+                qx[tail] = (int16_t)nx;
+                qy[tail] = (int16_t)ny;
+                first_dir[tail] = (int8_t)fd;
+                tail++;
             }
         }
     }
-    if (best_dx || best_dy) return dir_to_key(best_dx, best_dy);
-    return K_SPACE;
-}
-
-static int find_expansion_site(const uint8_t *terr, int w, int h, int ux, int uy,
-                               int nation, int *out_tx, int *out_ty) {
-    int x, y, best_val = -99999, found = 0;
-    int min_x = ux - 14, max_x = ux + 14;
-    int min_y = uy - 14, max_y = uy + 14;
-    if (min_x < 4) min_x = 4;
-    if (max_x > w - 5) max_x = w - 5;
-    if (min_y < 4) min_y = 4;
-    if (max_y > h - 5) max_y = h - 5;
-    for (y = min_y; y <= max_y; ++y) {
-        for (x = min_x; x <= max_x; ++x) {
-            int sc, cdist, tdist, dist, val;
-            if (!tile_is_land(terr, w, h, x, y)) continue;
-            if ((terr[y * w + x] & 0x1Fu) == 0x18u) continue;
-            cdist = nearest_colony_dist(x, y, -1, NULL, NULL);
-            if (cdist < 4) continue;
-            tdist = nearest_tribe_dist(x, y);
-            if (tdist <= 2) continue;
-            sc = score_colony_site(terr, w, h, x, y, nation);
-            if (sc < 15) continue;
-            dist = abs(x - ux) + abs(y - uy);
-            val = sc - dist * 3;
-            if (tile_is_coastal(terr, w, h, x, y)) val += 14;
-            if (val > best_val) {
-                best_val = val;
-                *out_tx = x;
-                *out_ty = y;
-                found = 1;
-            }
+    /* Fallback: greedy passable land step reducing Euclidean distance */
+    {
+        int bdx = 0, bdy = 0, bd = (ux - tx) * (ux - tx) + (uy - ty) * (uy - ty);
+        for (i = 0; i < 8; ++i) {
+            int nx = ux + dirs[i][0], ny = uy + dirs[i][1];
+            int d;
+            if (!n39_tile_is_land(terr, w, h, nx, ny)) continue;
+            if ((terr[ny * w + nx] & 0x1Fu) == 0x18u) continue;
+            if (!(allow_attack_target && nx == tx && ny == ty) && n39_foreign_unit_or_tribe_at(nx, ny, nation)) continue;
+            d = (nx - tx) * (nx - tx) + (ny - ty) * (ny - ty);
+            if (d < bd) { bd = d; bdx = dirs[i][0]; bdy = dirs[i][1]; }
+        }
+        if (bdx || bdy) {
+            *out_dx = bdx;
+            *out_dy = bdy;
+            return 1;
         }
     }
-    return found;
+    return 0;
 }
 
 static int find_nearest_coastal_land(const uint8_t *terr, int w, int h, int sx, int sy,
@@ -587,16 +493,16 @@ static int find_nearest_coastal_land(const uint8_t *terr, int w, int h, int sx, 
     for (y = 5; y < h - 5; ++y) {
         for (x = 4; x < w - 4; ++x) {
             int dx, dy, adj_sea = 0;
-            if (!tile_is_land(terr, w, h, x, y)) continue;
+            if (!n39_tile_is_land(terr, w, h, x, y)) continue;
             for (dy = -1; dy <= 1 && !adj_sea; ++dy) {
                 for (dx = -1; dx <= 1 && !adj_sea; ++dx) {
-                    if (tile_is_ocean(terr, w, h, x + dx, y + dy)) adj_sea = 1;
+                    if (n39_tile_is_ocean(terr, w, h, x + dx, y + dy)) adj_sea = 1;
                 }
             }
             if (!adj_sea) continue;
             {
                 int dist = abs(x - sx) + abs(y - sy);
-                int site = score_colony_site(terr, w, h, x, y, nation);
+                int site = n39_score_colony_site(terr, w, h, x, y, nation);
                 int val = site - dist * 4;
                 if (val > best_val) {
                     best_val = val;
@@ -610,8 +516,8 @@ static int find_nearest_coastal_land(const uint8_t *terr, int w, int h, int sx, 
     return found;
 }
 
-static uint16_t steer_ship_toward(const uint8_t *terr, int w, int h, int ux, int uy,
-                                  int tx, int ty, int allow_colony_tile, int nation) {
+uint16_t n39_steer_ship_toward(const uint8_t *terr, int w, int h, int ux, int uy,
+                               int tx, int ty, int allow_colony_tile, int nation) {
     static const int dirs[8][2] = {
         {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}
     };
@@ -619,8 +525,8 @@ static uint16_t steer_ship_toward(const uint8_t *terr, int w, int h, int ux, int
     for (i = 0; i < 8; ++i) {
         int nx = ux + dirs[i][0], ny = uy + dirs[i][1];
         if (nx <= 0 || nx >= w - 1 || ny <= 1 || ny >= h - 1) continue;
-        if (!tile_is_ocean(terr, w, h, nx, ny)) {
-            if (!allow_colony_tile || colony_at(nx, ny, nation) < 0) continue;
+        if (!n39_tile_is_ocean(terr, w, h, nx, ny)) {
+            if (!allow_colony_tile || n39_colony_at(nx, ny, nation) < 0) continue;
         }
         {
             int d = (nx - tx) * (nx - tx) + (ny - ty) * (ny - ty);
@@ -631,7 +537,7 @@ static uint16_t steer_ship_toward(const uint8_t *terr, int w, int h, int ux, int
             }
         }
     }
-    if (best_dx || best_dy) return dir_to_key(best_dx, best_dy);
+    if (best_dx || best_dy) return n39_dir_to_key(best_dx, best_dy);
     return K_SPACE;
 }
 
@@ -639,14 +545,10 @@ static uint16_t steer_ship_toward(const uint8_t *terr, int w, int h, int ux, int
 static int s_landfall_step = 0;
 static int s_expect_landfall_dialog = 0;
 static int s_pending_colony_name = 0;
-static int s_pending_eu_purchase = 0;
+static int s_pending_eu_purchase = 0; /* >1: send Down & dec; ==1: send Enter & clear */
+static int s_pending_eu_recruit = 0;  /* 1: send Down; 2: send Enter */
 static int s_pending_col_buy = 0;
 static int s_pending_sail_eu = 0;
-static int s_trade_menu_step = 0;   /* 1=Enter Edit Route, 2=Enter Suggest Smart Route, 3=Enter Save/Close */
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
-static int s_trade_setup_ncols = 0; /* ncols when we last triggered Suggest Smart Route */
-#endif
-static int s_assign_route_step = 0; /* 1=Enter pick route, 2=Enter pick stop */
 static int s_decl_step = 0; /* 0=idle, 1=click menu item, 2=down, 3=enter */
 static int s_last_unit = -1;
 static int s_same_unit_steps = 0;
@@ -662,7 +564,15 @@ static int s_last_colony_turn = -1;
 static int s_total_decisions = 0;
 static int s_victory_logged = 0;
 
-/* Helper to emit a click or drag event */
+void native39_mcts_set_pending_flags(int colony_name, int landfall, int decl_step,
+                                     int eu_purchase_downs, int eu_recruit) {
+    if (colony_name >= 0) s_pending_colony_name = colony_name;
+    if (landfall >= 0) s_expect_landfall_dialog = landfall;
+    if (decl_step >= 0) s_decl_step = decl_step;
+    if (eu_purchase_downs >= 0) s_pending_eu_purchase = eu_purchase_downs;
+    if (eu_recruit >= 0) s_pending_eu_recruit = eu_recruit;
+}
+
 static int emit_click(int *out_kind, uint16_t *out_x1, uint16_t *out_y1, uint16_t x, uint16_t y) {
     *out_kind = 1;
     *out_x1 = x;
@@ -681,7 +591,6 @@ static int emit_drag(int *out_kind, uint16_t *out_x1, uint16_t *out_y1,
     return 1;
 }
 
-/* Look up the exact randomized panorama center (x, y) of a building in ovl_02 */
 static int find_colony_building_xy(int min_id, int max_id, uint16_t *out_x, uint16_t *out_y) {
     int slot;
     for (slot = 0; slot < 15; ++slot) {
@@ -697,23 +606,28 @@ static int find_colony_building_xy(int min_id, int max_id, uint16_t *out_x, uint
     return 0;
 }
 
-/* Find the 3x3 pixel center of an outdoor worker slot in Colony Screen (ovl_02) */
 static int find_colony_outdoor_worker_xy(int col_idx, uint16_t *out_x, uint16_t *out_y) {
     const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)col_idx * COLONY_STRIDE;
-    int i, best_slot = -1;
-    /* Prefer moving non-food workers (furs/tobacco/cotton/sugar/ore) before farmers */
+    int i, best_slot = -1, farmer_cnt = 0;
+    int pop = (int8_t)c[0x1F];
+    int food_stock = (int)rd16s(c + 0x9Au);
+    int min_farmers = (pop >= 4) ? ((pop + 1) / 2) : 1;
+    for (i = 0; i < 8; ++i) {
+        int8_t widx = (int8_t)c[0x70u + (uint32_t)i];
+        if (widx >= 0 && widx < pop && c[0x20u + (uint32_t)widx] == 0) farmer_cnt++;
+    }
     for (i = 0; i < 8; ++i) {
         int8_t widx = (int8_t)c[0x70u + (uint32_t)i];
         int dx = (int)(int8_t)g_dos_ds[DS_COLONY_DX + (uint32_t)i];
         int dy = (int)(int8_t)g_dos_ds[DS_COLONY_DY + (uint32_t)i];
         if (dx < -1 || dx > 1 || dy < -1 || dy > 1) continue;
-        if (widx >= 0 && widx < (int8_t)c[0x1F]) {
+        if (widx >= 0 && widx < pop) {
             uint8_t occ = c[0x20u + (uint32_t)widx];
-            if (occ != 0) { /* not food farmer */
+            if (occ != 0) {
                 best_slot = i;
                 break;
             }
-            if (best_slot < 0) best_slot = i;
+            if (best_slot < 0 && (farmer_cnt > min_farmers || (pop <= 3 && food_stock >= 80))) best_slot = i;
         }
     }
     if (best_slot >= 0) {
@@ -732,8 +646,8 @@ int native39_autoplay_decide_event(
     uint16_t *out_x2, uint16_t *out_y2)
 {
     const char *caller_sym = "";
-    int in_purchase = 0, in_col_buy = 0;
-    Native39Screen scr = detect_screen(&caller_sym, &in_purchase, &in_col_buy);
+    int in_purchase = 0, in_recruit = 0, in_col_buy = 0;
+    Native39Screen scr = detect_screen(&caller_sym, &in_purchase, &in_recruit, &in_col_buy);
     uint16_t year = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Au);
     uint16_t turn = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
     int16_t active_u = rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
@@ -744,40 +658,63 @@ int native39_autoplay_decide_event(
     int indep_war = ((g_dos_ds[DS_GAME_OPTS_LOW] & 1u) != 0u);
     int16_t indep_ally = rd16s(g_dos_ds + DS_INDEP_ALLY);
     uint16_t indep_win = rd16(g_dos_ds + DS_INDEP_PENDING);
-    int nation = human_nation();
+    int nation = n39_human_nation();
     const uint8_t *nat_rec = g_dos_ds + DS_NATIONS_BASE + (uint32_t)nation * NATION_STRIDE;
     int32_t gold = rd32s(nat_rec + 0x2Au);
     uint16_t art_bought = rd16(nat_rec + 0x1Eu);
     uint8_t fathers = nat_rec[0x14u];
     int cx = -1, cy = -1;
-    int prim_col = find_primary_colony(nation, &cx, &cy);
+    int prim_col = n39_find_primary_colony(nation, &cx, &cy);
     int art_cnt = 0, at_col_mil = 0;
-    int mil_cnt = count_my_military(nation, &art_cnt, &at_col_mil, cx, cy);
+    int mil_cnt = n39_count_my_military(nation, &art_cnt, &at_col_mil, cx, cy);
+    int mcts_on = native39_mcts_is_enabled();
+    int in_child = dos_hal_is_rollout_child();
 
     *out_kind = 0;
     *out_key = 0;
     *out_x1 = *out_y1 = *out_x2 = *out_y2 = 0;
     s_total_decisions++;
 
-    if (indep_win != 0 && !s_victory_logged) {
+    if (!in_child && indep_win != 0 && !s_victory_logged) {
+        int tot_pop = 0, ci, ccnt = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+        if (ccnt > 50) ccnt = 50;
+        for (ci = 0; ci < ccnt; ++ci) {
+            const uint8_t *cc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci * COLONY_STRIDE;
+            if ((int8_t)cc[0x1F] > 0 && (int)cc[0x1A] == nation) tot_pop += (int8_t)cc[0x1F];
+        }
         s_victory_logged = 1;
-        fprintf(stderr, "[native39-ai] *** INDEPENDENCE VICTORY ACHIEVED in Year %u (turn %u, decisions=%d, fathers=%u)! ***\n",
-                (unsigned)year, (unsigned)turn, s_total_decisions, (unsigned)fathers);
+        fprintf(stderr, "[native39-ai] *** INDEPENDENCE VICTORY ACHIEVED in Year %u (turn %u, colonies=%d, pop=%d, fathers=%u, decisions=%d)! ***\n",
+                (unsigned)year, (unsigned)turn, n39_my_colony_count(nation), tot_pop,
+                (unsigned)fathers, s_total_decisions);
     }
 
-    if (year > 0 && (int)turn != s_last_turn_logged && (turn % 10u == 0u || turn <= 3u || indep_war)) {
-        int col_pop = (prim_col >= 0) ? (int8_t)g_dos_ds[DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE + 0x1Fu] : 0;
+    if (!in_child && year > 0 && (int)turn != s_last_turn_logged && (turn % 10u == 0u || turn <= 3u || indep_war)) {
+        int tot_pop = 0, ci, ccnt = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
         int ref_reg = rd16s(g_dos_ds + DS_REF_COUNTS + 0u);
         int ref_cav = rd16s(g_dos_ds + DS_REF_COUNTS + 2u);
         int ref_art = rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+        if (ccnt > 50) ccnt = 50;
+        for (ci = 0; ci < ccnt; ++ci) {
+            const uint8_t *cc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci * COLONY_STRIDE;
+            if ((int8_t)cc[0x1F] > 0 && (int)cc[0x1A] == nation) tot_pop += (int8_t)cc[0x1F];
+        }
         if (turn % 10u == 0u || turn <= 3u || (indep_war && turn % 2u == 0u)) {
-            fprintf(stderr, "[native39-ai] Yr %u (T%u) | Col=%d(pop=%d) TR=%u Mil=%d(art=%d) Gold=%d Reb=%u%% FF=%u War=%d(K=%d) Ally=%d REF=%d/%d/%d Dec=%d\n",
-                    (unsigned)year, (unsigned)turn, my_colony_count(nation), col_pop,
-                    (unsigned)rd16(g_dos_ds + DS_TRADE_ROUTE_CNT),
+            fprintf(stderr, "[native39-ai] Yr %u (T%u) | Col=%d(pop=%d) Mil=%d(art=%d) Gold=%d Reb=%u%% FF=%u War=%d(K=%d) Ally=%d REF=%d/%d/%d Dec=%d\n",
+                    (unsigned)year, (unsigned)turn, n39_my_colony_count(nation), tot_pop,
                     mil_cnt, art_cnt, (int)gold, (unsigned)rebel_pct, (unsigned)fathers,
                     indep_war, (int)king_nation, (int)indep_ally, ref_reg, ref_cav, ref_art, s_total_decisions);
         }
         s_last_turn_logged = (int)turn;
+    }
+
+    /* 0. MCTS rollout horizon / terminal check (and strategic branch hook on SCR_MAP / SCR_EUROPE) */
+    if (mcts_on && scr != SCR_PRE_GAME) {
+        int handled = native39_mcts_on_decision(
+            scr, nation, year, turn, active_u, active_nat, unit_count,
+            rebel_pct, king_nation, indep_war, indep_win,
+            gold, art_bought, prim_col, cx, cy, mil_cnt, art_cnt, at_col_mil,
+            out_kind, out_key, out_x1, out_y1, out_x2, out_y2);
+        if (handled) return 1;
     }
 
     /* 1. Pre-game menus (Discoverer, England, default name, intro) */
@@ -791,37 +728,42 @@ int native39_autoplay_decide_event(
 
     /* 2. Colony Screen (ovl_02): assign Town Hall + Carpenter, load cargo, rush-buy, exit */
     if (scr == SCR_COLONY) {
-        int open_col = find_opened_colony(nation, prim_col);
+        int cur_col = prim_col;
+        int16_t open_cid = rd16s(g_dos_ds + DS_CURRENT_COLONY_ID);
+        int col_cnt = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+        if (open_cid >= 0 && open_cid < col_cnt && open_cid < 50) {
+            const uint8_t *oc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)open_cid * COLONY_STRIDE;
+            if ((int8_t)oc[0x1F] > 0 && (int)oc[0x1A] == nation) cur_col = open_cid;
+        }
         s_pending_colony_name = 0;
         s_europe_steps = 0;
         s_colony_steps++;
-        if (open_col >= 0 && s_colony_steps <= 6) {
-            const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)open_col * COLONY_STRIDE;
+        if (cur_col >= 0 && s_colony_steps <= 6) {
+            const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)cur_col * COLONY_STRIDE;
             int pop = (int8_t)c[0x1F];
             int th_workers = 0, carp_workers = 0, i;
             for (i = 0; i < pop && i < 32; ++i) {
-                if (c[0x20u + (uint32_t)i] == 17u) th_workers++; /* ASSIGN_STATESMANSHIP = 17 */
-                else if (c[0x20u + (uint32_t)i] == 13u) carp_workers++; /* ASSIGN_CARPENTRY = 13 */
+                if (c[0x20u + (uint32_t)i] == 17u) th_workers++;
+                else if (c[0x20u + (uint32_t)i] == 13u) carp_workers++;
             }
-            int target_th = (art_cnt < 8) ? ((pop >= 5) ? 2 : 1) : ((pop >= 6) ? 3 : (pop >= 3 ? 2 : 1));
+            int target_th = (pop >= 6) ? 3 : (pop >= 3 ? 2 : 1);
             int target_carp = (pop >= 4 && rd16s(c + 0x9Au + 5u * 2u) >= 8) ? 1 : 0;
             uint16_t wx = 0, wy = 0, bx = 0, by = 0;
-            if (th_workers < target_th && find_colony_outdoor_worker_xy(open_col, &wx, &wy) &&
+            if (th_workers < target_th && find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
                 find_colony_building_xy(9, 11, &bx, &by)) {
                 return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
             }
-            if (carp_workers < target_carp && find_colony_outdoor_worker_xy(open_col, &wx, &wy) &&
+            if (carp_workers < target_carp && find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
                 find_colony_building_xy(35, 36, &bx, &by)) {
                 return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
             }
-            /* Load surplus trade goods onto docked ship if any */
-            if (!s_colony_loaded_ship && colony_sellable_stock(open_col) >= 40) {
+            if (!s_colony_loaded_ship && colony_sellable_stock(cur_col) >= 40) {
                 int ship_here = 0;
                 for (i = 0; i < (int)unit_count && i < 300; ++i) {
                     const uint8_t *su = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                    if ((int)(su[3] & 0x0Fu) == nation && is_ship_type(su[2]) &&
+                    if ((int)(su[3] & 0x0Fu) == nation && n39_is_ship_type(su[2]) &&
                         (int)su[0] == (int)c[0] && (int)su[1] == (int)c[1] &&
-                        (int)su[0x0C] < ship_hold_capacity(su[2])) {
+                        (int)su[0x0C] < n39_ship_hold_capacity(su[2])) {
                         ship_here = 1;
                         break;
                     }
@@ -832,8 +774,7 @@ int native39_autoplay_decide_event(
                     return 1;
                 }
             }
-            /* Rush-buy Stockade/Fort/Fortress/Printing Press when flush with gold */
-            if (!s_colony_tried_buy && pop >= 3 && gold >= 1200) {
+            if (!s_colony_tried_buy && pop >= 3 && gold >= 1200 && (!mcts_on || art_cnt >= 4)) {
                 uint8_t bld = c[0x94u];
                 if (bld <= 2u || bld == 11u || bld == 12u || bld == 15u || bld == 16u) {
                     s_colony_tried_buy = 1;
@@ -851,12 +792,13 @@ int native39_autoplay_decide_event(
         return 1;
     }
 
-    /* 3. Europe Screen (ovl_04): sell cargo, buy Artillery, board dock units, sail to New World */
+    /* 3. Europe Screen (ovl_04): sell cargo, purchase/recruit, board dock units, sail to New World */
     if (scr == SCR_EUROPE) {
         int free_holds = 0, cargo_holds = 0, passengers = 0;
         int eu_ship = find_europe_port_ship(nation, &free_holds, &cargo_holds, &passengers);
         int dock_cnt = (int)rd16(g_dos_ds + DS_EUROPE_DOCK_CNT);
         int32_t art_cost = 500 + (int32_t)art_bought * 100;
+        int buy_ov = mcts_on ? native39_mcts_europe_buy_override() : -1;
 
         s_colony_steps = 0;
         s_europe_steps++;
@@ -868,18 +810,54 @@ int native39_autoplay_decide_event(
                 *out_key = (uint16_t)'u';
                 return 1;
             }
-            /* Step B: Purchase Artillery (500g + 100g*n) while we have gold and need army */
-            if (s_europe_bought < 2 && art_cnt < 14 && dock_cnt < 4 && gold >= art_cost) {
-                s_europe_bought++;
-                s_pending_eu_purchase = 1;
-                return emit_click(out_kind, out_x1, out_y1, 298, 104); /* PURCHASE button */
+            /* Step B: Apply MCTS Europe Purchase Choice (if active) or default / epsilon-greedy */
+            if (mcts_on && buy_ov >= 0 && s_europe_bought == 0) {
+                /* Mark this Europe visit's purchase decision done so save_gold / single-buy
+                 * does NOT fall through to default Artillery buying on the next poll! */
+                s_europe_bought = 99;
+                native39_mcts_clear_europe_buy_override();
+                if (buy_ov == 0 && gold >= art_cost && art_cnt < 16 && dock_cnt < 5) {
+                    s_pending_eu_purchase = 2; /* 1x Down + Enter -> Artillery */
+                    return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                } else if (buy_ov == 1 && gold >= n39_europe_recruit_cost(nation) && dock_cnt < 5) {
+                    s_pending_eu_recruit = 1; /* Down + Enter -> Recruit immigrant */
+                    *out_key = (uint16_t)'r';
+                    return 1;
+                } else if (buy_ov == 2 && gold >= 1000) {
+                    s_pending_eu_purchase = 3; /* 2x Down + Enter -> Caravel */
+                    return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                } else if (buy_ov == 3 && gold >= 2000) {
+                    s_pending_eu_purchase = 4; /* 3x Down + Enter -> Merchantman */
+                    return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                }
+                /* buy_ov == 4 (Save gold): fall through to boarding & sailing! */
+            } else if ((!mcts_on || buy_ov < 0) && s_europe_bought < 2) {
+                /* Default / stochastic playout Europe purchase */
+                int do_stoch = (in_child && (native39_mcts_playout_rand() % 100u) < 15u);
+                if (do_stoch && s_europe_bought == 0 && gold >= 500) {
+                    uint32_t r = native39_mcts_playout_rand() % 3u;
+                    s_europe_bought = 99;
+                    if (r == 0 && gold >= n39_europe_recruit_cost(nation) && dock_cnt < 4) {
+                        s_pending_eu_recruit = 1;
+                        *out_key = (uint16_t)'r';
+                        return 1;
+                    } else if (r == 1 && gold >= art_cost && art_cnt < 14 && dock_cnt < 4) {
+                        s_pending_eu_purchase = 2;
+                        return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                    }
+                    /* r == 2: save gold */
+                } else if (art_cnt < 14 && dock_cnt < 4 && gold >= art_cost) {
+                    s_europe_bought++;
+                    s_pending_eu_purchase = 2; /* 1x Down + Enter -> Artillery */
+                    return emit_click(out_kind, out_x1, out_y1, 298, 104);
+                }
             }
             /* Step C: Board waiting dock units onto our Caravel/ship in port */
             if (dock_cnt > 0 && free_holds > 0 && s_europe_boarded < 6) {
                 s_europe_boarded++;
                 return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 240, 148, 154, 155);
             }
-            /* Step D: Sail ship back to New England! */
+            /* Step D: Sail ship back to New World! */
             return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 154, 155, 105, 145);
         }
 
@@ -887,27 +865,16 @@ int native39_autoplay_decide_event(
         s_europe_sold = 0;
         s_europe_bought = 0;
         s_europe_boarded = 0;
+        if (mcts_on) native39_mcts_clear_europe_buy_override();
         *out_key = K_ESC;
         return 1;
     }
 
-    /* 4. Modal Dialog (ovl_23), Trade Route Editor (ovl_18), or open Menu (ovl_10) */
+    /* 4. Modal Dialog (ovl_23) or open Menu (ovl_10) */
     if (scr == SCR_DIALOG || scr == SCR_OTHER) {
         if (s_pending_sail_eu) {
             s_pending_sail_eu = 0;
             *out_key = (uint16_t)'r';
-            return 1;
-        }
-        if (s_trade_menu_step > 0) {
-            if (s_trade_menu_step < 3) s_trade_menu_step++;
-            else s_trade_menu_step = 0;
-            *out_key = K_ENTER;
-            return 1;
-        }
-        if (s_assign_route_step > 0) {
-            if (s_assign_route_step == 1) s_assign_route_step = 2;
-            else s_assign_route_step = 0;
-            *out_key = K_ENTER;
             return 1;
         }
         if (s_decl_step == 1) {
@@ -921,7 +888,6 @@ int native39_autoplay_decide_event(
             return 1;
         }
         if (s_decl_step == 2) {
-            /* Declare Independence confirmation dialog: Down then Enter! */
             s_decl_step = 3;
             *out_key = K_DOWN;
             return 1;
@@ -931,10 +897,20 @@ int native39_autoplay_decide_event(
             *out_key = K_ENTER;
             return 1;
         }
-        if (s_pending_eu_purchase || in_purchase) {
-            /* @PURCHASE dialog: item 0 = None, item 1 = Artillery -> Down then Enter */
-            if (s_pending_eu_purchase == 1) {
-                s_pending_eu_purchase = 2;
+        if (s_pending_eu_recruit > 0 || in_recruit) {
+            if (s_pending_eu_recruit == 1) {
+                s_pending_eu_recruit = 2;
+                *out_key = K_DOWN;
+                return 1;
+            }
+            s_pending_eu_recruit = 0;
+            *out_key = K_ENTER;
+            return 1;
+        }
+        if (s_pending_eu_purchase > 0 || in_purchase) {
+            /* @PURCHASE dialog: item 0 = None, item 1 = Art (2), 2 = Caravel (3), 3 = Merch (4) */
+            if (s_pending_eu_purchase > 1) {
+                s_pending_eu_purchase--;
                 *out_key = K_DOWN;
                 return 1;
             }
@@ -943,7 +919,6 @@ int native39_autoplay_decide_event(
             return 1;
         }
         if (s_pending_col_buy || in_col_buy) {
-            /* @BUYME1 dialog: item 0 = Never mind, item 1 = Complete it -> Down then Enter */
             if (s_pending_col_buy == 1) {
                 s_pending_col_buy = 2;
                 *out_key = K_DOWN;
@@ -965,7 +940,6 @@ int native39_autoplay_decide_event(
             *out_key = K_ENTER;
             return 1;
         }
-        /* Default for @SAILHOME, @SAILAWAY, Founding Fathers, tutorials, victory screens: Enter */
         *out_key = K_ENTER;
         return 1;
     }
@@ -981,38 +955,43 @@ int native39_autoplay_decide_event(
     s_colony_loaded_ship = 0;
     s_colony_tried_buy = 0;
     s_pending_eu_purchase = 0;
+    s_pending_eu_recruit = 0;
     s_pending_col_buy = 0;
 
-    /* Finish pending ORDERS -> Return to Europe ('r') */
     if (s_pending_sail_eu) {
         s_pending_sail_eu = 0;
         *out_key = (uint16_t)'r';
         return 1;
     }
-    s_trade_menu_step = 0;
-    s_assign_route_step = 0;
 
-    /* Finish pending Declaration of Independence menu click sequence */
     if (s_decl_step == 1) {
         s_decl_step = 2;
-        return emit_click(out_kind, out_x1, out_y1, 50, 88); /* DECLARE INDEPENDENCE item */
+        return emit_click(out_kind, out_x1, out_y1, 50, 88);
     }
 
-    /* Trigger Declaration of Independence once Rebel >= 50% and garrison is ready! */
+    /* Trigger Declaration of Independence (when NOT waiting under MCTS wait_15t) */
     if (!indep_war && rebel_pct >= 50u && prim_col >= 0 && (int)active_nat == nation) {
-        const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
-        int has_fort = ((c[0x84u] & 0x06u) != 0); /* Fort or Fortress */
-        int has_stockade = ((c[0x84u] & 0x07u) != 0);
-        int ready = (has_fort && at_col_mil >= 8) ||
-                    (has_stockade && at_col_mil >= 10) ||
-                    (at_col_mil >= 12) ||
-                    (year >= 1700u && at_col_mil >= 6) ||
-                    (year >= 1740u);
-        if (ready) {
-            fprintf(stderr, "[native39-ai] >>> DECLARING INDEPENDENCE in Year %u (Rebel=%u%%, Mil=%d, Art=%d, Fort=%d)! <<<\n",
-                    (unsigned)year, (unsigned)rebel_pct, at_col_mil, art_cnt, has_fort);
-            s_decl_step = 1;
-            return emit_click(out_kind, out_x1, out_y1, 20, 3); /* GAME menu */
+        int wait_until = mcts_on ? native39_mcts_indep_wait_until() : 0;
+        if ((int)turn >= wait_until) {
+            const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
+            int has_fort = ((c[0x84u] & 0x06u) != 0);
+            int has_stockade = ((c[0x84u] & 0x07u) != 0);
+            int ready = (has_fort && at_col_mil >= 8) ||
+                        (has_stockade && at_col_mil >= 10) ||
+                        (at_col_mil >= 12) ||
+                        (year >= 1700u && at_col_mil >= 6) ||
+                        (year >= 1740u);
+            if (in_child && (native39_mcts_playout_rand() % 100u) < 15u && at_col_mil >= 5) {
+                ready = (native39_mcts_playout_rand() & 1u) != 0u;
+            }
+            if (ready) {
+                if (!in_child) {
+                    fprintf(stderr, "[native39-ai] >>> DECLARING INDEPENDENCE in Year %u (Rebel=%u%%, Mil=%d, Art=%d, Fort=%d)! <<<\n",
+                            (unsigned)year, (unsigned)rebel_pct, at_col_mil, art_cnt, has_fort);
+                }
+                s_decl_step = 1;
+                return emit_click(out_kind, out_x1, out_y1, 20, 3);
+            }
         }
     }
 
@@ -1041,206 +1020,129 @@ int native39_autoplay_decide_event(
         uint8_t uown = (uint8_t)(u[3] & 0x0Fu);
         uint8_t uflags = u[4];
         int w = 0, h = 0;
-        const uint8_t *terr = get_terrain_ptr(&w, &h);
-        int ncols = my_colony_count(nation);
-        int tr_cnt = (int)rd16(g_dos_ds + DS_TRADE_ROUTE_CNT);
+        const uint8_t *terr = n39_get_terrain_ptr(&w, &h);
+        int ncols = n39_my_colony_count(nation);
+        int near_cx = cx, near_cy = cy;
+        int near_col_d = (prim_col >= 0) ? n39_nearest_colony_dist(ux, uy, nation, &near_cx, &near_cy) : 9999;
+        int combat_posture = mcts_on ? native39_mcts_combat_posture() : 0;
 
         if ((int)uown != nation || !terr) {
             *out_key = K_SPACE;
             return 1;
         }
 
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
-        /* Once we have >= 2 colonies and no Trade Route yet, invoke TRADE -> Edit Trade Route
-         * -> [Suggest Smart Route] via 100% UI-legal inputs so colonies connect automatically! */
-        if (!indep_war && ncols >= 2 && tr_cnt == 0 && s_trade_setup_ncols < ncols) {
-            s_trade_setup_ncols = ncols;
-            s_trade_menu_step = 1;
-            fprintf(stderr, "[native39-ai] Setting up Suggested Trade Route across %d colonies (Yr %u)\n",
-                    ncols, (unsigned)year);
-            *out_key = K_ALT_T;
-            return 1;
-        }
-#endif
-
-        /* ── Wagon Train logic (utype == 12): assign to Trade Route once available! ── */
-        if (utype == 12u) {
-            if (!indep_war && tr_cnt > 0 && u[8] != 11u) {
-                s_assign_route_step = 1;
-                *out_key = (uint16_t)'t';
-                return 1;
-            }
-            *out_key = K_SPACE;
-            return 1;
-        }
-
         /* ── Ship logic ── */
-        if (is_ship_type(utype)) {
+        if (n39_is_ship_type(utype)) {
             int has_passenger = 0;
-            int has_civ_passenger = 0;
-            int here_col = colony_at(ux, uy, nation);
-            int in_col = (here_col >= 0);
-            int prim_pop = (prim_col >= 0) ? (int8_t)g_dos_ds[DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE + 0x1Fu] : 0;
+            int my_col_here = n39_colony_at(ux, uy, nation);
+            int in_col = (my_col_here >= 0);
             int i;
             for (i = 0; i < (int)unit_count && i < 300; ++i) {
                 const uint8_t *pu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                if (i != active_u && !is_ship_type(pu[2]) && (pu[3] & 0x0Fu) == (uint8_t)nation &&
+                if (i != active_u && !n39_is_ship_type(pu[2]) && (pu[3] & 0x0Fu) == (uint8_t)nation &&
                     (int)pu[0] == ux && (int)pu[1] == uy) {
-                    /* On ocean any land unit at (ux,uy) is onboard; inside a colony only SENTRY (order==2) */
                     if (!in_col || pu[8] == 2u) {
                         has_passenger = 1;
-                        if (can_found_colony_type(pu[2])) has_civ_passenger = 1;
+                        break;
                     }
                 }
             }
 
             if (has_passenger) {
-                /* If we already have Jamestown (pop >= 4) and < 3 colonies and are carrying a civilian
-                 * colonist from London, sail straight to a coastal expansion site to found colony #2/#3! */
-                int want_expand_by_sea = (!indep_war && prim_col >= 0 && ncols < 3 &&
-                                          prim_pop >= 4 && has_civ_passenger);
-                if (prim_col >= 0 && !want_expand_by_sea) {
-                    if (ux == cx && uy == cy) {
+                if (prim_col >= 0) {
+                    int dcx = cx, dcy = cy;
+                    if (in_col) {
                         *out_key = (uint16_t)'u';
                         return 1;
                     }
-                    *out_key = steer_ship_toward(terr, w, h, ux, uy, cx, cy, 1, nation);
+                    /* Sail to nearest coastal own colony (or primary colony) */
+                    if (near_col_d < 9999) {
+                        int d2x, d2y, coast = 0;
+                        for (d2y = -1; d2y <= 1 && !coast; ++d2y)
+                            for (d2x = -1; d2x <= 1 && !coast; ++d2x)
+                                if (n39_tile_is_ocean(terr, w, h, near_cx + d2x, near_cy + d2y)) coast = 1;
+                        if (coast) { dcx = near_cx; dcy = near_cy; }
+                    }
+                    *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, dcx, dcy, 1, nation);
                     return 1;
                 }
-                /* No colony yet (or expanding by sea to colony #2/#3): landfall at safe coastal site! */
+                /* No colony yet: if adjacent to unoccupied land, make landfall! */
                 {
-                    int min_cdist = want_expand_by_sea ? 4 : 0;
                     int best_dx = 0, best_dy = 0, best_sc = -999, dx, dy;
                     for (dy = -1; dy <= 1; ++dy) {
                         for (dx = -1; dx <= 1; ++dx) {
                             int nx = ux + dx, ny = uy + dy;
                             if (!dx && !dy) continue;
-                            if (tile_is_land(terr, w, h, nx, ny) && !foreign_unit_or_tribe_at(nx, ny, nation)) {
-                                if (min_cdist > 0 && nearest_colony_dist(nx, ny, -1, NULL, NULL) < min_cdist) continue;
-                                {
-                                    int sc = score_colony_site(terr, w, h, nx, ny, nation);
-                                    if (sc > best_sc) {
-                                        best_sc = sc;
-                                        best_dx = dx;
-                                        best_dy = dy;
-                                    }
+                            if (n39_tile_is_land(terr, w, h, nx, ny) && !n39_foreign_unit_or_tribe_at(nx, ny, nation)) {
+                                int sc = n39_score_colony_site(terr, w, h, nx, ny, nation);
+                                if (sc > best_sc) {
+                                    best_sc = sc;
+                                    best_dx = dx;
+                                    best_dy = dy;
                                 }
                             }
                         }
                     }
-                    /* Prefer sites with positive score (not adjacent to native villages or tiny islands);
-                     * only accept penalized coastal tiles if already tried several steps. */
-                    if (best_sc >= 10 || (!want_expand_by_sea && best_sc > -150 && turn >= 8u)) {
+                    if (best_sc > -50) {
                         s_expect_landfall_dialog = 1;
-                        *out_key = dir_to_key(best_dx, best_dy);
+                        *out_key = n39_dir_to_key(best_dx, best_dy);
                         return 1;
                     }
                     {
-                        int tx = ux - 8, ty = uy, found_exp = 0;
-                        if (want_expand_by_sea) {
-                            /* Search coastal expansion site at dist >= 4 from all colonies and > 2 from tribes */
-                            int x, y, best_val = -99999;
-                            for (y = 5; y < h - 5; ++y) {
-                                for (x = 4; x < w - 4; ++x) {
-                                    if (!tile_is_land(terr, w, h, x, y)) continue;
-                                    if (!tile_is_coastal(terr, w, h, x, y)) continue;
-                                    if (nearest_colony_dist(x, y, -1, NULL, NULL) < 4) continue;
-                                    if (nearest_tribe_dist(x, y) <= 2) continue;
-                                    {
-                                        int site = score_colony_site(terr, w, h, x, y, nation);
-                                        int dist = abs(x - ux) + abs(y - uy);
-                                        int val = site - dist * 3;
-                                        if (site >= 15 && val > best_val) {
-                                            best_val = val;
-                                            tx = x; ty = y; found_exp = 1;
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            found_exp = find_nearest_coastal_land(terr, w, h, ux, uy, nation, &tx, &ty);
-                        }
-                        if (found_exp) {
-                            *out_key = steer_ship_toward(terr, w, h, ux, uy, tx, ty, 0, nation);
+                        int tx = ux - 8, ty = uy;
+                        if (find_nearest_coastal_land(terr, w, h, ux, uy, nation, &tx, &ty)) {
+                            *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, tx, ty, 0, nation);
                             return 1;
                         }
                     }
-                    if (want_expand_by_sea) {
-                        /* Fallback: unload at Jamestown if no coastal expansion site found */
-                        if (ux == cx && uy == cy) {
-                            *out_key = (uint16_t)'u';
-                            return 1;
-                        }
-                        *out_key = steer_ship_toward(terr, w, h, ux, uy, cx, cy, 1, nation);
-                        return 1;
-                    }
-                    if (best_sc > -180 && (best_dx || best_dy)) {
-                        s_expect_landfall_dialog = 1;
-                        *out_key = dir_to_key(best_dx, best_dy);
-                        return 1;
-                    }
-                    *out_key = (ux > 3 && tile_is_ocean(terr, w, h, ux - 1, uy)) ? K_LEFT : K_SPACE;
+                    *out_key = (ux > 3 && n39_tile_is_ocean(terr, w, h, ux - 1, uy)) ? K_LEFT : K_SPACE;
                     return 1;
                 }
             }
 
-            /* Secondary ship with active trade routes: put on automated Trade Route! */
-            if (!indep_war && tr_cnt > 0 && count_my_ships(nation) >= 2 && u[8] != 11u) {
-                s_assign_route_step = 1;
-                *out_key = (uint16_t)'t';
-                return 1;
-            }
-
-            /* Empty ship after Jamestown exists and before Independence War: shuttle to Europe! */
             if (prim_col >= 0 && !indep_war) {
                 int dock_waiting = count_europe_dock_units(nation);
                 int32_t art_cost = 500 + (int32_t)art_bought * 100;
-                int lcx = cx, lcy = cy;
-                int rich_col = find_nearest_coastal_colony(terr, w, h, ux, uy, nation, 40, &lcx, &lcy);
+                int check_col = (my_col_here >= 0) ? my_col_here : prim_col;
                 int want_europe = (dock_waiting > 0) ||
                                   (gold >= art_cost && art_cnt < 14) ||
                                   (u[0x0C] > 0) ||
-                                  (rich_col >= 0);
+                                  (colony_sellable_stock(check_col) >= 80);
 
                 if (want_europe) {
-                    /* If inside own colony with empty holds and sellable cargo, open colony to load! */
-                    if (in_col && u[0x0C] == 0 && colony_sellable_stock(here_col) >= 40 &&
+                    if (in_col && u[0x0C] == 0 && colony_sellable_stock(check_col) >= 60 &&
                         s_last_colony_turn != (int)turn) {
-                        *out_key = K_ENTER; /* Opens colony -> SCR_COLONY presses 'l' and exits */
+                        *out_key = K_ENTER;
                         return 1;
                     }
-                    /* If outside with empty holds and a coastal colony has sellable cargo, dock there to load */
-                    if (!in_col && u[0x0C] == 0 && rich_col >= 0 && s_last_colony_turn != (int)turn) {
-                        *out_key = steer_ship_toward(terr, w, h, ux, uy, lcx, lcy, 1, nation);
+                    if (!in_col && u[0x0C] == 0 && colony_sellable_stock(prim_col) >= 100 &&
+                        abs(ux - cx) <= 2 && abs(uy - cy) <= 2 && s_last_colony_turn != (int)turn) {
+                        *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, cx, cy, 1, nation);
                         return 1;
                     }
-                    /* On a High Seas tile: ORDERS -> Return to Europe (Alt+O, then 'r')! */
-                    if (is_high_seas_tile(terr[uy * w + ux])) {
+                    if (n39_is_high_seas_tile(terr[uy * w + ux])) {
                         s_pending_sail_eu = 1;
                         *out_key = K_ALT_O;
                         return 1;
                     }
-                    /* Steer east toward High Seas lane at x = w - 2 */
-                    *out_key = steer_ship_toward(terr, w, h, ux, uy, w - 2, uy, 0, nation);
+                    *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, w - 2, uy, 0, nation);
                     return 1;
                 }
             }
 
-            /* Wait 1 turn (NEVER sentry pre-war so Caravel wakes up whenever London dock fills!) */
             *out_key = indep_war ? (uint16_t)'s' : K_SPACE;
             return 1;
         }
 
         /* ── Land Unit Logic ── */
-        if (tile_is_ocean(terr, w, h, ux, uy)) {
-            /* Onboard ship on water: step onto adjacent land or colony! */
+        if (n39_tile_is_ocean(terr, w, h, ux, uy)) {
             int best_dx = 0, best_dy = 0, best_sc = -999, dx, dy;
             for (dy = -1; dy <= 1; ++dy) {
                 for (dx = -1; dx <= 1; ++dx) {
                     if (!dx && !dy) continue;
-                    if (tile_is_land(terr, w, h, ux + dx, uy + dy)) {
-                        int sc = (colony_at(ux + dx, uy + dy, nation) >= 0) ? 500 :
-                                 score_colony_site(terr, w, h, ux + dx, uy + dy, nation);
+                    if (n39_tile_is_land(terr, w, h, ux + dx, uy + dy)) {
+                        int sc = (n39_colony_at(ux + dx, uy + dy, nation) >= 0) ? 500 :
+                                 n39_score_colony_site(terr, w, h, ux + dx, uy + dy, nation);
                         if (sc > best_sc) {
                             best_sc = sc;
                             best_dx = dx;
@@ -1250,18 +1152,18 @@ int native39_autoplay_decide_event(
                 }
             }
             if (best_sc > -999) {
-                *out_key = dir_to_key(best_dx, best_dy);
+                *out_key = n39_dir_to_key(best_dx, best_dy);
                 return 1;
             }
             *out_key = (uint16_t)'s';
             return 1;
         }
 
-        /* 1. Civilian / Immigrant colonist: found Jamestown, expand to 2-3 colonies, or join! */
-        if (can_found_colony_type(utype)) {
+        /* 1. Civilian / Immigrant colonist */
+        if (n39_can_found_colony_type(utype)) {
             if (ncols == 0) {
-                int here_sc = score_colony_site(terr, w, h, ux, uy, nation);
-                if (here_sc >= 15 && colony_at(ux, uy, -1) < 0) {
+                int here_sc = n39_score_colony_site(terr, w, h, ux, uy, nation);
+                if (here_sc >= 15 && n39_colony_at(ux, uy, -1) < 0) {
                     s_pending_colony_name = 1;
                     *out_key = (uint16_t)'b';
                     return 1;
@@ -1271,8 +1173,8 @@ int native39_autoplay_decide_event(
                     for (dy = -1; dy <= 1; ++dy) {
                         for (dx = -1; dx <= 1; ++dx) {
                             if (!dx && !dy) continue;
-                            if (tile_is_land(terr, w, h, ux + dx, uy + dy)) {
-                                int sc = score_colony_site(terr, w, h, ux + dx, uy + dy, nation);
+                            if (n39_tile_is_land(terr, w, h, ux + dx, uy + dy)) {
+                                int sc = n39_score_colony_site(terr, w, h, ux + dx, uy + dy, nation);
                                 if (sc > best_sc) {
                                     best_sc = sc;
                                     best_dx = dx;
@@ -1282,203 +1184,197 @@ int native39_autoplay_decide_event(
                         }
                     }
                     if (best_dx || best_dy) {
-                        *out_key = dir_to_key(best_dx, best_dy);
+                        *out_key = n39_dir_to_key(best_dx, best_dy);
                         return 1;
                     }
-                    if (colony_at(ux, uy, -1) < 0) {
+                    if (n39_colony_at(ux, uy, -1) < 0) {
                         s_pending_colony_name = 1;
                         *out_key = (uint16_t)'b';
                         return 1;
                     }
                 }
             } else if (prim_col >= 0) {
-                const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
-                int prim_pop = (int8_t)c[0x1F];
-                /* Expand to 2-3 real colonies once Jamestown reaches pop >= 4! */
-                if (!indep_war && ncols < 3 && prim_pop >= 4) {
-                    int here_sc = score_colony_site(terr, w, h, ux, uy, nation);
-                    if (colony_at(ux, uy, -1) < 0 &&
-                        nearest_colony_dist(ux, uy, -1, NULL, NULL) >= 4 &&
-                        nearest_tribe_dist(ux, uy) > 2 &&
-                        here_sc >= 15) {
-                        s_pending_colony_name = 1;
+                int here_col = n39_colony_at(ux, uy, nation);
+                if (here_col >= 0) {
+                    const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)here_col * COLONY_STRIDE;
+                    int pop = (int8_t)c[0x1F];
+                    /* In rollout children, 15% stochastic chance to step out and expand if pop>=3 & ncols<3 */
+                    if (in_child && !indep_war && pop >= 3 && ncols < 3 &&
+                        (native39_mcts_playout_rand() % 100u) < 15u) {
+                        static const int dirs[8][2] = {{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
+                        int d0 = (int)(native39_mcts_playout_rand() % 8u), k;
+                        for (k = 0; k < 8; ++k) {
+                            int di = (d0 + k) & 7;
+                            int nx = ux + dirs[di][0], ny = uy + dirs[di][1];
+                            if (n39_tile_is_land(terr, w, h, nx, ny) && !n39_foreign_unit_or_tribe_at(nx, ny, nation)) {
+                                *out_key = n39_dir_to_key(dirs[di][0], dirs[di][1]);
+                                return 1;
+                            }
+                        }
+                    }
+                    if (pop < 12) {
                         *out_key = (uint16_t)'b';
                         return 1;
                     }
-                    {
-                        int ex = -1, ey = -1;
-                        if (find_expansion_site(terr, w, h, ux, uy, nation, &ex, &ey)) {
-                            uint16_t mv = steer_land_toward(terr, w, h, ux, uy, ex, ey, nation, 1);
-                            if (mv != K_SPACE) {
-                                *out_key = mv;
-                                return 1;
-                            }
-                        }
-                    }
-                }
-                /* Otherwise join nearest own colony (with pop < 12) or Jamestown */
-                {
-                    int here_col = colony_at(ux, uy, nation);
-                    if (here_col >= 0) {
-                        int hpop = (int8_t)g_dos_ds[DS_COLONIES_BASE + (uint32_t)here_col * COLONY_STRIDE + 0x1Fu];
-                        if (hpop < 12) {
-                            *out_key = (uint16_t)'b';
-                            return 1;
-                        }
-                        *out_key = (uint16_t)'f';
-                        return 1;
-                    }
-                    {
-                        int tx = cx, ty = cy;
-                        nearest_colony_dist(ux, uy, nation, &tx, &ty);
-                        {
-                            uint16_t mv = steer_land_toward(terr, w, h, ux, uy, tx, ty, nation, 1);
-                            if (mv != K_SPACE) {
-                                *out_key = mv;
-                                return 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        /* 2. Active Counterattack vs Hostile/Raiding Native Braves (Pre-War & War)! */
-        if (is_military_type(utype) && (uflags & 0x08u) == 0u) {
-            int best_dx = 0, best_dy = 0, best_prio = -1, i;
-            for (i = 0; i < (int)unit_count && i < 300; ++i) {
-                const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                int eown = (int)(eu[3] & 0x0Fu);
-                if (eown < 4 || eown >= 12 || is_ship_type(eu[2])) continue;
-                if (!native_is_hostile(nation, eown)) continue;
-                {
-                    int dx = (int)eu[0] - ux;
-                    int dy = (int)eu[1] - uy;
-                    if (abs(dx) <= 1 && abs(dy) <= 1 && (dx || dy)) {
-                        int prio = 20;
-                        if (nearest_colony_dist((int)eu[0], (int)eu[1], nation, NULL, NULL) <= 1) prio += 20;
-                        if (eu[2] == 21u || eu[2] == 22u) prio += 10; /* armed/mounted brave */
-                        if (prio > best_prio) {
-                            best_prio = prio;
-                            best_dx = dx;
-                            best_dy = dy;
-                        }
-                    }
-                }
-            }
-            if (best_prio > 0) {
-                *out_key = dir_to_key(best_dx, best_dy);
-                return 1;
-            }
-            /* Pre-war: if we have surplus garrison and a hostile native brave is within dist 2 of colony, sally out! */
-            if (!indep_war && at_col_mil >= 3) {
-                int near_tx = -1, near_ty = -1, best_d = 4;
-                for (i = 0; i < (int)unit_count && i < 300; ++i) {
-                    const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                    int eown = (int)(eu[3] & 0x0Fu);
-                    if (eown < 4 || eown >= 12 || is_ship_type(eu[2])) continue;
-                    if (!native_is_hostile(nation, eown)) continue;
-                    if (nearest_colony_dist((int)eu[0], (int)eu[1], nation, NULL, NULL) <= 2) {
-                        int d = abs((int)eu[0] - ux) + abs((int)eu[1] - uy);
-                        if (d < best_d) {
-                            best_d = d;
-                            near_tx = (int)eu[0];
-                            near_ty = (int)eu[1];
-                        }
-                    }
-                }
-                if (near_tx >= 0) {
-                    uint16_t mv = steer_land_toward(terr, w, h, ux, uy, near_tx, near_ty, nation, 0);
-                    if (mv != K_SPACE) {
-                        *out_key = mv;
-                        return 1;
-                    }
-                }
-            }
-        }
-
-        /* 3. War of Independence Active Combat for Military Units! */
-        if (indep_war && king_nation >= 0 && is_military_type(utype)) {
-            int best_dx = 0, best_dy = 0, best_prio = -1, i;
-            int damaged = ((uflags & 0x08u) != 0);
-            int in_colony = (colony_at(ux, uy, nation) >= 0);
-            for (i = 0; i < (int)unit_count && i < 300; ++i) {
-                const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                if ((int)(eu[3] & 0x0Fu) != (int)king_nation) continue;
-                if (is_ship_type(eu[2])) continue;
-                {
-                    int dx = (int)eu[0] - ux;
-                    int dy = (int)eu[1] - uy;
-                    if (abs(dx) <= 1 && abs(dy) <= 1 && (dx || dy)) {
-                        int prio = (eu[2] == 11 ? 30 : (eu[2] == 7 ? 20 : 10));
-                        if (eu[4] & 0x08u) prio += 15; /* finish off damaged REF */
-                        if (prio > best_prio) {
-                            best_prio = prio;
-                            best_dx = dx;
-                            best_dy = dy;
-                        }
-                    }
-                }
-            }
-            /* Attack adjacent REF with undamaged Artillery or surplus garrison defenders */
-            if (best_prio > 0 && !damaged &&
-                (!in_colony || utype == 11 || at_col_mil >= 4)) {
-                *out_key = dir_to_key(best_dx, best_dy);
-                return 1;
-            }
-            /* Hunt down remaining REF land units when garrison is strong (or REF reserves are depleted!) */
-            {
-                int ref_res = rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
-                              rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
-                              rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
-                int max_hunt_d = (ref_res == 0 && at_col_mil >= 3) ? 999 :
-                                 (at_col_mil >= 6 ? 12 : 0);
-                if (!damaged && max_hunt_d > 0 && (!in_colony || at_col_mil >= 4)) {
-                    int near_tx = -1, near_ty = -1, best_d = max_hunt_d;
-                    for (i = 0; i < (int)unit_count && i < 300; ++i) {
-                        const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                        if ((int)(eu[3] & 0x0Fu) != (int)king_nation || is_ship_type(eu[2])) continue;
-                        if (tile_is_ocean(terr, w, h, (int)eu[0], (int)eu[1])) continue;
-                        {
-                            int d = abs((int)eu[0] - ux) + abs((int)eu[1] - uy);
-                            if (d < best_d) {
-                                best_d = d;
-                                near_tx = (int)eu[0];
-                                near_ty = (int)eu[1];
-                            }
-                        }
-                    }
-                    if (near_tx >= 0) {
-                        uint16_t mv = steer_land_toward(terr, w, h, ux, uy, near_tx, near_ty, nation, 0);
-                        if (mv != K_SPACE) {
-                            *out_key = mv;
-                            return 1;
-                        }
-                    }
-                }
-            }
-            /* Otherwise return to Jamestown if outside, or fortify inside Fortress */
-            if (!in_colony && prim_col >= 0) {
-                uint16_t mv = steer_land_toward(terr, w, h, ux, uy, cx, cy, nation, 0);
-                if (mv != K_SPACE) {
-                    *out_key = mv;
+                    *out_key = (uint16_t)'f';
                     return 1;
                 }
+                /* If out on good open land >= 3 tiles away from all colonies and ncols < 3, can found in child */
+                if (in_child && !indep_war && ncols < 3 &&
+                    n39_score_colony_site(terr, w, h, ux, uy, nation) >= 22 &&
+                    (native39_mcts_playout_rand() % 100u) < 40u) {
+                    s_pending_colony_name = 1;
+                    *out_key = (uint16_t)'b';
+                    return 1;
+                }
+                {
+                    int step_dx = 0, step_dy = 0;
+                    int gx = (near_col_d < 9999) ? near_cx : cx;
+                    int gy = (near_col_d < 9999) ? near_cy : cy;
+                    if (n39_bfs_next_land_step(terr, w, h, ux, uy, gx, gy, nation, 0, &step_dx, &step_dy)) {
+                        *out_key = n39_dir_to_key(step_dx, step_dy);
+                        return 1;
+                    }
+                }
             }
-            *out_key = (uint16_t)'f';
-            return 1;
         }
 
-        /* 4. Pre-war Military / Garrison units: walk into nearest colony and fortify */
+        /* 2. Military Units: handle MCTS combat posture + War of Independence + hostile braves */
+        if (n39_is_military_type(utype)) {
+            int damaged = ((uflags & 0x08u) != 0);
+            int in_any_col = (n39_colony_at(ux, uy, nation) >= 0);
+            int in_prim_col = (prim_col >= 0 && ux == cx && uy == cy);
+            int eff_posture = combat_posture;
+            int i;
+
+            /* 15% epsilon-greedy stochastic combat variation in rollout children */
+            if (in_child && eff_posture == 0 && (native39_mcts_playout_rand() % 100u) < 15u) {
+                eff_posture = 1 + (int)(native39_mcts_playout_rand() % 3u);
+            }
+
+            /* Posture 1 = FORTIFY: retreat into nearest colony & fortify */
+            if (eff_posture == 1) {
+                if (!in_any_col && near_col_d < 9999) {
+                    int sdx = 0, sdy = 0;
+                    if (n39_bfs_next_land_step(terr, w, h, ux, uy, near_cx, near_cy, nation, 0, &sdx, &sdy)) {
+                        *out_key = n39_dir_to_key(sdx, sdy);
+                        return 1;
+                    }
+                }
+                *out_key = (eff_posture == 2) ? K_SPACE : (uint16_t)'f';
+                return 1;
+            }
+
+            /* Posture 3 = REINFORCE: march toward primary / threatened colony */
+            if (eff_posture == 3 && prim_col >= 0) {
+                int tx_col = cx, ty_col = cy;
+                /* Check if any other own colony has hostile units nearby and fewer defenders */
+                int ccnt = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu), ci;
+                if (ccnt > 50) ccnt = 50;
+                for (ci = 0; ci < ccnt; ++ci) {
+                    const uint8_t *cc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci * COLONY_STRIDE;
+                    if ((int8_t)cc[0x1F] <= 0 || (int)cc[0x1A] != nation) continue;
+                    for (i = 0; i < (int)unit_count && i < 300; ++i) {
+                        const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+                        if (n39_is_hostile_unit(eu, nation, indep_war, king_nation) &&
+                            abs((int)eu[0] - (int)cc[0]) <= 3 && abs((int)eu[1] - (int)cc[1]) <= 3) {
+                            tx_col = (int)cc[0];
+                            ty_col = (int)cc[1];
+                            break;
+                        }
+                    }
+                }
+                if (ux != tx_col || uy != ty_col) {
+                    int sdx = 0, sdy = 0;
+                    if (n39_bfs_next_land_step(terr, w, h, ux, uy, tx_col, ty_col, nation, 0, &sdx, &sdy)) {
+                        *out_key = n39_dir_to_key(sdx, sdy);
+                        return 1;
+                    }
+                }
+                *out_key = (uint16_t)'f';
+                return 1;
+            }
+
+            /* Posture 2 = SORTIE (or active War of Independence combat): attack adjacent / hunt hostile */
+            if (eff_posture == 2 || (indep_war && king_nation >= 0)) {
+                int best_dx = 0, best_dy = 0, best_prio = -1;
+                for (i = 0; i < (int)unit_count && i < 300; ++i) {
+                    const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+                    if (!n39_is_hostile_unit(eu, nation, indep_war, king_nation)) continue;
+                    {
+                        int dx = (int)eu[0] - ux;
+                        int dy = (int)eu[1] - uy;
+                        if (abs(dx) <= 1 && abs(dy) <= 1 && (dx || dy)) {
+                            int prio = (eu[2] == 11 ? 30 : (eu[2] == 7 ? 20 : 12));
+                            if (eu[4] & 0x08u) prio += 15;
+                            if (prio > best_prio) {
+                                best_prio = prio;
+                                best_dx = dx;
+                                best_dy = dy;
+                            }
+                        }
+                    }
+                }
+                if (best_prio > 0 && !damaged &&
+                    (eff_posture == 2 || !in_prim_col || utype == 11 || at_col_mil >= 4)) {
+                    *out_key = n39_dir_to_key(best_dx, best_dy);
+                    return 1;
+                }
+                /* Hunt nearest hostile unit (prioritize REF during War of Independence!) */
+                {
+                    int ref_res = rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
+                                  rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
+                                  rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+                    int max_hunt_d = (indep_war && ref_res == 0 && (eff_posture == 2 || at_col_mil >= 3)) ? 999 :
+                                     (eff_posture == 2 ? 20 : (at_col_mil >= 6 ? 12 : 0));
+                    if (!damaged && max_hunt_d > 0 && (eff_posture == 2 || !in_prim_col || at_col_mil >= 4)) {
+                        int near_tx = -1, near_ty = -1, best_d = max_hunt_d, found_ref = 0;
+                        for (i = 0; i < (int)unit_count && i < 300; ++i) {
+                            const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+                            int is_ref = (indep_war && king_nation >= 0 && (int)(eu[3] & 0x0Fu) == (int)king_nation);
+                            if (!n39_is_hostile_unit(eu, nation, indep_war, king_nation)) continue;
+                            if (n39_tile_is_ocean(terr, w, h, (int)eu[0], (int)eu[1])) continue;
+                            if (found_ref && !is_ref) continue;
+                            {
+                                int d = abs((int)eu[0] - ux) + abs((int)eu[1] - uy);
+                                if ((is_ref && !found_ref && d < max_hunt_d) || d < best_d) {
+                                    best_d = d;
+                                    near_tx = (int)eu[0];
+                                    near_ty = (int)eu[1];
+                                    if (is_ref) found_ref = 1;
+                                }
+                            }
+                        }
+                        if (near_tx >= 0) {
+                            int sdx = 0, sdy = 0;
+                            if (n39_bfs_next_land_step(terr, w, h, ux, uy, near_tx, near_ty, nation, 1, &sdx, &sdy)) {
+                                *out_key = n39_dir_to_key(sdx, sdy);
+                                return 1;
+                            }
+                        }
+                    }
+                }
+                if (!in_any_col && near_col_d < 9999) {
+                    int sdx = 0, sdy = 0;
+                    if (n39_bfs_next_land_step(terr, w, h, ux, uy, near_cx, near_cy, nation, 0, &sdx, &sdy)) {
+                        *out_key = n39_dir_to_key(sdx, sdy);
+                        return 1;
+                    }
+                }
+                *out_key = (eff_posture == 2) ? K_SPACE : (uint16_t)'f';
+                return 1;
+            }
+        }
+
+        /* 3. Pre-war Military / Garrison units: walk into nearest/primary colony and fortify */
         if (prim_col >= 0) {
-            int here_col = colony_at(ux, uy, nation);
+            int here_col = n39_colony_at(ux, uy, nation);
             if (here_col >= 0) {
-                /* Periodically open colony if Town Hall is empty */
                 const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)here_col * COLONY_STRIDE;
                 int pop = (int8_t)c[0x1F];
                 int th_w = 0, i;
                 for (i = 0; i < pop && i < 32; ++i) {
-                    if (c[0x20u + (uint32_t)i] == 17u) th_w++; /* ASSIGN_STATESMANSHIP = 17 */
+                    if (c[0x20u + (uint32_t)i] == 17u) th_w++;
                 }
                 if (th_w == 0 && pop > 0 && s_last_colony_turn != (int)turn) {
                     *out_key = K_ENTER;
@@ -1488,14 +1384,12 @@ int native39_autoplay_decide_event(
                 return 1;
             }
             {
-                int tx = cx, ty = cy;
-                nearest_colony_dist(ux, uy, nation, &tx, &ty);
-                {
-                    uint16_t mv = steer_land_toward(terr, w, h, ux, uy, tx, ty, nation, 0);
-                    if (mv != K_SPACE) {
-                        *out_key = mv;
-                        return 1;
-                    }
+                int sdx = 0, sdy = 0;
+                int gx = (near_col_d < 9999) ? near_cx : cx;
+                int gy = (near_col_d < 9999) ? near_cy : cy;
+                if (n39_bfs_next_land_step(terr, w, h, ux, uy, gx, gy, nation, 0, &sdx, &sdy)) {
+                    *out_key = n39_dir_to_key(sdx, sdy);
+                    return 1;
                 }
             }
         }
@@ -1505,12 +1399,17 @@ int native39_autoplay_decide_event(
     }
 }
 
-/* ── Per-Unit Automation Orders (100% Read-Only Observer + UI-Legal Inputs) ──
- * Modes:
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Per-Unit Automation Modes (100% read-only observer + UI-legal inputs):
  *   1 = Auto-Shuttle Europe (Ctrl+E, active ship)
  *   2 = Auto-Pioneer        (Ctrl+P, active pioneer)
  *   3 = Auto-Explore        (Ctrl+X, active scout/ship/land unit)
- * Any manual key/click while an automated unit is active cancels immediately. */
+ * Any manual key/click while an automated unit is active cancels immediately.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+#define DS_MAP_LAYER_B_FAR   0x0160u /* Layer B: improvements (0x08=road, 0x40=plowed) */
+#define DS_MAP_LAYER_D_FAR   0x0168u /* Layer D: visibility ((1 << (4+nation)) = explored) */
+#define DS_NATION_DIP_BASE   0x883Cu /* Nation[n] diplomacy bytes: 0x20=contact, 0x40=peace */
+
 enum {
     UNIT_AUTO_NONE       = 0,
     UNIT_AUTO_SHUTTLE_EU = 1,
@@ -1530,6 +1429,68 @@ static int s_uauto_last_col_turn = -1;
 static int s_uauto_last_u = -1;
 static int s_uauto_same_steps = 0;
 
+static const uint8_t *uauto_get_layer_b_ptr(void) {
+    return (const uint8_t *)dos_hal_read_far_slot(DS_MAP_LAYER_B_FAR);
+}
+
+static const uint8_t *uauto_get_layer_d_ptr(void) {
+    return (const uint8_t *)dos_hal_read_far_slot(DS_MAP_LAYER_D_FAR);
+}
+
+static int uauto_native_is_hostile(int nation, int tribe_nation) {
+    uint8_t dip;
+    if (nation < 0 || nation >= 4 || tribe_nation < 4 || tribe_nation >= 12) return 0;
+    dip = g_dos_ds[DS_NATION_DIP_BASE + (uint32_t)nation * NATION_STRIDE + (uint32_t)tribe_nation];
+    /* Contacted (0x20) and NOT at peace (!0x40) => at war with this tribe */
+    return ((dip & 0x20u) != 0u && (dip & 0x40u) == 0u) ? 1 : 0;
+}
+
+static int uauto_tile_is_coastal(const uint8_t *terr, int w, int h, int x, int y) {
+    int dx, dy;
+    if (!terr || x < 1 || x >= w - 1 || y < 1 || y >= h - 1) return 0;
+    for (dy = -1; dy <= 1; ++dy) {
+        for (dx = -1; dx <= 1; ++dx) {
+            if (!dx && !dy) continue;
+            if (n39_is_ocean_tile(terr[(y + dy) * w + (x + dx)])) return 1;
+        }
+    }
+    return 0;
+}
+
+static int uauto_find_nearest_coastal_colony(const uint8_t *terr, int w, int h, int x, int y,
+                                             int nation, int min_sellable, int *out_cx, int *out_cy) {
+    int count = (int)n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+    int i, best = -1, best_d = 9999;
+    if (count > 50) count = 50;
+    for (i = 0; i < count; ++i) {
+        const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
+        if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) {
+            int cx = (int)c[0x00], cy = (int)c[0x01];
+            if (!uauto_tile_is_coastal(terr, w, h, cx, cy)) continue;
+            if (min_sellable > 0 && colony_sellable_stock(i) < min_sellable) continue;
+            {
+                int d = abs(cx - x) + abs(cy - y);
+                if (d < best_d) {
+                    best_d = d;
+                    best = i;
+                    if (out_cx) *out_cx = cx;
+                    if (out_cy) *out_cy = cy;
+                }
+            }
+        }
+    }
+    return best;
+}
+
+static uint16_t uauto_steer_land_toward(const uint8_t *terr, int w, int h, int ux, int uy,
+                                        int tx, int ty, int nation) {
+    int sdx = 0, sdy = 0;
+    if (n39_bfs_next_land_step(terr, w, h, ux, uy, tx, ty, nation, 0, &sdx, &sdy)) {
+        return n39_dir_to_key(sdx, sdy);
+    }
+    return K_SPACE;
+}
+
 static const char *uauto_mode_name(int mode) {
     switch (mode) {
         case UNIT_AUTO_SHUTTLE_EU: return "Shuttle-EU";
@@ -1540,8 +1501,8 @@ static const char *uauto_mode_name(int mode) {
 }
 
 static void uauto_prune_stale(void) {
-    int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
-    int nation = human_nation();
+    int ucount = (int)n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    int nation = n39_human_nation();
     int i;
     if (ucount > 300) ucount = 300;
     for (i = 0; i < 300; ++i) {
@@ -1560,9 +1521,9 @@ static void uauto_prune_stale(void) {
 }
 
 void native39_unit_auto_toggle(int mode) {
-    int16_t active_u = rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
-    uint16_t unit_count = rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
-    int nation = human_nation();
+    int16_t active_u = n39_rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
+    uint16_t unit_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    int nation = n39_human_nation();
     if (active_u < 0 || active_u >= (int)unit_count || active_u >= 300) {
         fprintf(stderr, "[native39] Unit Auto: no active unit selected\n");
         return;
@@ -1580,7 +1541,7 @@ void native39_unit_auto_toggle(int mode) {
             fprintf(stderr, "[native39] Unit #%d Auto-%s OFF\n", (int)active_u, uauto_mode_name(mode));
             return;
         }
-        if (mode == UNIT_AUTO_SHUTTLE_EU && !is_ship_type(utype)) {
+        if (mode == UNIT_AUTO_SHUTTLE_EU && !n39_is_ship_type(utype)) {
             fprintf(stderr, "[native39] Auto-Shuttle Europe (Ctrl+E) requires a ship (unit #%d type=%u)\n",
                     (int)active_u, (unsigned)utype);
             return;
@@ -1599,7 +1560,7 @@ void native39_unit_auto_toggle(int mode) {
 }
 
 void native39_unit_auto_cancel_active(void) {
-    int16_t active_u = rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
+    int16_t active_u = n39_rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
     if (active_u >= 0 && active_u < 300 && s_uauto_mode[active_u] != UNIT_AUTO_NONE) {
         fprintf(stderr, "[native39] Unit #%d Auto-%s CANCELLED by manual input\n",
                 (int)active_u, uauto_mode_name(s_uauto_mode[active_u]));
@@ -1619,7 +1580,7 @@ int native39_unit_auto_count(void) {
 }
 
 const char *native39_unit_auto_active_label(void) {
-    int16_t active_u = rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
+    int16_t active_u = n39_rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
     uauto_prune_stale();
     if (active_u >= 0 && active_u < 300 && s_uauto_mode[active_u] != UNIT_AUTO_NONE) {
         return uauto_mode_name(s_uauto_mode[active_u]);
@@ -1633,7 +1594,7 @@ int native39_unit_auto_decide_event(
     uint16_t *out_x2, uint16_t *out_y2)
 {
     const char *caller_sym = "";
-    int in_purchase = 0, in_col_buy = 0;
+    int in_purchase = 0, in_recruit = 0, in_col_buy = 0;
     Native39Screen scr;
     int nation;
     int16_t active_u;
@@ -1645,20 +1606,20 @@ int native39_unit_auto_decide_event(
     *out_x1 = *out_y1 = *out_x2 = *out_y2 = 0;
 
     uauto_prune_stale();
-    scr = detect_screen(&caller_sym, &in_purchase, &in_col_buy);
+    scr = detect_screen(&caller_sym, &in_purchase, &in_recruit, &in_col_buy);
     if (scr == SCR_PRE_GAME) return 0;
 
-    nation = human_nation();
-    active_u = rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
-    active_nat = rd16(g_dos_ds + DS_HEAD_BASE + 0x24u);
-    unit_count = rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
-    turn = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
+    nation = n39_human_nation();
+    active_u = n39_rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
+    active_nat = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x24u);
+    unit_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    turn = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
 
     /* Handle sub-screens ONLY when opened by our own per-unit automation! */
     if (scr == SCR_EUROPE && s_uauto_context == UNIT_AUTO_SHUTTLE_EU) {
         int free_holds = 0, cargo_holds = 0, passengers = 0;
         int eu_ship = find_europe_port_ship(nation, &free_holds, &cargo_holds, &passengers);
-        int dock_cnt = (int)rd16(g_dos_ds + DS_EUROPE_DOCK_CNT);
+        int dock_cnt = (int)n39_rd16(g_dos_ds + DS_EUROPE_DOCK_CNT);
         s_uauto_eu_steps++;
         if (eu_ship >= 0 && s_uauto_eu_steps <= 10) {
             if (!s_uauto_eu_sold && cargo_holds > 0) {
@@ -1743,59 +1704,59 @@ int native39_unit_auto_decide_event(
         int ux = (int)u[0], uy = (int)u[1];
         uint8_t utype = u[2];
         int w = 0, h = 0;
-        const uint8_t *terr = get_terrain_ptr(&w, &h);
-        const uint8_t *layer_b = get_layer_b_ptr();
-        const uint8_t *layer_d = get_layer_d_ptr();
+        const uint8_t *terr = n39_get_terrain_ptr(&w, &h);
+        const uint8_t *layer_b = uauto_get_layer_b_ptr();
+        const uint8_t *layer_d = uauto_get_layer_d_ptr();
         if (!terr) return 0;
 
         /* ── Mode 1: Auto-Shuttle Europe (ships) ── */
         if (mode == UNIT_AUTO_SHUTTLE_EU) {
-            int here_col = colony_at(ux, uy, nation);
+            int here_col = n39_colony_at(ux, uy, nation);
             int has_pass = 0, i;
             int ccx = -1, ccy = -1, near_col;
-            if (!is_ship_type(utype)) {
+            if (!n39_is_ship_type(utype)) {
                 s_uauto_mode[active_u] = UNIT_AUTO_NONE;
                 return 0;
             }
             for (i = 0; i < (int)unit_count && i < 300; ++i) {
                 const uint8_t *pu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
-                if (i != active_u && !is_ship_type(pu[2]) && (pu[3] & 0x0Fu) == (uint8_t)nation &&
+                if (i != active_u && !n39_is_ship_type(pu[2]) && (pu[3] & 0x0Fu) == (uint8_t)nation &&
                     (int)pu[0] == ux && (int)pu[1] == uy && (here_col < 0 || pu[8] == 2u)) {
                     has_pass = 1;
                     break;
                 }
             }
-            near_col = find_nearest_coastal_colony(terr, w, h, ux, uy, nation, 0, &ccx, &ccy);
+            near_col = uauto_find_nearest_coastal_colony(terr, w, h, ux, uy, nation, 0, &ccx, &ccy);
             if (has_pass && near_col >= 0) {
                 if (here_col >= 0) {
                     *out_key = (uint16_t)'u';
                     return 1;
                 }
-                *out_key = steer_ship_toward(terr, w, h, ux, uy, ccx, ccy, 1, nation);
+                *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, ccx, ccy, 1, nation);
                 return 1;
             }
-            if (here_col >= 0 && (int)u[0x0C] < ship_hold_capacity(utype) &&
+            if (here_col >= 0 && (int)u[0x0C] < n39_ship_hold_capacity(utype) &&
                 colony_sellable_stock(here_col) >= 40 && s_uauto_last_col_turn != (int)turn) {
                 s_uauto_context = UNIT_AUTO_SHUTTLE_EU;
                 *out_key = K_ENTER;
                 return 1;
             }
             if (u[0x0C] > 0 || count_europe_dock_units(nation) > 0) {
-                if (is_high_seas_tile(terr[uy * w + ux])) {
+                if (n39_is_high_seas_tile(terr[uy * w + ux])) {
                     s_uauto_context = UNIT_AUTO_SHUTTLE_EU;
                     s_uauto_pending_sail_eu = 1;
                     *out_key = K_ALT_O;
                     return 1;
                 }
-                *out_key = steer_ship_toward(terr, w, h, ux, uy, w - 2, uy, 0, nation);
+                *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, w - 2, uy, 0, nation);
                 return 1;
             }
             /* Otherwise sail to nearest coastal colony with sellable stock >= 40 */
             {
                 int lcx = -1, lcy = -1;
-                int lcol = find_nearest_coastal_colony(terr, w, h, ux, uy, nation, 40, &lcx, &lcy);
+                int lcol = uauto_find_nearest_coastal_colony(terr, w, h, ux, uy, nation, 40, &lcx, &lcy);
                 if (lcol >= 0 && (ux != lcx || uy != lcy)) {
-                    *out_key = steer_ship_toward(terr, w, h, ux, uy, lcx, lcy, 1, nation);
+                    *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, lcx, lcy, 1, nation);
                     return 1;
                 }
             }
@@ -1813,10 +1774,10 @@ int native39_unit_auto_decide_event(
             if (layer_b) {
                 uint8_t tb = layer_b[uy * w + ux];
                 uint8_t ta = terr[uy * w + ux];
-                int cdist = nearest_colony_dist(ux, uy, nation, NULL, NULL);
+                int cdist = n39_nearest_colony_dist(ux, uy, nation, NULL, NULL);
                 /* If already on a tile near our colony that needs work, start work! */
                 if (cdist <= 2 && (ta & 0x1Fu) != 0x18u) {
-                    if (colony_at(ux, uy, nation) < 0) {
+                    if (n39_colony_at(ux, uy, nation) < 0) {
                         if ((ta & 0x08u) != 0u || (tb & 0x40u) == 0u) {
                             *out_key = (uint16_t)'p'; /* Clear forest / Plow */
                             return 1;
@@ -1835,14 +1796,14 @@ int native39_unit_auto_decide_event(
                         for (x = 2; x < w - 2; ++x) {
                             int cd, d;
                             uint8_t a, b;
-                            if (!tile_is_land(terr, w, h, x, y)) continue;
+                            if (!n39_tile_is_land(terr, w, h, x, y)) continue;
                             a = terr[y * w + x];
                             if ((a & 0x1Fu) == 0x18u) continue;
-                            if (foreign_unit_or_tribe_at(x, y, nation)) continue;
-                            cd = nearest_colony_dist(x, y, nation, NULL, NULL);
+                            if (n39_foreign_unit_or_tribe_at(x, y, nation)) continue;
+                            cd = n39_nearest_colony_dist(x, y, nation, NULL, NULL);
                             if (cd > 2) continue;
                             b = layer_b[y * w + x];
-                            if ((colony_at(x, y, nation) < 0 && ((a & 0x08u) != 0u || (b & 0x40u) == 0u)) ||
+                            if ((n39_colony_at(x, y, nation) < 0 && ((a & 0x08u) != 0u || (b & 0x40u) == 0u)) ||
                                 (b & 0x08u) == 0u) {
                                 d = abs(x - ux) + abs(y - uy);
                                 if (d > 0 && d < best_d) {
@@ -1854,7 +1815,7 @@ int native39_unit_auto_decide_event(
                         }
                     }
                     if (tx >= 0) {
-                        *out_key = steer_land_toward(terr, w, h, ux, uy, tx, ty, nation, 1);
+                        *out_key = uauto_steer_land_toward(terr, w, h, ux, uy, tx, ty, nation);
                         return 1;
                     }
                 }
@@ -1866,12 +1827,12 @@ int native39_unit_auto_decide_event(
         /* ── Mode 3: Auto-Explore / Visit Unvisited Native Villages ── */
         if (mode == UNIT_AUTO_EXPLORE) {
             uint8_t vis_bit = (uint8_t)(1u << (4 + nation));
-            if (is_ship_type(utype)) {
+            if (n39_is_ship_type(utype)) {
                 int tx = -1, ty = -1, best_d = 9999, x, y;
                 if (layer_d) {
                     for (y = 2; y < h - 2; ++y) {
                         for (x = 2; x < w - 2; ++x) {
-                            if (!tile_is_ocean(terr, w, h, x, y)) continue;
+                            if (!n39_tile_is_ocean(terr, w, h, x, y)) continue;
                             if ((layer_d[y * w + x] & vis_bit) == 0u) {
                                 int d = abs(x - ux) + abs(y - uy);
                                 if (d < best_d) { best_d = d; tx = x; ty = y; }
@@ -1880,7 +1841,7 @@ int native39_unit_auto_decide_event(
                     }
                 }
                 if (tx >= 0) {
-                    *out_key = steer_ship_toward(terr, w, h, ux, uy, tx, ty, 0, nation);
+                    *out_key = n39_steer_ship_toward(terr, w, h, ux, uy, tx, ty, 0, nation);
                     return 1;
                 }
                 *out_key = K_SPACE;
@@ -1888,14 +1849,14 @@ int native39_unit_auto_decide_event(
             }
             /* Land explorer: prioritize nearest unvisited peaceful native village! */
             {
-                int tcount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
+                int tcount = (int)n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
                 int tx = -1, ty = -1, best_d = 9999, i;
                 if (tcount > 71) tcount = 71;
                 for (i = 0; i < tcount; ++i) {
                     const uint8_t *tr = g_dos_ds + DS_TRIBES_BASE + (uint32_t)i * TRIBE_STRIDE;
                     if (tr[4] == 0) continue;
                     if ((tr[3] & 0x80u) != 0u) continue; /* Already visited! */
-                    if (native_is_hostile(nation, (int)tr[2])) continue;
+                    if (uauto_native_is_hostile(nation, (int)tr[2])) continue;
                     {
                         int d = abs((int)tr[0] - ux) + abs((int)tr[1] - uy);
                         if (d > 0 && d < best_d) {
@@ -1909,10 +1870,10 @@ int native39_unit_auto_decide_event(
                     int dx = tx - ux, dy = ty - uy;
                     if (abs(dx) <= 1 && abs(dy) <= 1) {
                         s_uauto_context = UNIT_AUTO_EXPLORE;
-                        *out_key = dir_to_key(dx, dy);
+                        *out_key = n39_dir_to_key(dx, dy);
                         return 1;
                     }
-                    *out_key = steer_land_toward(terr, w, h, ux, uy, tx, ty, nation, 1);
+                    *out_key = uauto_steer_land_toward(terr, w, h, ux, uy, tx, ty, nation);
                     return 1;
                 }
             }
@@ -1921,7 +1882,7 @@ int native39_unit_auto_decide_event(
                 int tx = -1, ty = -1, best_d = 9999, x, y;
                 for (y = 2; y < h - 2; ++y) {
                     for (x = 2; x < w - 2; ++x) {
-                        if (!tile_is_land(terr, w, h, x, y)) continue;
+                        if (!n39_tile_is_land(terr, w, h, x, y)) continue;
                         if ((terr[y * w + x] & 0x1Fu) == 0x18u) continue;
                         if ((layer_d[y * w + x] & vis_bit) == 0u) {
                             int d = abs(x - ux) + abs(y - uy);
@@ -1930,7 +1891,7 @@ int native39_unit_auto_decide_event(
                     }
                 }
                 if (tx >= 0) {
-                    *out_key = steer_land_toward(terr, w, h, ux, uy, tx, ty, nation, 1);
+                    *out_key = uauto_steer_land_toward(terr, w, h, ux, uy, tx, ty, nation);
                     return 1;
                 }
             }
