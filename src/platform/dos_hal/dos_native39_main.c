@@ -81,6 +81,8 @@ int main(int argc, char **argv) {
     const char *memdump = NULL;
     const char *screenshot = NULL;
     const char *keys_csv = NULL;
+    const char *keys_file = NULL;
+    char *keys_file_buf = NULL;
     const char *mode = NULL;
     char auto_dir_buf[512];
     int timeout_sec = 0;
@@ -101,6 +103,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--memdump") == 0 && i + 1 < argc) memdump = argv[++i];
         else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
         else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys_csv = argv[++i];
+        else if (strcmp(argv[i], "--keys-file") == 0 && i + 1 < argc) keys_file = argv[++i];
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
         else if (strcmp(argv[i], "--mode") == 0 && i + 1 < argc) mode = argv[++i];
@@ -113,6 +116,32 @@ int main(int argc, char **argv) {
     s_alarm_screenshot = screenshot;
     if (timeout_sec > 0) alarm((unsigned int)timeout_sec);
     dos_hal_set_headless_seed(headless_seed);
+    if (keys_file && !keys_csv) {
+        FILE *kf = fopen(keys_file, "rb");
+        if (!kf) {
+            fprintf(stderr, "[native39] failed to open --keys-file: %s\n", keys_file);
+            return 2;
+        }
+        fseek(kf, 0, SEEK_END);
+        long sz = ftell(kf);
+        fseek(kf, 0, SEEK_SET);
+        if (sz > 0 && sz < 4 * 1024 * 1024) {
+            keys_file_buf = (char *)malloc((size_t)sz + 1);
+            if (keys_file_buf) {
+                size_t nr = fread(keys_file_buf, 1, (size_t)sz, kf);
+                size_t k;
+                keys_file_buf[nr] = '\0';
+                /* Normalize newlines/whitespace to commas so multi-line tapes work cleanly */
+                for (k = 0; k < nr; ++k) {
+                    if (keys_file_buf[k] == '\n' || keys_file_buf[k] == '\r' || keys_file_buf[k] == '\t') {
+                        keys_file_buf[k] = ',';
+                    }
+                }
+                keys_csv = keys_file_buf;
+            }
+        }
+        fclose(kf);
+    }
     if (keys_csv) dos_hal_set_scripted_keys(keys_csv, screenshot);
 
     if (dos_hal_init(data_dir, &cfg) != 0) {
@@ -180,6 +209,7 @@ int main(int argc, char **argv) {
         if (screenshot) dos_hal_save_ppm(screenshot);
     }
 
+    free(keys_file_buf);
     dos_hal_shutdown();
     return 0;
 }

@@ -114,6 +114,7 @@ typedef struct ColObservation {
   uint8_t colony_pop;              /* Population of current colony when unit_in_colony == 1 */
   uint8_t europe_dock_waiting;     /* Count of free Crosses immigrants waiting on Europe dock */
   int8_t dir_to_nearest_land;      /* 0..7 toward nearest unowned land tile (for 1492 landfall) */
+  uint16_t military_power;         /* Combat-weighted army strength (Artillery=3, Cav/Dragoon=2, Soldier=1) */
 } ColObservation;
 
 /* Formats a ColInputEvent into the canonical single-line pipe command

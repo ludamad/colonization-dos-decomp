@@ -64,8 +64,10 @@ int main(int argc, char **argv) {
   int start_seed = 1, end_seed = 20;
   int fuzz_pct = 0;
   int max_steps = 24000;
+  int opt_diff = -1;
   int verbose = 1;
   const char *policy_spec = NULL;
+  const char *record_tape = NULL;
   int i;
 
   for (i = 1; i < argc; ++i) {
@@ -73,7 +75,9 @@ int main(int argc, char **argv) {
     else if (strncmp(argv[i], "--end=", 6) == 0) end_seed = parse_int(argv[i] + 6);
     else if (strncmp(argv[i], "--fuzz=", 7) == 0) fuzz_pct = parse_int(argv[i] + 7);
     else if (strncmp(argv[i], "--steps=", 8) == 0) max_steps = parse_int(argv[i] + 8);
+    else if (strncmp(argv[i], "--diff=", 7) == 0) opt_diff = parse_int(argv[i] + 7);
     else if (strncmp(argv[i], "--policy=", 9) == 0) policy_spec = argv[i] + 9;
+    else if (strncmp(argv[i], "--record-tape=", 14) == 0) record_tape = argv[i] + 14;
     else if (strcmp(argv[i], "--quiet") == 0) verbose = 0;
   }
 
@@ -89,6 +93,8 @@ int main(int argc, char **argv) {
       AutoplayerConfig cfg = autoplayer_default_config((uint32_t)s, fuzz_pct);
       AutoplayerState ap;
       ColObservation obs;
+      FILE *tfp = NULL;
+      char cmd[128];
       int step;
 
       if (policy_spec && parse_policy(policy_spec, &cfg) != 0) {
@@ -97,14 +103,35 @@ int main(int argc, char **argv) {
       }
 
       native_engine_init_1492(&eng, (uint16_t)s, 3);
+      if (opt_diff >= 0 && opt_diff <= 4) {
+        extern uint8_t order_difficulty;
+        difficulty = (uint8_t)opt_diff;
+        order_difficulty = (uint8_t)opt_diff;
+        royal_force_counts[0] = (int16_t)(15 + opt_diff * 3);
+        royal_force_counts[1] = (int16_t)(8 + opt_diff * 2);
+        royal_force_counts[2] = (int16_t)(4 + opt_diff);
+        royal_force_counts[3] = (int16_t)(4 + opt_diff);
+      }
       autoplayer_init(&ap, &cfg);
+      if (record_tape && s == start_seed) {
+        tfp = fopen(record_tape, "w");
+        if (tfp) {
+          fprintf(tfp, "# colonization-dos-decomp 1492 replay tape seed=%d nation=3 diff=%u\n",
+                  s, (unsigned)difficulty);
+        }
+      }
       for (step = 0; step < max_steps; ++step) {
         ColInputEvent ev;
         native_engine_observe(&eng, &obs);
         if (obs.independence_won || obs.game_lost) break;
         ev = autoplayer_decide(&ap, &obs);
+        if (tfp) {
+          col_input_format(&ev, cmd, sizeof(cmd));
+          fprintf(tfp, "%s\n", cmd);
+        }
         if (native_engine_apply_input(&eng, &ev) != 0) break;
       }
+      if (tfp) fclose(tfp);
       native_engine_observe(&eng, &obs);
       {
         int sc = calc_col_score(&obs, 3);

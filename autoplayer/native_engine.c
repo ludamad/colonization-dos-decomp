@@ -410,9 +410,9 @@ static int resolve_combat_real(NativeEngine *eng, int16_t attacker_idx, uint8_t 
 static void colony_choose_next_build(int16_t col_idx) {
   static const uint8_t build_order[] = {
     BUILDING_DOCKS,             /* 52h, 0t (coastal — unlocks 4-food Fishermen!) */
-    BUILDING_LUMBER_MILL,       /* 52h, 0t, pop>=3 (doubles hammers!) */
+    BUILDING_LUMBER_MILL,       /* 52h, 0t, pop>=3 (doubles hammers — skipped if 0 adjacent forests!) */
     BUILDING_STOCKADE,          /* 64h, 0t, pop>=3 (+100% defense, prereq for Fort) */
-    BUILDING_WAREHOUSE,         /* 80h, 0t (raises stock cap 100->200 so 100+ Tools fit for Fort!) */
+    BUILDING_WAREHOUSE,         /* 80h, 0t (raises stock cap 100->200 — skipped if treeless so Fort isn't blocked!) */
     BUILDING_FORT,              /* 120h, 100t, pop>=3 (+150% defense + coastal cannon!) */
     BUILDING_ARMORY,            /* 52h, 0t (produces muskets + unlocks Artillery) */
     BUILDING_PRINTING_PRESS,    /* 52h, 20t (+50% Liberty Bells!) */
@@ -424,9 +424,18 @@ static void colony_choose_next_build(int16_t col_idx) {
     BUILDING_RUM_DISTILLERY,    /* 64h, 0t (doubles Rum output!) */
     BUILDING_CHURCH             /* 64h, 20t (Crosses -> free Europe immigrants!) */
   };
-  int k;
+  int k, d, adj_forests = 0;
   uint16_t ui, mil_cnt = 0;
   select_colony((uint8_t)col_idx);
+  for (d = 0; d < 8; ++d) {
+    int16_t ax = (int16_t)Colony[col_idx].x + x_offsets[d];
+    int16_t ay = (int16_t)Colony[col_idx].y + y_offsets[d];
+    if (check_bounds_2d((uint8_t)ax, (uint8_t)ay) != 0 &&
+        check_tile_is_ocean((uint8_t)ax, (uint8_t)ay) == 0) {
+      int16_t ft = get_terrain_type_ex((uint8_t)ax, (uint8_t)ay);
+      if (ft >= 8 && ft < 24) ++adj_forests;
+    }
+  }
   for (ui = 0; ui < unit_count; ++ui) {
     if ((Unit[ui].owner & 0x0FU) == Colony[col_idx].nation && is_land_combat(Unit[ui].type)) {
       ++mil_cnt;
@@ -439,6 +448,12 @@ static void colony_choose_next_build(int16_t col_idx) {
     if (id < 42U) {
       if (get_colony_flag_bit_cur(id) != 0) continue; /* Already built */
       if (id == BUILDING_DOCKS && (Colony[col_idx].production_bonus_flags & 0x40U) == 0U) continue;
+      /* Never waste time building Lumber Mill or Warehouse ahead of Fort in a treeless colony! */
+      if ((id == BUILDING_LUMBER_MILL ||
+           (id == BUILDING_WAREHOUSE && get_colony_flag_bit_cur(BUILDING_FORT) == 0)) &&
+          adj_forests == 0 && Colony[col_idx].stock[CARGO_LUMBER] < 10) {
+        continue;
+      }
       if (BuildingRecord[id].prerequisite_flag >= 0 &&
           get_colony_flag_bit_cur((uint8_t)BuildingRecord[id].prerequisite_flag) == 0) {
         continue;
@@ -447,13 +462,21 @@ static void colony_choose_next_build(int16_t col_idx) {
         continue;
       }
       get_unit_cost_and_moves(id, &tools_req);
-      /* Don't stall on a tool-requiring building if colony has no tools yet */
-      if (tools_req > 0 && Colony[col_idx].stock[CARGO_TOOLS] < tools_req) continue;
+      /* NEVER skip BUILDING_FORT just because tools < 100: locking Fort in production
+       * lets hammers bank to 120, stops Artillery from burning our Tools before Fort
+       * finishes, and enables Colony View Rush-Buy ('y') to complete the Fort immediately! */
+      if (id != BUILDING_FORT && tools_req > 0 && Colony[col_idx].stock[CARGO_TOOLS] < tools_req) {
+        continue;
+      }
       Colony[col_idx].building_in_production = id;
       return;
     } else {
-      /* Build Artillery (construction_id 42 -> unit_type 11) continuously while army < 28! */
-      if (mil_cnt < 28U && get_colony_flag_bit_cur(BUILDING_ARMORY) != 0 &&
+      /* Build Artillery (construction_id 42 -> unit_type 11) continuously while army < 54,
+       * AFTER coastal colonies have completed their Fort so Artillery never starves Fort Tools! */
+      int is_coastal = ((Colony[col_idx].production_bonus_flags & 0x40U) != 0U);
+      int has_fort = (get_colony_flag_bit_cur(BUILDING_FORT) != 0);
+      if (mil_cnt < 54U && get_colony_flag_bit_cur(BUILDING_ARMORY) != 0 &&
+          (!is_coastal || has_fort) &&
           Colony[col_idx].stock[CARGO_TOOLS] >= 40) {
         Colony[col_idx].building_in_production = 42;
         return;
@@ -616,10 +639,9 @@ static void colony_optimize_workers(int16_t col_idx) {
     }
 
     /* 1b. Revolutionary Liberty Bell Priority!
-     *     Once a colony has its Fort AND viable economy/defense (pop >= 4 and either
-     *     mil_cnt >= 6 or year >= 1660), dedicate 1-3 Town Hall Statesmen after food
-     *     so Artillery production NEVER starves Liberty Bells & Sons of Liberty! */
-    if ((pop >= 4 && (has_fort || mil_cnt >= 14U) && (mil_cnt >= 6U || year >= 1660U)) ||
+     *     Once a colony has its Fort (or we have >=12 army or it's year>=1660) and pop >= 4,
+     *     dedicate 1-3 Town Hall Statesmen after food so Liberty Bells NEVER stall below 50%! */
+    if ((pop >= 4 && ((has_fort && mil_cnt >= 6U) || mil_cnt >= 14U || year >= 1660U)) ||
         (!pre_war && pop >= 3)) {
       int urgent_statesmen = 0;
       if (!pre_war && col_reb_now < 90) {
@@ -1375,7 +1397,10 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
 
   for (i = 0; i < unit_count; ++i) {
     if ((Unit[i].owner & 0x0FU) == eng->player_nation && is_land_combat(Unit[i].type)) {
+      uint8_t t = Unit[i].type;
+      uint16_t w = (t == 11U) ? 3U : ((t == 4U || t == 7U || t == 10U || t == 9U) ? 2U : 1U);
       ++out->military_units;
+      out->military_power = (uint16_t)(out->military_power + w);
     }
   }
   /* Count FORT-grade COASTAL colonies (Fort +150% / Fortress +200% = bits 1..2).
@@ -1709,13 +1734,17 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
   }
   if (is_pioneer(Unit[u].type) && !out->unit_on_water && !out->unit_in_colony) {
     uint8_t flags = *pioneer_flags_at((int16_t)Unit[u].x, (int16_t)Unit[u].y);
+    int16_t cur_t = get_terrain_type_ex(Unit[u].x, Unit[u].y);
     if ((flags & 0x08U) == 0U) out->unit_can_road = 1;
-    if ((flags & 0x04U) == 0U) out->unit_can_plow = 1;
+    /* Plow open fields/grasslands/savannah/prairie for +food/+crops; never clear-cut
+     * forests (terrain 8..23) near colonies so Lumber/Fur production never drops to 0! */
+    if ((flags & 0x04U) == 0U && (cur_t < 8 || cur_t >= 24)) out->unit_can_plow = 1;
   }
 
   /* Score all 8 adjacent move directions */
   {
     int16_t best_lf_score = -100;
+    int16_t min_lf_accept = (out->owned_colonies == 0U && turn < 14U) ? 25 : 0;
     for (d = 0; d < 8; ++d) {
       int16_t nx = (int16_t)((int16_t)Unit[u].x + x_offsets[d]);
       int16_t ny = (int16_t)((int16_t)Unit[u].y + y_offsets[d]);
@@ -1749,7 +1778,7 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
           out->dir_move_score[d] = (foreign_col == (int16_t)eng->player_nation) ? 25 : 10;
         } else if (out->unit_on_water && out->unit_has_passengers) {
           int16_t lf = score_colony_site(eng->player_nation, nx, ny);
-          if (lf > best_lf_score) {
+          if (lf >= min_lf_accept && lf > best_lf_score) {
             best_lf_score = lf;
             out->best_landfall_dir = (int8_t)d;
           }
@@ -1850,6 +1879,41 @@ int native_engine_apply_input(NativeEngine *eng, const ColInputEvent *ev) {
       }
       if (ev->kind == COL_INPUT_KEY_CHAR && ev->key_char == 'q') {
         colony_choose_next_build(col);
+        return 0;
+      }
+      if (ev->kind == COL_INPUT_KEY_CHAR && ev->key_char == 'y' &&
+          (game_options_low & 0x01U) == 0U) {
+        /* Authentic 1994 Colonization Colony View "Buy" (rush-buy remaining hammers/tools):
+         * 4g/hammer (x2 if 0 hammers invested) + Europe buy price per missing Tool! */
+        uint8_t bld = Colony[col].building_in_production;
+        if (bld == BUILDING_DOCKS || bld == BUILDING_LUMBER_MILL || bld == BUILDING_STOCKADE ||
+            bld == BUILDING_WAREHOUSE || bld == BUILDING_FORT || bld == BUILDING_ARMORY ||
+            bld == BUILDING_PRINTING_PRESS || bld == BUILDING_NEWSPAPER) {
+          int16_t tools_req = 0;
+          int16_t ham_req = get_unit_cost_and_moves(bld, &tools_req);
+          if (ham_req > 0 &&
+              ((int16_t)Colony[col].hammers < ham_req || Colony[col].stock[CARGO_TOOLS] < tools_req)) {
+            int32_t ham_rem = (ham_req > (int16_t)Colony[col].hammers)
+                              ? (int32_t)(ham_req - (int16_t)Colony[col].hammers) : 0L;
+            int32_t tools_rem = (tools_req > Colony[col].stock[CARGO_TOOLS])
+                                ? (int32_t)(tools_req - Colony[col].stock[CARGO_TOOLS]) : 0L;
+            int32_t mult = (Colony[col].hammers == 0U) ? 8L : 4L;
+            int32_t tool_unit_cost = (int32_t)(cargo_price_bytes[eng->player_nation & 3U][CARGO_TOOLS] + 2U);
+            int32_t cost = ham_rem * mult + tools_rem * tool_unit_cost;
+            int32_t gold = tr_get_nation_treasury(eng->player_nation);
+            /* Rush-buy Fort/Stockade (and Docks if treeless/stalled at 0 lumber!) immediately;
+             * for other buildings keep a 2000g reserve so we NEVER drain Europe Artillery gold! */
+            int32_t reserve = (bld == BUILDING_FORT || bld == BUILDING_STOCKADE) ? 0L :
+                              ((bld == BUILDING_DOCKS && Colony[col].stock[CARGO_LUMBER] == 0) ? 200L : 2000L);
+            if (cost > 0 && gold >= cost + reserve) {
+              tr_set_nation_treasury(eng->player_nation, gold - cost);
+              Colony[col].hammers = (uint16_t)ham_req;
+              if (tools_rem > 0 && Colony[col].stock[CARGO_TOOLS] < tools_req) {
+                Colony[col].stock[CARGO_TOOLS] = tools_req;
+              }
+            }
+          }
+        }
         return 0;
       }
     }

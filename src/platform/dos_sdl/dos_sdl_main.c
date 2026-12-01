@@ -1704,17 +1704,24 @@ int main(int argc, char **argv) {
   const char *data_dir = NULL;
   const char *screenshot_path = NULL;
   const char *demo_dir = NULL;
+  const char *replay_tape_path = NULL;
+  const char *record_tape_path = NULL;
   int nation = 3; /* Default: Netherlands */
   int map_seed = 42;
+  int opt_diff = -1;
   int scale = 3;
   int headless = 0;
   int max_frames = 0;
   int skip_title = 0;
   int auto_mode = 0;
+  int replay_active = 0;
+  int replay_speed = 1; /* 1 = 1 step/4 frames; >=2 = N steps/frame */
   int use_1492 = 1;
   int wav_check = 0;
   int i;
 
+  FILE *replay_fp = NULL;
+  FILE *record_fp = NULL;
   DosSdlConfig sdl_cfg;
   NativeEngine eng;
   AutoplayerState ap;
@@ -1728,13 +1735,26 @@ int main(int argc, char **argv) {
   int cam_x = 0, cam_y = 0;
   int last_selected_unit = -2;
   uint32_t frame_cnt = 0;
+  uint32_t tape_steps = 0;
   char status_msg[64] = "";
 
   for (i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--data-dir") == 0 && i + 1 < argc) data_dir = argv[++i];
     else if (strcmp(argv[i], "--nation") == 0 && i + 1 < argc) nation = atoi(argv[++i]) & 3;
     else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) map_seed = atoi(argv[++i]);
+    else if (strcmp(argv[i], "--diff") == 0 && i + 1 < argc) opt_diff = atoi(argv[++i]);
     else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) scale = atoi(argv[++i]);
+    else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
+      replay_speed = atoi(argv[++i]);
+      if (replay_speed < 1) replay_speed = 1;
+      if (replay_speed > 50) replay_speed = 50;
+    }
+    else if (strcmp(argv[i], "--replay-tape") == 0 && i + 1 < argc) {
+      replay_tape_path = argv[++i];
+      replay_active = 1;
+      skip_title = 1;
+    }
+    else if (strcmp(argv[i], "--record-tape") == 0 && i + 1 < argc) record_tape_path = argv[++i];
     else if (strcmp(argv[i], "--headless") == 0) { headless = 1; skip_title = 1; }
     else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) max_frames = atoi(argv[++i]);
     else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot_path = argv[++i];
@@ -1744,11 +1764,29 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[i], "--quick") == 0) use_1492 = 0;
     else if (strcmp(argv[i], "--wav-check") == 0) wav_check = 1;
     else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-      printf("Usage: %s [--data-dir PATH] [--nation 0..3] [--seed N] [--scale 1..5]\n"
-             "          [--auto] [--skip-title] [--quick] [--headless --frames N --screenshot out.ppm]\n"
-             "          [--demo-dir DIR]\n", argv[0]);
+      printf("Usage: %s [--data-dir PATH] [--nation 0..3] [--seed N] [--diff 0..4] [--scale 1..5]\n"
+             "          [--auto] [--replay-tape FILE] [--record-tape FILE] [--speed 1..50]\n"
+             "          [--skip-title] [--quick] [--headless --frames N --screenshot out.ppm]\n"
+             "          [--demo-dir DIR]\n"
+             "In-game hotkeys: F5/Tab = Toggle Auto/Replay (Take Over!), F6/F7 = Slower/Faster\n", argv[0]);
       return 0;
     }
+  }
+  if (replay_tape_path) {
+    replay_fp = fopen(replay_tape_path, "r");
+    if (!replay_fp) {
+      fprintf(stderr, "colonize_sdl: failed to open replay tape: %s\n", replay_tape_path);
+      return 1;
+    }
+  }
+  if (record_tape_path) {
+    record_fp = fopen(record_tape_path, "w");
+    if (!record_fp) {
+      fprintf(stderr, "colonize_sdl: failed to open record tape: %s\n", record_tape_path);
+      if (replay_fp) fclose(replay_fp);
+      return 1;
+    }
+    fprintf(record_fp, "# colonization-dos-decomp live tape seed=%d nation=%d\n", map_seed, nation);
   }
 
   if (!data_dir) {
@@ -1798,6 +1836,15 @@ int main(int argc, char **argv) {
     activate_palette(0);
     if (use_1492) native_engine_init_1492(&eng, (uint16_t)map_seed, (uint8_t)nation);
     else native_engine_init(&eng, NULL, (uint8_t)nation);
+    if (opt_diff >= 0 && opt_diff <= 4) {
+      extern uint8_t order_difficulty;
+      difficulty = (uint8_t)opt_diff;
+      order_difficulty = (uint8_t)opt_diff;
+      royal_force_counts[0] = (int16_t)(15 + opt_diff * 3);
+      royal_force_counts[1] = (int16_t)(8 + opt_diff * 2);
+      royal_force_counts[2] = (int16_t)(4 + opt_diff);
+      royal_force_counts[3] = (int16_t)(4 + opt_diff);
+    }
     init_authentic_resource_table();
     {
       AutoplayerConfig ap_cfg = autoplayer_default_config((uint32_t)map_seed, 0);
@@ -1908,6 +1955,28 @@ int main(int argc, char **argv) {
         if (kev.key == DOS_KEY_F2) { open_menu = (open_menu == 1) ? -1 : 1; continue; }
         if (kev.key == DOS_KEY_F3) { open_menu = (open_menu == 2) ? -1 : 2; continue; }
         if (kev.key == DOS_KEY_F4) { open_menu = (open_menu == 3) ? -1 : 3; continue; }
+        if (kev.key == DOS_KEY_F5 || kev.key == '\t') {
+          if (replay_fp) {
+            replay_active = !replay_active;
+            snprintf(status_msg, sizeof(status_msg), "%s",
+                     replay_active ? "Tape Resumed" : "Paused (Your Turn!)");
+          } else {
+            auto_mode = !auto_mode;
+            snprintf(status_msg, sizeof(status_msg), "%s",
+                     auto_mode ? "Autoplayer ON" : "Manual Control");
+          }
+          continue;
+        }
+        if (kev.key == DOS_KEY_F6 || kev.key == DOS_KEY_F7) {
+          static const int speeds[6] = { 1, 2, 5, 12, 25, 50 };
+          int si = 0, k;
+          for (k = 0; k < 6; ++k) if (speeds[k] <= replay_speed) si = k;
+          if (kev.key == DOS_KEY_F7 && si < 5) ++si;
+          if (kev.key == DOS_KEY_F6 && si > 0) --si;
+          replay_speed = speeds[si];
+          snprintf(status_msg, sizeof(status_msg), "Speed: %dx", replay_speed);
+          continue;
+        }
         if (kev.key >= '1' && kev.key <= '4' && (kev.mods & 2u)) {
           dos_sdl_set_scale(kev.key - '0');
           continue;
@@ -1938,6 +2007,16 @@ int main(int argc, char **argv) {
 
         if (dispatch) {
           open_menu = -1;
+          /* Taking manual action cleanly pauses tape replay so user can take over seamlessly! */
+          if (replay_active) {
+            replay_active = 0;
+            snprintf(status_msg, sizeof(status_msg), "Manual Takeover");
+          }
+          if (record_fp) {
+            char cmd[128];
+            col_input_format(&ev, cmd, sizeof(cmd));
+            fprintf(record_fp, "%s\n", cmd);
+          }
           native_engine_apply_input(&eng, &ev);
           stepped = 1;
         }
@@ -2147,14 +2226,55 @@ int main(int argc, char **argv) {
         }
       }
 
-      /* Live autoplayer watch mode */
-      if (auto_mode && ui_modal == MODAL_NONE && open_menu < 0 && (headless || (frame_cnt % 4 == 0))) {
-        native_engine_observe(&eng, &obs);
-        if (!obs.independence_won && !obs.game_lost) {
-          ColInputEvent ev = autoplayer_decide(&ap, &obs);
-          native_engine_apply_input(&eng, &ev);
-          if (ev.reason) snprintf(status_msg, sizeof(status_msg), "%s", ev.reason);
-          stepped = 1;
+      /* Live input-tape replay OR live autoplayer watch mode (with F5/Tab takeover & F6/F7 speed!) */
+      if ((replay_active || auto_mode) && ui_modal == MODAL_NONE && open_menu < 0 &&
+          (headless || replay_speed >= 2 || (frame_cnt % 4 == 0))) {
+        int n_steps = headless ? 1 : ((replay_speed >= 2) ? replay_speed : 1);
+        int st_i;
+        for (st_i = 0; st_i < n_steps; ++st_i) {
+          native_engine_observe(&eng, &obs);
+          if (obs.independence_won || obs.game_lost) {
+            replay_active = 0;
+            auto_mode = 0;
+            snprintf(status_msg, sizeof(status_msg), "%s %u!",
+                     obs.independence_won ? "INDEPENDENCE" : "DEFEAT", (unsigned)obs.year);
+            break;
+          }
+          if (replay_active && replay_fp) {
+            char rline[256];
+            ColInputEvent ev;
+            int got = 0;
+            while (fgets(rline, sizeof(rline), replay_fp) != NULL) {
+              if (rline[0] == '#' || rline[0] == '\n' || rline[0] == '\r') continue;
+              if (col_input_parse(rline, &ev) == 0) { got = 1; break; }
+            }
+            if (!got) {
+              replay_active = 0;
+              fclose(replay_fp);
+              replay_fp = NULL;
+              snprintf(status_msg, sizeof(status_msg), "Tape Done (%u)", (unsigned)tape_steps);
+              break;
+            }
+            if (record_fp) {
+              char cmd[128];
+              col_input_format(&ev, cmd, sizeof(cmd));
+              fprintf(record_fp, "%s\n", cmd);
+            }
+            native_engine_apply_input(&eng, &ev);
+            ++tape_steps;
+            snprintf(status_msg, sizeof(status_msg), "TAPE #%u %dx", (unsigned)tape_steps, replay_speed);
+            stepped = 1;
+          } else if (auto_mode) {
+            ColInputEvent ev = autoplayer_decide(&ap, &obs);
+            if (record_fp) {
+              char cmd[128];
+              col_input_format(&ev, cmd, sizeof(cmd));
+              fprintf(record_fp, "%s\n", cmd);
+            }
+            native_engine_apply_input(&eng, &ev);
+            if (ev.reason) snprintf(status_msg, sizeof(status_msg), "%s", ev.reason);
+            stepped = 1;
+          }
         }
       }
 
@@ -2199,6 +2319,8 @@ int main(int argc, char **argv) {
   }
 
 done:
+  if (replay_fp) fclose(replay_fp);
+  if (record_fp) fclose(record_fp);
   dos_audio_shutdown();
   free_all_assets();
   dos_sdl_shutdown();
