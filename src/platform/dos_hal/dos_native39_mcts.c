@@ -22,6 +22,7 @@
  */
 #include "dos_native39_ai.h"
 #include <errno.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +106,23 @@ static Native39Weights s_weights = {
 static FILE *s_telemetry_fp = NULL;
 static int s_telemetry_last_turn = -99;
 static int s_max_turns = 0;
+static double s_explore_eps = 0.0;
+static uint32_t s_explore_rng = 0xC0101492u;
+
+void native39_set_explore_eps(double eps) {
+    if (eps < 0.0) eps = 0.0;
+    if (eps > 0.5) eps = 0.5;
+    s_explore_eps = eps;
+}
+
+double n39_explore_eps(void) {
+    return s_explore_eps;
+}
+
+static uint32_t n39_explore_next_rand(void) {
+    s_explore_rng = s_explore_rng * 1664525u + 1013904223u;
+    return s_explore_rng >> 8;
+}
 
 const Native39Weights *n39_weights(void) {
     return &s_weights;
@@ -309,11 +327,13 @@ int n39_mlp_is_loaded(void) {
     return s_mlp.loaded;
 }
 
+int n39_mlp_version(void) {
+    return s_mlp.loaded;
+}
+
 int native39_load_mlp(const char *path) {
     FILE *fp;
     char hdr[64];
-    int nin = 0, nhid = 0, nout = 0;
-    double blend = 0.5;
     int i, j;
     if (!path || !path[0]) return -1;
     fp = fopen(path, "r");
@@ -330,33 +350,60 @@ int native39_load_mlp(const char *path) {
         ungetc(ch, fp);
         break;
     }
-    if (fscanf(fp, "%63s %d %d %d %lf", hdr, &nin, &nhid, &nout, &blend) != 5 ||
-        strcmp(hdr, "N39_MLP_V1") != 0 ||
-        nin != N39_MLP_IN || nhid != N39_MLP_HIDDEN || nout != N39_MLP_OUT) {
-        fclose(fp);
-        return -1;
-    }
+    if (fscanf(fp, "%63s", hdr) != 1) { fclose(fp); return -1; }
     memset(&s_mlp, 0, sizeof(s_mlp));
-    s_mlp.value_blend = blend;
-    for (i = 0; i < N39_MLP_HIDDEN; ++i) {
-        for (j = 0; j < N39_MLP_IN; ++j) {
-            if (fscanf(fp, "%lf", &s_mlp.w1[i][j]) != 1) { fclose(fp); return -1; }
+    if (strcmp(hdr, "N39_MLP_V1") == 0) {
+        int nin = 0, nhid = 0, nout = 0;
+        double blend = 0.5;
+        if (fscanf(fp, "%d %d %d %lf", &nin, &nhid, &nout, &blend) != 4 ||
+            nin != N39_MLP_IN || nhid != N39_MLP_HIDDEN || nout != N39_MLP_OUT) {
+            fclose(fp);
+            return -1;
         }
-    }
-    for (i = 0; i < N39_MLP_HIDDEN; ++i) {
-        if (fscanf(fp, "%lf", &s_mlp.b1[i]) != 1) { fclose(fp); return -1; }
-    }
-    for (i = 0; i < N39_MLP_OUT; ++i) {
-        for (j = 0; j < N39_MLP_HIDDEN; ++j) {
-            if (fscanf(fp, "%lf", &s_mlp.w2[i][j]) != 1) { fclose(fp); return -1; }
+        s_mlp.value_blend = blend;
+        for (i = 0; i < N39_MLP_HIDDEN; ++i)
+            for (j = 0; j < N39_MLP_IN; ++j)
+                if (fscanf(fp, "%lf", &s_mlp.w1[i][j]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP_HIDDEN; ++i)
+            if (fscanf(fp, "%lf", &s_mlp.b1[i]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP_OUT; ++i)
+            for (j = 0; j < N39_MLP_HIDDEN; ++j)
+                if (fscanf(fp, "%lf", &s_mlp.w2[i][j]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP_OUT; ++i)
+            if (fscanf(fp, "%lf", &s_mlp.b2[i]) != 1) { fclose(fp); return -1; }
+        fclose(fp);
+        s_mlp.loaded = 1;
+        return 0;
+    } else if (strcmp(hdr, "N39_MLP_V2") == 0) {
+        int nin = 0, nh1 = 0, nh2 = 0, nout = 0;
+        double blend = 0.4;
+        if (fscanf(fp, "%d %d %d %d %lf", &nin, &nh1, &nh2, &nout, &blend) != 5 ||
+            nin != N39_MLP2_IN || nh1 != N39_MLP2_H1 || nh2 != N39_MLP2_H2 || nout != N39_MLP2_OUT) {
+            fclose(fp);
+            return -1;
         }
-    }
-    for (i = 0; i < N39_MLP_OUT; ++i) {
-        if (fscanf(fp, "%lf", &s_mlp.b2[i]) != 1) { fclose(fp); return -1; }
+        s_mlp.value_blend = blend;
+        for (i = 0; i < N39_MLP2_H1; ++i)
+            for (j = 0; j < N39_MLP2_IN; ++j)
+                if (fscanf(fp, "%lf", &s_mlp.v2_w1[i][j]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP2_H1; ++i)
+            if (fscanf(fp, "%lf", &s_mlp.v2_b1[i]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP2_H2; ++i)
+            for (j = 0; j < N39_MLP2_H1; ++j)
+                if (fscanf(fp, "%lf", &s_mlp.v2_w2[i][j]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP2_H2; ++i)
+            if (fscanf(fp, "%lf", &s_mlp.v2_b2[i]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP2_OUT; ++i)
+            for (j = 0; j < N39_MLP2_H2; ++j)
+                if (fscanf(fp, "%lf", &s_mlp.v2_w3[i][j]) != 1) { fclose(fp); return -1; }
+        for (i = 0; i < N39_MLP2_OUT; ++i)
+            if (fscanf(fp, "%lf", &s_mlp.v2_b3[i]) != 1) { fclose(fp); return -1; }
+        fclose(fp);
+        s_mlp.loaded = 2;
+        return 0;
     }
     fclose(fp);
-    s_mlp.loaded = 1;
-    return 0;
+    return -1;
 }
 
 void n39_extract_features32(int nation, double out_f[N39_MLP_IN]) {
@@ -415,11 +462,92 @@ void n39_extract_features32(int nation, double out_f[N39_MLP_IN]) {
     out_f[31] = (double)native_wars / 4.0;
 }
 
+void n39_extract_features48(int nation, double out_f[N39_MLP2_IN]) {
+    const uint8_t *nat_rec = g_dos_ds + DS_NATIONS_BASE + (uint32_t)nation * NATION_STRIDE;
+    uint16_t col_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+    uint16_t unit_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    int16_t king_nation = n39_rd16s(g_dos_ds + DS_KING_NATION);
+    int indep_war = ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x01u) != 0u);
+    int foreign_int = ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x40u) != 0u) ? 1 : 0;
+    int32_t gold = n39_rd32s(nat_rec + 0x2Au);
+    uint16_t art_bought = n39_rd16(nat_rec + 0x1Eu);
+    int art_cost = 500 + (int)art_bought * 100;
+    int rec_cost = n39_europe_recruit_cost(nation);
+    int w = 0, h = 0;
+    const uint8_t *terr = n39_get_terrain_ptr(&w, &h);
+    int ref_map_land = 0, king_cols = 0, my_cols = 0, tot_pop = 0;
+    int tot_hammers = 0, tot_tools = 0, tot_muskets = 0, tot_horses = 0;
+    int prim_pop = 0, prim_carp = 0, prim_press = 0, prim_armory = 0;
+    int prim_th = 0, prim_food = 0, prim_lumber = 0;
+    int ci, ui;
+
+    n39_extract_features32(nation, out_f);
+
+    if (col_count > 50u) col_count = 50u;
+    for (ci = 0; ci < (int)col_count; ++ci) {
+        const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci * COLONY_STRIDE;
+        int pop = (int8_t)c[0x1F];
+        if (pop <= 0) continue;
+        if (indep_war && king_nation >= 0 && (int)c[0x1A] == (int)king_nation) {
+            king_cols++;
+            continue;
+        }
+        if ((int)c[0x1A] != nation) continue;
+        my_cols++;
+        tot_pop += pop;
+        tot_hammers += (int)n39_rd16s(c + 0x96u);
+        tot_tools   += (int)n39_rd16s(c + 0x9Au + 10u * 2u);
+        tot_muskets += (int)n39_rd16s(c + 0x9Au + 11u * 2u);
+        tot_horses  += (int)n39_rd16s(c + 0x9Au + 12u * 2u);
+        if (pop > prim_pop) {
+            int k;
+            prim_pop = pop;
+            prim_carp = ((c[0x86u] & 0x06u) != 0u) ? 1 : 0;   /* Carpenter Shop / Lumber Mill */
+            prim_press = ((c[0x85u] & 0x60u) != 0u) ? 1 : 0;  /* Printing Press / Newspaper */
+            prim_armory = ((c[0x84u] & 0x38u) != 0u) ? 1 : 0; /* Armory / Magazine / Arsenal */
+            prim_food = (int)n39_rd16s(c + 0x9Au);
+            prim_lumber = (int)n39_rd16s(c + 0x9Au + 5u * 2u);
+            prim_th = 0;
+            for (k = 0; k < pop && k < 32; ++k) {
+                if (c[0x20u + (uint32_t)k] == 17u) prim_th++;
+            }
+        }
+    }
+    if (unit_count > 300u) unit_count = 300u;
+    if (indep_war && king_nation >= 0) {
+        for (ui = 0; ui < (int)unit_count; ++ui) {
+            const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui * UNIT_STRIDE;
+            if ((int)(eu[3] & 0x0Fu) == (int)king_nation && (eu[2] == 6 || eu[2] == 8 || eu[2] == 11)) {
+                if (!terr || !n39_tile_is_ocean(terr, w, h, (int)eu[0], (int)eu[1])) {
+                    ref_map_land++;
+                }
+            }
+        }
+    }
+
+    out_f[32] = (double)ref_map_land / 25.0;
+    out_f[33] = (double)king_cols / 3.0;
+    out_f[34] = (double)foreign_int;
+    out_f[35] = (my_cols > 0) ? ((double)tot_pop / (double)my_cols / 10.0) : 0.0;
+    out_f[36] = (double)tot_hammers / 200.0;
+    out_f[37] = (double)tot_tools / 200.0;
+    out_f[38] = (double)tot_muskets / 200.0;
+    out_f[39] = (double)tot_horses / 200.0;
+    out_f[40] = (double)prim_carp;
+    out_f[41] = (double)prim_press;
+    out_f[42] = (double)prim_armory;
+    out_f[43] = (double)prim_th / 3.0;
+    out_f[44] = (double)prim_food / 200.0;
+    out_f[45] = (double)prim_lumber / 100.0;
+    out_f[46] = (gold >= art_cost) ? 1.0 : 0.0;
+    out_f[47] = (gold >= rec_cost) ? 1.0 : 0.0;
+}
+
 int n39_mlp_forward(int nation, double out[N39_MLP_OUT]) {
     double x[N39_MLP_IN];
     double h[N39_MLP_HIDDEN];
     int i, j;
-    if (!s_mlp.loaded) return 0;
+    if (s_mlp.loaded != 1) return 0;
     n39_extract_features32(nation, x);
     for (i = 0; i < N39_MLP_HIDDEN; ++i) {
         double sum = s_mlp.b1[i];
@@ -434,15 +562,61 @@ int n39_mlp_forward(int nation, double out[N39_MLP_OUT]) {
     return 1;
 }
 
+int n39_mlp2_forward(int nation, double out[N39_MLP2_OUT]) {
+    double x[N39_MLP2_IN];
+    double h1[N39_MLP2_H1];
+    double h2[N39_MLP2_H2];
+    int i, j;
+    if (s_mlp.loaded != 2) return 0;
+    n39_extract_features48(nation, x);
+    for (i = 0; i < N39_MLP2_H1; ++i) {
+        double sum = s_mlp.v2_b1[i];
+        for (j = 0; j < N39_MLP2_IN; ++j) sum += s_mlp.v2_w1[i][j] * x[j];
+        h1[i] = (sum > 0.0) ? sum : 0.0;
+    }
+    for (i = 0; i < N39_MLP2_H2; ++i) {
+        double sum = s_mlp.v2_b2[i];
+        for (j = 0; j < N39_MLP2_H1; ++j) sum += s_mlp.v2_w2[i][j] * h1[j];
+        h2[i] = (sum > 0.0) ? sum : 0.0;
+    }
+    for (i = 0; i < N39_MLP2_OUT; ++i) {
+        double sum = s_mlp.v2_b3[i];
+        for (j = 0; j < N39_MLP2_H2; ++j) sum += s_mlp.v2_w3[i][j] * h2[j];
+        out[i] = sum;
+    }
+    return 1;
+}
+
+static int n39_pick_from_logits(const double *logits, const int *avail, int n, int fallback) {
+    int best = fallback, c;
+    double best_v = -1e18;
+    for (c = 0; c < n; ++c) {
+        if (avail && !avail[c]) continue;
+        if (logits[c] > best_v) { best_v = logits[c]; best = c; }
+    }
+    /* Optional epsilon-greedy exploration during training data collection */
+    if (s_explore_eps > 0.0 && !s_mcts_in_child) {
+        double u = (double)(n39_explore_next_rand() & 0xFFFFu) / 65536.0;
+        if (u < s_explore_eps) {
+            int legal[8], nl = 0;
+            for (c = 0; c < n && nl < 8; ++c) {
+                if (!avail || avail[c]) legal[nl++] = c;
+            }
+            if (nl > 1) return legal[n39_explore_next_rand() % (uint32_t)nl];
+        }
+    }
+    return best;
+}
+
 void n39_telemetry_maybe_log(int nation, uint16_t turn, uint16_t year) {
-    double f[N39_MLP_IN];
+    double f[N39_MLP2_IN];
     int i;
     if (!s_telemetry_fp || s_mcts_in_child) return;
-    if ((int)turn < s_telemetry_last_turn + 8) return;
+    if ((int)turn < s_telemetry_last_turn + 6) return;
     s_telemetry_last_turn = (int)turn;
-    n39_extract_features32(nation, f);
+    n39_extract_features48(nation, f);
     fprintf(s_telemetry_fp, "S %u %u", (unsigned)turn, (unsigned)year);
-    for (i = 0; i < N39_MLP_IN; ++i) {
+    for (i = 0; i < N39_MLP2_IN; ++i) {
         fprintf(s_telemetry_fp, " %.5f", f[i]);
     }
     fprintf(s_telemetry_fp, "\n");
@@ -457,14 +631,15 @@ int n39_policy_pick_europe(int nation, int can_art, int can_rec, int can_ship) {
     avail[1] = can_rec;
     avail[2] = can_ship;
     avail[3] = 1; /* Save is always legal */
-    if (s_mlp.loaded) {
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return n39_pick_from_logits(out + 2, avail, 4, 3);
+    }
+    if (s_mlp.loaded == 1) {
         double out[N39_MLP_OUT];
         n39_mlp_forward(nation, out);
-        for (c = 0; c < 4; ++c) {
-            if (!avail[c]) continue;
-            if (out[1 + c] > best_v) { best_v = out[1 + c]; best = c; }
-        }
-        return best;
+        return n39_pick_from_logits(out + 1, avail, 4, 3);
     }
     if (!s_weights.use_learned_policy) return -1;
     {
@@ -482,10 +657,15 @@ int n39_policy_pick_europe(int nation, int can_art, int can_rec, int can_ship) {
 }
 
 int n39_policy_should_expand(int nation) {
-    if (s_mlp.loaded) {
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return n39_pick_from_logits(out + 6, NULL, 2, 0);
+    }
+    if (s_mlp.loaded == 1) {
         double out[N39_MLP_OUT];
         n39_mlp_forward(nation, out);
-        return (out[6] > out[5]) ? 1 : 0;
+        return n39_pick_from_logits(out + 5, NULL, 2, 0);
     }
     if (!s_weights.use_learned_policy) return 0;
     {
@@ -502,13 +682,15 @@ int n39_policy_pick_combat(int nation) {
     /* Returns: 0=Balanced (smart defend+counterattack), 1=Fortify, 2=Sortie */
     int best = 0, c, fi;
     double best_v = -1e18;
-    if (s_mlp.loaded) {
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return n39_pick_from_logits(out + 8, NULL, 3, 0);
+    }
+    if (s_mlp.loaded == 1) {
         double out[N39_MLP_OUT];
         n39_mlp_forward(nation, out);
-        for (c = 0; c < 3; ++c) {
-            if (out[7 + c] > best_v) { best_v = out[7 + c]; best = c; }
-        }
-        return best;
+        return n39_pick_from_logits(out + 7, NULL, 3, 0);
     }
     if (!s_weights.use_learned_policy) return 0;
     {
@@ -525,10 +707,37 @@ int n39_policy_pick_combat(int nation) {
 
 int n39_policy_should_declare(int nation) {
     /* Returns -1 if MLP not loaded, 0=Wait, 1=Declare Independence */
-    double out[N39_MLP_OUT];
-    if (!s_mlp.loaded) return -1;
-    n39_mlp_forward(nation, out);
-    return (out[11] > out[10]) ? 1 : 0;
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return n39_pick_from_logits(out + 11, NULL, 2, 0);
+    }
+    if (s_mlp.loaded == 1) {
+        double out[N39_MLP_OUT];
+        n39_mlp_forward(nation, out);
+        return n39_pick_from_logits(out + 10, NULL, 2, 0);
+    }
+    return -1;
+}
+
+int n39_policy_pick_colonist_focus(int nation) {
+    /* Returns -1 if V2 MLP not loaded, else 0=Bells(TownHall), 1=Hammers(Carpenter), 2=Growth(Food) */
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return n39_pick_from_logits(out + 13, NULL, 3, 0);
+    }
+    return -1;
+}
+
+int n39_policy_pick_rush_buy(int nation) {
+    /* Returns -1 if V2 MLP not loaded, else 0=HoldGold, 1=RushDefense, 2=RushEcon */
+    if (s_mlp.loaded == 2) {
+        double out[N39_MLP2_OUT];
+        n39_mlp2_forward(nation, out);
+        return n39_pick_from_logits(out + 16, NULL, 3, 1);
+    }
+    return -1;
 }
 
 void native39_telemetry_finish(void) {
@@ -539,11 +748,11 @@ void native39_telemetry_finish(void) {
         uint16_t turn = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
         int won = (n39_rd16(g_dos_ds + DS_INDEP_PENDING) != 0u) ||
                   ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x08u) != 0u);
-        double f[N39_MLP_IN];
+        double f[N39_MLP2_IN];
         int i;
-        n39_extract_features32(nation, f);
+        n39_extract_features48(nation, f);
         fprintf(s_telemetry_fp, "T %u %u %d", (unsigned)turn, (unsigned)year, won ? 1 : 0);
-        for (i = 0; i < N39_MLP_IN; ++i) {
+        for (i = 0; i < N39_MLP2_IN; ++i) {
             fprintf(s_telemetry_fp, " %.5f", f[i]);
         }
         fprintf(s_telemetry_fp, "\n");
@@ -716,7 +925,18 @@ static MctsRolloutResult mcts_evaluate_leaf(int nation) {
     }
 
     /* When MLP neural network or linear V_theta is loaded, blend non-terminal value head */
-    if (s_mlp.loaded && r.terminal == 0) {
+    if (s_mlp.loaded == 2 && r.terminal == 0) {
+        double out[N39_MLP2_OUT];
+        double blend = s_mlp.value_blend;
+        double p_win, v_spd, nn_score;
+        if (blend < 0.0) blend = 0.0;
+        if (blend > 1.0) blend = 1.0;
+        n39_mlp2_forward(nation, out);
+        p_win = 1.0 / (1.0 + exp(-out[0]));
+        v_spd = out[1]; /* expected (1000 - win_turn) / 100, typically 2..8 */
+        nn_score = (p_win * (v_spd * 100.0) + (1.0 - p_win) * (-250.0)) * 10.0;
+        score = (1.0 - blend) * score + blend * nn_score;
+    } else if (s_mlp.loaded == 1 && r.terminal == 0) {
         double out[N39_MLP_OUT];
         double blend = s_mlp.value_blend;
         if (blend < 0.0) blend = 0.0;
@@ -939,6 +1159,15 @@ static int mcts_run_parallel_branch(
 {
     int dec_id = ++s_mcts_decision_id;
     int eff_horizon = (horizon_override > 0) ? horizon_override : s_mcts_horizon;
+    if (horizon_override <= 0) {
+        if (strcmp(branch_name, "COMBAT_POSTURE") == 0) {
+            eff_horizon = (s_mcts_horizon / 2 > 12) ? (s_mcts_horizon / 2) : 12;
+        } else if (strcmp(branch_name, "EUROPE_BUY") == 0 || strcmp(branch_name, "EXPAND_VS_JOIN") == 0) {
+            eff_horizon = (s_mcts_horizon * 2 > 45) ? (s_mcts_horizon * 2) : 45;
+        } else if (strcmp(branch_name, "DECLARE_INDEP") == 0) {
+            eff_horizon = (s_mcts_horizon * 3 > 70) ? (s_mcts_horizon * 3) : 70;
+        }
+    }
     int total_jobs = n_cands * s_mcts_rollouts;
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     int max_procs = (int)(ncpu > 0 ? ncpu : 4);
@@ -1082,30 +1311,37 @@ static int mcts_run_parallel_branch(
     fprintf(stderr, " -> PICK cand%d(%s)\n", best_c, cands[best_c].label);
     fflush(stderr);
 
-    /* Log teacher rollout decision for Rollout-to-Policy Distillation (tools/distill_policy.py) */
+    /* Log teacher rollout decision (both hard D and full soft-Q distribution Q!) */
     if (s_telemetry_fp && !s_mcts_in_child) {
-        int act_id = -1;
-        if (strcmp(branch_name, "EUROPE_BUY") == 0) {
-            if (cands[best_c].kind == MACRO_EUROPE_BUY_ART) act_id = 0;
-            else if (cands[best_c].kind == MACRO_EUROPE_RECRUIT) act_id = 1;
-            else if (cands[best_c].kind == MACRO_EUROPE_BUY_SHIP) act_id = 2;
-            else if (cands[best_c].kind == MACRO_EUROPE_SAVE) act_id = 3;
-        } else if (strcmp(branch_name, "EXPAND_VS_JOIN") == 0) {
-            act_id = (cands[best_c].kind == MACRO_EXPAND_COLONY) ? 1 : 0;
-        } else if (strcmp(branch_name, "COMBAT_POSTURE") == 0) {
-            /* Match n39_policy_pick_combat() indices: 0=Balanced/Reinforce, 1=Fortify, 2=Sortie */
-            if (cands[best_c].kind == MACRO_COMBAT_FORTIFY) act_id = 1;
-            else if (cands[best_c].kind == MACRO_COMBAT_SORTIE) act_id = 2;
-            else if (cands[best_c].kind == MACRO_COMBAT_REINFORCE) act_id = 0;
-        } else if (strcmp(branch_name, "DECLARE_INDEP") == 0) {
-            act_id = (cands[best_c].kind == MACRO_DECLARE_INDEP) ? 1 : 0;
+        int cand_act[MCTS_MAX_CANDS];
+        int valid_branch = 0;
+        for (i = 0; i < n_cands; ++i) {
+            int aid = -1;
+            if (strcmp(branch_name, "EUROPE_BUY") == 0) {
+                if (cands[i].kind == MACRO_EUROPE_BUY_ART) aid = 0;
+                else if (cands[i].kind == MACRO_EUROPE_RECRUIT) aid = 1;
+                else if (cands[i].kind == MACRO_EUROPE_BUY_SHIP) aid = 2;
+                else if (cands[i].kind == MACRO_EUROPE_SAVE) aid = 3;
+            } else if (strcmp(branch_name, "EXPAND_VS_JOIN") == 0) {
+                aid = (cands[i].kind == MACRO_EXPAND_COLONY) ? 1 : 0;
+            } else if (strcmp(branch_name, "COMBAT_POSTURE") == 0) {
+                /* Match n39_policy_pick_combat() indices: 0=Balanced/Reinforce, 1=Fortify, 2=Sortie */
+                if (cands[i].kind == MACRO_COMBAT_FORTIFY) aid = 1;
+                else if (cands[i].kind == MACRO_COMBAT_SORTIE) aid = 2;
+                else if (cands[i].kind == MACRO_COMBAT_REINFORCE) aid = 0;
+            } else if (strcmp(branch_name, "DECLARE_INDEP") == 0) {
+                aid = (cands[i].kind == MACRO_DECLARE_INDEP) ? 1 : 0;
+            }
+            cand_act[i] = aid;
+            if (aid >= 0) valid_branch = 1;
         }
-        if (act_id >= 0) {
+        if (valid_branch && cand_act[best_c] >= 0) {
             double best_avg = (score_cnt[best_c] > 0) ? (score_sum[best_c] / (double)score_cnt[best_c]) : 0.0;
             double second_avg = -1e18;
-            double f[N39_MLP_IN];
-            int fi;
+            double f[N39_MLP2_IN];
+            int fi, n_valid = 0;
             for (i = 0; i < n_cands; ++i) {
+                if (cand_act[i] >= 0 && score_cnt[i] > 0) n_valid++;
                 if (i == best_c) continue;
                 {
                     double avg = (score_cnt[i] > 0) ? (score_sum[i] / (double)score_cnt[i]) : -1e18;
@@ -1114,12 +1350,28 @@ static int mcts_run_parallel_branch(
             }
             {
                 double margin = (second_avg > -1e17) ? (best_avg - second_avg) : 0.0;
-                n39_extract_features32(nation, f);
-                fprintf(s_telemetry_fp, "D %s %d %.2f", branch_name, act_id, margin);
-                for (fi = 0; fi < N39_MLP_IN; ++fi) {
+                n39_extract_features48(nation, f);
+                /* Hard D line (backwards-compatible) */
+                fprintf(s_telemetry_fp, "D %s %d %.2f", branch_name, cand_act[best_c], margin);
+                for (fi = 0; fi < N39_MLP2_IN; ++fi) {
                     fprintf(s_telemetry_fp, " %.5f", f[fi]);
                 }
                 fprintf(s_telemetry_fp, "\n");
+                /* Full soft-Q distribution Q line for KL-divergence AlphaZero distillation! */
+                if (n_valid >= 2) {
+                    fprintf(s_telemetry_fp, "Q %s %d", branch_name, n_valid);
+                    for (i = 0; i < n_cands; ++i) {
+                        if (cand_act[i] >= 0 && score_cnt[i] > 0) {
+                            double avg = score_sum[i] / (double)score_cnt[i];
+                            fprintf(s_telemetry_fp, " %d:%.2f", cand_act[i], avg);
+                        }
+                    }
+                    fprintf(s_telemetry_fp, " |");
+                    for (fi = 0; fi < N39_MLP2_IN; ++fi) {
+                        fprintf(s_telemetry_fp, " %.5f", f[fi]);
+                    }
+                    fprintf(s_telemetry_fp, "\n");
+                }
                 fflush(s_telemetry_fp);
             }
         }

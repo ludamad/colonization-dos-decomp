@@ -85,8 +85,10 @@ By default (no `COL_PATCH_*` macros defined), all modules preserve 100% stock 19
 All `native39` QoL controls are 100% read-only on `g_dos_ram[]` and drive the real 1994 engine using only UI-legal keyboard/mouse inputs:
 
 - `--fast-ai` — Skip AI/native turn animation delays and accelerate timer pumps during non-human turns (`| FastAI` shown in window title; live toggle **`Ctrl+F`** or **`Shift+F12`**)
-- `--mlp FILE` — Load a `32 → 48 (ReLU) → 12` Multi-Head Neural Network (`tapes/policy_mlp_init.txt` hand-crafted prior or `tapes/policy_mlp.txt` CPU Adam rollout-distilled weights; ~3 µs pure-C99 inference controlling `V(s)`, `EUROPE_BUY`, `EXPAND_VS_JOIN`, `COMBAT_POSTURE`, and `DECLARE_INDEP`). Train on CPU with `python3 tools/train_mlp.py --rounds 2`
-- `--lookahead` (`--lookahead-horizon H`, `--lookahead-rollouts R`, requires `--headless --no-audio`) — Multi-core POSIX `fork()` Fair Monte Carlo Lookahead that re-seeds every rollout independently and evaluates 5 heuristic-pruned strategic choices (`LANDFALL/FOUND_SITE`, `EXPAND_VS_JOIN`, `COMBAT_POSTURE`, `EUROPE_BUY`, `DECLARE_INDEP`) using real game rollouts
+- `--mlp FILE` — Load a V1 (`32 → 48 → 12`) or V2 (`48 → 64 → 48 → 22`, ~8 µs pure-C99 inference) Multi-Head Neural Network (`tapes/policy_mlp_v2.txt` Diverse-PBT champion: **83.3%** on 24 unseen Val seeds & **75.0%, AvgWinYr 1687.4, 0 deaths** on 24 unseen Test seeds; `tapes/policy_mlp_v2_viceroy.txt` for Viceroy). Train on CPU with `python3 tools/es_az_train.py --difficulty viceroy` or `python3 tools/az_train.py`
+- `--difficulty D` — Select difficulty via UI-legal startup menu navigation (`0..4` or `discoverer|explorer|conquistador|governor|viceroy`)
+- `--explore-eps P` — Optional ε-greedy policy exploration rate during self-play data collection
+- `--lookahead` (`--lookahead-horizon H`, `--lookahead-rollouts R`, requires `--headless --no-audio`) — Multi-core POSIX `fork()` Fair Monte Carlo Lookahead with variable branch horizons (`H=12` tactical combat, `H=45` economy/expansion, `H=70` independence) and full Soft-Q telemetry (`--telemetry FILE`)
 - **`F11`** — Toggle fullscreen
 - **`F12`** — Pause/resume `--keys-file` replay or toggle the live multi-colony autoplayer
 - **`Ctrl+E`** — Toggle **Auto-Shuttle Europe** for the active ship (loads colony exports, sails to High Seas → Europe, sells cargo, boards dock units, returns & unloads)

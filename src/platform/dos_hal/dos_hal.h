@@ -71,6 +71,8 @@ void native39_mcts_configure(int enabled, int horizon_turns, int rollouts);
 int  native39_mcts_is_enabled(void);
 int  native39_load_weights(const char *path);
 int  native39_load_mlp(const char *path);
+void native39_set_explore_eps(double eps);
+void native39_set_difficulty(int diff);
 int  native39_set_telemetry_path(const char *path);
 void native39_set_max_turns(int max_turns);
 void native39_telemetry_finish(void);

@@ -150,19 +150,30 @@ int  native39_mcts_combat_posture(void); /* 0=default, 1=fortify, 2=sortie, 3=re
 void native39_mcts_set_pending_flags(int colony_name, int landfall, int decl_step,
                                      int eu_purchase_downs, int eu_recruit);
 
-/* Recursive self-improvement weights & 32-feature ReLU Multi-Head MLP */
+/* Recursive self-improvement weights & Multi-Head ReLU MLP (V1: 32->48->12, V2: 48->64->48->22) */
 #define N39_NUM_FEATURES 20
 #define N39_MLP_IN       32
 #define N39_MLP_HIDDEN   48
-#define N39_MLP_OUT      12 /* [0]=V, [1..4]=EU, [5..6]=EXP, [7..9]=CBT, [10..11]=DECL */
+#define N39_MLP_OUT      12 /* V1: [0]=V, [1..4]=EU, [5..6]=EXP, [7..9]=CBT, [10..11]=DECL */
+
+#define N39_MLP2_IN      48
+#define N39_MLP2_H1      64
+#define N39_MLP2_H2      48
+#define N39_MLP2_OUT     22 /* V2: [0]=P(win), [1]=E[spd], [2..5]=EU, [6..7]=EXP, [8..10]=CBT, [11..12]=DECL, [13..15]=FOCUS, [16..18]=RUSH, [19..21]=AUX */
 
 typedef struct {
-    int    loaded;
+    int    loaded;        /* 0=none, 1=V1, 2=V2 */
     double value_blend;
     double w1[N39_MLP_HIDDEN][N39_MLP_IN];
     double b1[N39_MLP_HIDDEN];
     double w2[N39_MLP_OUT][N39_MLP_HIDDEN];
     double b2[N39_MLP_OUT];
+    double v2_w1[N39_MLP2_H1][N39_MLP2_IN];
+    double v2_b1[N39_MLP2_H1];
+    double v2_w2[N39_MLP2_H2][N39_MLP2_H1];
+    double v2_b2[N39_MLP2_H2];
+    double v2_w3[N39_MLP2_OUT][N39_MLP2_H2];
+    double v2_b3[N39_MLP2_OUT];
 } Native39MLP;
 
 typedef struct {
@@ -202,13 +213,19 @@ typedef struct {
 const Native39Weights *n39_weights(void);
 void n39_extract_features(int nation, double out_f[N39_NUM_FEATURES]);
 void n39_extract_features32(int nation, double out_f[N39_MLP_IN]);
+void n39_extract_features48(int nation, double out_f[N39_MLP2_IN]);
 void n39_telemetry_maybe_log(int nation, uint16_t turn, uint16_t year);
 int  n39_max_turns(void);
 int  n39_mlp_is_loaded(void);
+int  n39_mlp_version(void);
 int  n39_mlp_forward(int nation, double out[N39_MLP_OUT]);
+int  n39_mlp2_forward(int nation, double out[N39_MLP2_OUT]);
 int  n39_policy_pick_europe(int nation, int can_art, int can_rec, int can_ship);
 int  n39_policy_should_expand(int nation);
 int  n39_policy_pick_combat(int nation);
 int  n39_policy_should_declare(int nation);
+int  n39_policy_pick_colonist_focus(int nation); /* -1=default, 0=Bells, 1=Hammers, 2=Growth */
+int  n39_policy_pick_rush_buy(int nation);       /* -1=default, 0=HoldGold, 1=RushDefense, 2=RushEcon */
+double n39_explore_eps(void);
 
 #endif /* DOS_NATIVE39_AI_H */

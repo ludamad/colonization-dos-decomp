@@ -153,8 +153,10 @@ int main(int argc, char **argv) {
                     "  --lookahead-horizon H  Lookahead rollout horizon in turns (default 25)\n"
                     "  --lookahead-rollouts R Independent re-seeded rollouts per candidate (default 3)\n"
                     "  --weights FILE       Load policy & learned MCTS value weights (key=value)\n"
-                    "  --mlp FILE           Load 32->48(ReLU)->12 neural network weights for Value + Policy\n"
-                    "  --telemetry FILE     Log per-turn 32-feature state snapshots & rollout decisions to FILE\n"
+                    "  --mlp FILE           Load V1 (32->48->12) or V2 (48->64->48->22) MLP weights\n"
+                    "  --difficulty D       Target difficulty for --autoplay: 0..4 or discoverer|explorer|conquistador|governor|viceroy\n"
+                    "  --explore-eps P      Epsilon-greedy/softmax exploration rate for policy sampling (default 0.0)\n"
+                    "  --telemetry FILE     Log per-turn 48-feature state snapshots & soft-Q rollout decisions to FILE\n"
                     "  --max-turns N        Stop cleanly after N game turns (for fast benchmark sweeps)\n"
                     "  --keys-file FILE     Replay a recorded key/mouse input tape live or headless\n"
                     "  --keys CSV           Inject inline comma-separated keys/clicks\n"
@@ -197,6 +199,18 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--lookahead-rollouts") == 0 && i + 1 < argc) lookahead_rollouts = atoi(argv[++i]);
         else if (strcmp(argv[i], "--weights") == 0 && i + 1 < argc) weights_file = argv[++i];
         else if (strcmp(argv[i], "--mlp") == 0 && i + 1 < argc) mlp_file = argv[++i];
+        else if (strcmp(argv[i], "--difficulty") == 0 && i + 1 < argc) {
+            const char *ds = argv[++i];
+            int d = 0;
+            if (strcmp(ds, "discoverer") == 0 || strcmp(ds, "0") == 0) d = 0;
+            else if (strcmp(ds, "explorer") == 0 || strcmp(ds, "1") == 0) d = 1;
+            else if (strcmp(ds, "conquistador") == 0 || strcmp(ds, "2") == 0) d = 2;
+            else if (strcmp(ds, "governor") == 0 || strcmp(ds, "3") == 0) d = 3;
+            else if (strcmp(ds, "viceroy") == 0 || strcmp(ds, "4") == 0) d = 4;
+            else d = atoi(ds);
+            native39_set_difficulty(d);
+        }
+        else if (strcmp(argv[i], "--explore-eps") == 0 && i + 1 < argc) native39_set_explore_eps(atof(argv[++i]));
         else if (strcmp(argv[i], "--telemetry") == 0 && i + 1 < argc) telemetry_file = argv[++i];
         else if (strcmp(argv[i], "--max-turns") == 0 && i + 1 < argc) max_turns = atoi(argv[++i]);
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
