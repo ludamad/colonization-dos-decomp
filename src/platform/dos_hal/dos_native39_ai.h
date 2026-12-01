@@ -150,4 +150,38 @@ int  native39_mcts_combat_posture(void); /* 0=default, 1=fortify, 2=sortie, 3=re
 void native39_mcts_set_pending_flags(int colony_name, int landfall, int decl_step,
                                      int eu_purchase_downs, int eu_recruit);
 
+/* Recursive self-improvement weights & 20-feature state representation */
+#define N39_NUM_FEATURES 20
+
+typedef struct {
+    int    loaded;
+    int    use_learned_value;
+    /* Learned linear value function V_theta(phi(s)) predicting (1000 - win_turn) */
+    double v_bias;
+    double v_w[N39_NUM_FEATURES];
+    double value_blend;       /* 0.0 = hand heuristic, 1.0 = pure learned V_theta */
+    /* Learnable strategic policy knobs (exact Gen-0 defaults when not loaded!) */
+    double decl_fort_mil;     /* default 8.0 */
+    double decl_stockade_mil; /* default 10.0 */
+    double decl_open_mil;     /* default 12.0 */
+    double decl_late_year;    /* default 1700.0 */
+    double decl_late_mil;     /* default 6.0 */
+    double decl_force_year;   /* default 1740.0 */
+    double art_target;        /* default 14.0 */
+    double recruit_max_cost;  /* default 0.0 (disabled in Gen-0 non-MCTS; >0 enables early cheap recruits!) */
+    double rush_buy_gold;     /* default 1200.0 */
+    double rush_buy_min_art;  /* default 4.0 */
+    double th_pop2_thresh;    /* default 3.0 */
+    double th_pop3_thresh;    /* default 6.0 */
+    double eu_stock_thresh;   /* default 80.0 */
+    double war_sortie_mil;    /* default 4.0 (min defenders at primary colony to sortie!) */
+    double war_hunt_mil;      /* default 6.0 (min defenders at primary colony to hunt REF!) */
+    double turn_penalty;      /* default 0.0 (Gen-0), >0 penalizes late turns in MCTS leaf */
+} Native39Weights;
+
+const Native39Weights *n39_weights(void);
+void n39_extract_features(int nation, double out_f[N39_NUM_FEATURES]);
+void n39_telemetry_maybe_log(int nation, uint16_t turn, uint16_t year);
+int  n39_max_turns(void);
+
 #endif /* DOS_NATIVE39_AI_H */

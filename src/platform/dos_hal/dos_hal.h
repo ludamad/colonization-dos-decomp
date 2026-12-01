@@ -66,9 +66,13 @@ void dos_hal_set_child_exit_hook(void (*hook)(int exit_code));
 int  dos_hal_is_headless(void);
 int  dos_hal_is_rollout_child(void);
 
-/* Implemented in dos_native39_mcts.c (multi-core POSIX fork() lookahead). */
+/* Implemented in dos_native39_mcts.c (multi-core POSIX fork() lookahead + self-improvement). */
 void native39_mcts_configure(int enabled, int horizon_turns, int rollouts);
 int  native39_mcts_is_enabled(void);
+int  native39_load_weights(const char *path);
+int  native39_set_telemetry_path(const char *path);
+void native39_set_max_turns(int max_turns);
+void native39_telemetry_finish(void);
 
 /* Implemented in dos_native39_autoplay.c (read-only g_dos_ram observer -> UI-legal event). */
 int  native39_autoplay_decide_event(

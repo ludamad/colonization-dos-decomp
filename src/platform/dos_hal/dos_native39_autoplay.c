@@ -688,6 +688,13 @@ int native39_autoplay_decide_event(
                 (unsigned)fathers, s_total_decisions);
     }
 
+    if (!in_child && year > 0) {
+        n39_telemetry_maybe_log(nation, turn, year);
+        if (n39_max_turns() > 0 && (int)turn >= n39_max_turns() && !indep_win) {
+            exit(0);
+        }
+    }
+
     if (!in_child && year > 0 && (int)turn != s_last_turn_logged && (turn % 10u == 0u || turn <= 3u || indep_war)) {
         int tot_pop = 0, ci, ccnt = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
         int ref_reg = rd16s(g_dos_ds + DS_REF_COUNTS + 0u);
@@ -746,7 +753,8 @@ int native39_autoplay_decide_event(
                 if (c[0x20u + (uint32_t)i] == 17u) th_workers++;
                 else if (c[0x20u + (uint32_t)i] == 13u) carp_workers++;
             }
-            int target_th = (pop >= 6) ? 3 : (pop >= 3 ? 2 : 1);
+            const Native39Weights *W = n39_weights();
+            int target_th = ((double)pop >= W->th_pop3_thresh) ? 3 : (((double)pop >= W->th_pop2_thresh) ? 2 : 1);
             int target_carp = (pop >= 4 && rd16s(c + 0x9Au + 5u * 2u) >= 8) ? 1 : 0;
             uint16_t wx = 0, wy = 0, bx = 0, by = 0;
             if (th_workers < target_th && find_colony_outdoor_worker_xy(cur_col, &wx, &wy) &&
@@ -774,7 +782,8 @@ int native39_autoplay_decide_event(
                     return 1;
                 }
             }
-            if (!s_colony_tried_buy && pop >= 3 && gold >= 1200 && (!mcts_on || art_cnt >= 4)) {
+            if (!s_colony_tried_buy && pop >= 3 && (double)gold >= W->rush_buy_gold &&
+                (!mcts_on || (double)art_cnt >= W->rush_buy_min_art)) {
                 uint8_t bld = c[0x94u];
                 if (bld <= 2u || bld == 11u || bld == 12u || bld == 15u || bld == 16u) {
                     s_colony_tried_buy = 1;
@@ -832,21 +841,29 @@ int native39_autoplay_decide_event(
                 }
                 /* buy_ov == 4 (Save gold): fall through to boarding & sailing! */
             } else if ((!mcts_on || buy_ov < 0) && s_europe_bought < 2) {
-                /* Default / stochastic playout Europe purchase */
+                /* Default / learned / stochastic playout Europe purchase */
+                const Native39Weights *W = n39_weights();
+                int rec_cost = n39_europe_recruit_cost(nation);
                 int do_stoch = (in_child && (native39_mcts_playout_rand() % 100u) < 15u);
                 if (do_stoch && s_europe_bought == 0 && gold >= 500) {
                     uint32_t r = native39_mcts_playout_rand() % 3u;
                     s_europe_bought = 99;
-                    if (r == 0 && gold >= n39_europe_recruit_cost(nation) && dock_cnt < 4) {
+                    if (r == 0 && gold >= rec_cost && dock_cnt < 4) {
                         s_pending_eu_recruit = 1;
                         *out_key = (uint16_t)'r';
                         return 1;
-                    } else if (r == 1 && gold >= art_cost && art_cnt < 14 && dock_cnt < 4) {
+                    } else if (r == 1 && gold >= art_cost && (double)art_cnt < W->art_target && dock_cnt < 4) {
                         s_pending_eu_purchase = 2;
                         return emit_click(out_kind, out_x1, out_y1, 298, 104);
                     }
                     /* r == 2: save gold */
-                } else if (art_cnt < 14 && dock_cnt < 4 && gold >= art_cost) {
+                } else if (W->recruit_max_cost > 0.0 && (double)rec_cost <= W->recruit_max_cost &&
+                           gold >= rec_cost && dock_cnt < 4 && (art_cnt >= 2 || gold >= art_cost + rec_cost)) {
+                    s_europe_bought++;
+                    s_pending_eu_recruit = 1;
+                    *out_key = (uint16_t)'r';
+                    return 1;
+                } else if ((double)art_cnt < W->art_target && dock_cnt < 4 && gold >= art_cost) {
                     s_europe_bought++;
                     s_pending_eu_purchase = 2; /* 1x Down + Enter -> Artillery */
                     return emit_click(out_kind, out_x1, out_y1, 298, 104);
@@ -973,14 +990,15 @@ int native39_autoplay_decide_event(
     if (!indep_war && rebel_pct >= 50u && prim_col >= 0 && (int)active_nat == nation) {
         int wait_until = mcts_on ? native39_mcts_indep_wait_until() : 0;
         if ((int)turn >= wait_until) {
+            const Native39Weights *W = n39_weights();
             const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
             int has_fort = ((c[0x84u] & 0x06u) != 0);
             int has_stockade = ((c[0x84u] & 0x07u) != 0);
-            int ready = (has_fort && at_col_mil >= 8) ||
-                        (has_stockade && at_col_mil >= 10) ||
-                        (at_col_mil >= 12) ||
-                        (year >= 1700u && at_col_mil >= 6) ||
-                        (year >= 1740u);
+            int ready = (has_fort && (double)at_col_mil >= W->decl_fort_mil) ||
+                        (has_stockade && (double)at_col_mil >= W->decl_stockade_mil) ||
+                        ((double)at_col_mil >= W->decl_open_mil) ||
+                        ((double)year >= W->decl_late_year && (double)at_col_mil >= W->decl_late_mil) ||
+                        ((double)year >= W->decl_force_year);
             if (in_child && (native39_mcts_playout_rand() % 100u) < 15u && at_col_mil >= 5) {
                 ready = (native39_mcts_playout_rand() & 1u) != 0u;
             }
@@ -1101,13 +1119,16 @@ int native39_autoplay_decide_event(
             }
 
             if (prim_col >= 0 && !indep_war) {
+                const Native39Weights *W = n39_weights();
                 int dock_waiting = count_europe_dock_units(nation);
                 int32_t art_cost = 500 + (int32_t)art_bought * 100;
+                int rec_cost = n39_europe_recruit_cost(nation);
                 int check_col = (my_col_here >= 0) ? my_col_here : prim_col;
                 int want_europe = (dock_waiting > 0) ||
-                                  (gold >= art_cost && art_cnt < 14) ||
+                                  (gold >= art_cost && (double)art_cnt < W->art_target) ||
+                                  (W->recruit_max_cost > 0.0 && (double)rec_cost <= W->recruit_max_cost && gold >= rec_cost) ||
                                   (u[0x0C] > 0) ||
-                                  (colony_sellable_stock(check_col) >= 80);
+                                  ((double)colony_sellable_stock(check_col) >= W->eu_stock_thresh);
 
                 if (want_europe) {
                     if (in_col && u[0x0C] == 0 && colony_sellable_stock(check_col) >= 60 &&
@@ -1315,19 +1336,21 @@ int native39_autoplay_decide_event(
                         }
                     }
                 }
-                if (best_prio > 0 && !damaged &&
-                    (eff_posture == 2 || !in_prim_col || utype == 11 || at_col_mil >= 4)) {
-                    *out_key = n39_dir_to_key(best_dx, best_dy);
-                    return 1;
-                }
-                /* Hunt nearest hostile unit (prioritize REF during War of Independence!) */
                 {
-                    int ref_res = rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
-                                  rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
-                                  rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
-                    int max_hunt_d = (indep_war && ref_res == 0 && (eff_posture == 2 || at_col_mil >= 3)) ? 999 :
-                                     (eff_posture == 2 ? 20 : (at_col_mil >= 6 ? 12 : 0));
-                    if (!damaged && max_hunt_d > 0 && (eff_posture == 2 || !in_prim_col || at_col_mil >= 4)) {
+                    const Native39Weights *W = n39_weights();
+                    if (best_prio > 0 && !damaged &&
+                        (eff_posture == 2 || !in_prim_col || utype == 11 || (double)at_col_mil >= W->war_sortie_mil)) {
+                        *out_key = n39_dir_to_key(best_dx, best_dy);
+                        return 1;
+                    }
+                    /* Hunt nearest hostile unit (prioritize REF during War of Independence!) */
+                    {
+                        int ref_res = rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
+                                      rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
+                                      rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+                        int max_hunt_d = (indep_war && ref_res == 0 && (eff_posture == 2 || at_col_mil >= 3)) ? 999 :
+                                         (eff_posture == 2 ? 20 : ((double)at_col_mil >= W->war_hunt_mil ? 12 : 0));
+                        if (!damaged && max_hunt_d > 0 && (eff_posture == 2 || !in_prim_col || (double)at_col_mil >= W->war_sortie_mil)) {
                         int near_tx = -1, near_ty = -1, best_d = max_hunt_d, found_ref = 0;
                         for (i = 0; i < (int)unit_count && i < 300; ++i) {
                             const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
@@ -1353,6 +1376,7 @@ int native39_autoplay_decide_event(
                             }
                         }
                     }
+                }
                 }
                 if (!in_any_col && near_col_d < 9999) {
                     int sdx = 0, sdy = 0;

@@ -70,6 +70,245 @@ static int s_last_combat_turn = -99;
 static int s_last_eu_turn = -99;
 static int s_last_indep_turn = -99;
 
+/* ── Loadable Recursive Self-Improvement Weights & Telemetry ────────────── */
+static Native39Weights s_weights = {
+    0,      /* loaded */
+    0,      /* use_learned_value */
+    0.0,    /* v_bias */
+    {0},    /* v_w[20] */
+    0.75,   /* value_blend */
+    8.0,    /* decl_fort_mil */
+    10.0,   /* decl_stockade_mil */
+    12.0,   /* decl_open_mil */
+    1700.0, /* decl_late_year */
+    6.0,    /* decl_late_mil */
+    1740.0, /* decl_force_year */
+    14.0,   /* art_target */
+    0.0,    /* recruit_max_cost (0 = Gen-0 disabled in non-MCTS) */
+    1200.0, /* rush_buy_gold */
+    4.0,    /* rush_buy_min_art */
+    3.0,    /* th_pop2_thresh */
+    6.0,    /* th_pop3_thresh */
+    80.0,   /* eu_stock_thresh */
+    4.0,    /* war_sortie_mil */
+    6.0,    /* war_hunt_mil */
+    0.0     /* turn_penalty */
+};
+
+static FILE *s_telemetry_fp = NULL;
+static int s_telemetry_last_turn = -99;
+static int s_max_turns = 0;
+
+const Native39Weights *n39_weights(void) {
+    return &s_weights;
+}
+
+void native39_set_max_turns(int max_turns) {
+    s_max_turns = max_turns > 0 ? max_turns : 0;
+}
+
+int n39_max_turns(void) {
+    return s_max_turns;
+}
+
+int native39_load_weights(const char *path) {
+    FILE *fp;
+    char line[256];
+    if (!path || !path[0]) return -1;
+    fp = fopen(path, "r");
+    if (!fp) return -1;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        char *eq, *k = line, *v;
+        while (*k == ' ' || *k == '\t') k++;
+        if (*k == '#' || *k == '\0' || *k == '\n' || *k == '\r') continue;
+        eq = strchr(k, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        v = eq + 1;
+        while (*v == ' ' || *v == '\t') v++;
+        /* Strip trailing spaces on key */
+        {
+            char *ke = eq - 1;
+            while (ke >= k && (*ke == ' ' || *ke == '\t')) *ke-- = '\0';
+        }
+        {
+            double val = strtod(v, NULL);
+            if (strcmp(k, "use_learned_value") == 0) s_weights.use_learned_value = (val >= 0.5) ? 1 : 0;
+            else if (strcmp(k, "value_blend") == 0) s_weights.value_blend = val;
+            else if (strcmp(k, "v_bias") == 0) s_weights.v_bias = val;
+            else if (strncmp(k, "v_w", 3) == 0) {
+                int idx = atoi(k + 3);
+                if (idx >= 0 && idx < N39_NUM_FEATURES) s_weights.v_w[idx] = val;
+            }
+            else if (strcmp(k, "decl_fort_mil") == 0) s_weights.decl_fort_mil = val;
+            else if (strcmp(k, "decl_stockade_mil") == 0) s_weights.decl_stockade_mil = val;
+            else if (strcmp(k, "decl_open_mil") == 0) s_weights.decl_open_mil = val;
+            else if (strcmp(k, "decl_late_year") == 0) s_weights.decl_late_year = val;
+            else if (strcmp(k, "decl_late_mil") == 0) s_weights.decl_late_mil = val;
+            else if (strcmp(k, "decl_force_year") == 0) s_weights.decl_force_year = val;
+            else if (strcmp(k, "art_target") == 0) s_weights.art_target = val;
+            else if (strcmp(k, "recruit_max_cost") == 0) s_weights.recruit_max_cost = val;
+            else if (strcmp(k, "rush_buy_gold") == 0) s_weights.rush_buy_gold = val;
+            else if (strcmp(k, "rush_buy_min_art") == 0) s_weights.rush_buy_min_art = val;
+            else if (strcmp(k, "th_pop2_thresh") == 0) s_weights.th_pop2_thresh = val;
+            else if (strcmp(k, "th_pop3_thresh") == 0) s_weights.th_pop3_thresh = val;
+            else if (strcmp(k, "eu_stock_thresh") == 0) s_weights.eu_stock_thresh = val;
+            else if (strcmp(k, "war_sortie_mil") == 0) s_weights.war_sortie_mil = val;
+            else if (strcmp(k, "war_hunt_mil") == 0) s_weights.war_hunt_mil = val;
+            else if (strcmp(k, "turn_penalty") == 0) s_weights.turn_penalty = val;
+        }
+    }
+    fclose(fp);
+    s_weights.loaded = 1;
+    return 0;
+}
+
+int native39_set_telemetry_path(const char *path) {
+    if (s_telemetry_fp) {
+        fclose(s_telemetry_fp);
+        s_telemetry_fp = NULL;
+    }
+    s_telemetry_last_turn = -99;
+    if (!path || !path[0]) return 0;
+    s_telemetry_fp = fopen(path, "w");
+    return s_telemetry_fp ? 0 : -1;
+}
+
+void n39_extract_features(int nation, double out_f[N39_NUM_FEATURES]) {
+    uint16_t turn = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
+    uint16_t unit_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    uint16_t col_count = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+    uint16_t rebel_pct = n39_rd16(g_dos_ds + DS_REBEL_PCT);
+    int16_t king_nation = n39_rd16s(g_dos_ds + DS_KING_NATION);
+    int indep_war = ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x01u) != 0u);
+    const uint8_t *nat_rec = g_dos_ds + DS_NATIONS_BASE + (uint32_t)nation * NATION_STRIDE;
+    int32_t gold = n39_rd32s(nat_rec + 0x2Au);
+    int fathers = (int)nat_rec[0x14u];
+    uint8_t eu_xy = (uint8_t)(nation - 20);
+    int total_pop = 0, my_cols = 0, fort_cnt = 0, stockade_cnt = 0;
+    int th_workers = 0, carp_workers = 0;
+    int my_mil = 0, my_art = 0, my_ships = 0, at_col_mil = 0;
+    int enemies_near_cols = 0, ref_map_units = 0, ref_reserves = 0;
+    int col_xs[50], col_ys[50];
+    int i, ci;
+
+    if (col_count > 50u) col_count = 50u;
+    for (ci = 0; ci < (int)col_count; ++ci) {
+        const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci * COLONY_STRIDE;
+        int pop = (int8_t)c[0x1F];
+        if (pop > 0 && (int)c[0x1A] == nation) {
+            int w;
+            col_xs[my_cols] = (int)c[0x00];
+            col_ys[my_cols] = (int)c[0x01];
+            my_cols++;
+            total_pop += pop;
+            if ((c[0x84u] & 0x06u) != 0u) fort_cnt++;
+            else if ((c[0x84u] & 0x01u) != 0u) stockade_cnt++;
+            for (w = 0; w < pop && w < 32; ++w) {
+                if (c[0x20u + (uint32_t)w] == 17u) th_workers++;
+                else if (c[0x20u + (uint32_t)w] == 13u) carp_workers++;
+            }
+        }
+    }
+
+    if (unit_count > 300u) unit_count = 300u;
+    for (i = 0; i < (int)unit_count; ++i) {
+        const uint8_t *u = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+        int uo = (int)(u[3] & 0x0Fu);
+        if (uo == nation) {
+            if (n39_is_ship_type(u[2])) {
+                my_ships++;
+            } else if (n39_is_military_type(u[2]) && (u[0] != eu_xy || u[1] != eu_xy)) {
+                my_mil++;
+                if (u[2] == 11u) my_art++;
+                for (ci = 0; ci < my_cols; ++ci) {
+                    if ((int)u[0] == col_xs[ci] && (int)u[1] == col_ys[ci]) {
+                        at_col_mil++;
+                        break;
+                    }
+                }
+            }
+        } else if (n39_is_hostile_unit(u, nation, indep_war, king_nation)) {
+            int ux = (int)u[0], uy = (int)u[1];
+            for (ci = 0; ci < my_cols; ++ci) {
+                int dx = abs(ux - col_xs[ci]);
+                int dy = abs(uy - col_ys[ci]);
+                if ((dx > dy ? dx : dy) <= 4) {
+                    enemies_near_cols++;
+                    break;
+                }
+            }
+            if (indep_war && king_nation >= 0 && uo == (int)king_nation && !n39_is_ship_type(u[2])) {
+                ref_map_units++;
+            }
+        }
+    }
+
+    ref_reserves = (int)n39_rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
+                   (int)n39_rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
+                   (int)n39_rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+    if (ref_reserves < 0) ref_reserves = 0;
+
+    out_f[0]  = (double)turn / 300.0;
+    out_f[1]  = (double)total_pop / 20.0;
+    out_f[2]  = (double)my_cols / 5.0;
+    out_f[3]  = (double)my_mil / 16.0;
+    out_f[4]  = (double)my_art / 12.0;
+    out_f[5]  = (double)fathers / 12.0;
+    out_f[6]  = (double)rebel_pct / 100.0;
+    out_f[7]  = (double)gold / 5000.0;
+    out_f[8]  = (double)fort_cnt / 3.0;
+    out_f[9]  = (double)stockade_cnt / 3.0;
+    out_f[10] = (double)enemies_near_cols / 10.0;
+    out_f[11] = (double)ref_reserves / 30.0;
+    out_f[12] = (double)ref_map_units / 15.0;
+    out_f[13] = indep_war ? 1.0 : 0.0;
+    out_f[14] = (double)th_workers / 6.0;
+    out_f[15] = (double)carp_workers / 4.0;
+    out_f[16] = ((double)th_workers * (1.0 + (double)rebel_pct / 100.0)) / 10.0;
+    out_f[17] = (double)my_ships / 4.0;
+    out_f[18] = (double)at_col_mil / 12.0;
+    out_f[19] = (ref_reserves + ref_map_units > 0)
+                    ? ((double)my_mil / (double)(ref_reserves + ref_map_units))
+                    : ((double)my_mil / 12.0);
+}
+
+void n39_telemetry_maybe_log(int nation, uint16_t turn, uint16_t year) {
+    double f[N39_NUM_FEATURES];
+    int i;
+    if (!s_telemetry_fp || s_mcts_in_child) return;
+    if ((int)turn < s_telemetry_last_turn + 8) return;
+    s_telemetry_last_turn = (int)turn;
+    n39_extract_features(nation, f);
+    fprintf(s_telemetry_fp, "S %u %u", (unsigned)turn, (unsigned)year);
+    for (i = 0; i < N39_NUM_FEATURES; ++i) {
+        fprintf(s_telemetry_fp, " %.5f", f[i]);
+    }
+    fprintf(s_telemetry_fp, "\n");
+}
+
+void native39_telemetry_finish(void) {
+    if (!s_telemetry_fp || s_mcts_in_child) return;
+    {
+        int nation = n39_human_nation();
+        uint16_t year = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Au);
+        uint16_t turn = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
+        int won = (n39_rd16(g_dos_ds + DS_INDEP_PENDING) != 0u) ||
+                  ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x08u) != 0u);
+        double f[N39_NUM_FEATURES];
+        int i;
+        n39_extract_features(nation, f);
+        fprintf(s_telemetry_fp, "T %u %u %d", (unsigned)turn, (unsigned)year, won ? 1 : 0);
+        for (i = 0; i < N39_NUM_FEATURES; ++i) {
+            fprintf(s_telemetry_fp, " %.5f", f[i]);
+        }
+        fprintf(s_telemetry_fp, "\n");
+        fflush(s_telemetry_fp);
+        fclose(s_telemetry_fp);
+        s_telemetry_fp = NULL;
+    }
+}
+
 /* ── Public Configuration & Query API ───────────────────────────────────── */
 void native39_mcts_configure(int enabled, int horizon_turns, int rollouts) {
     s_mcts_enabled = enabled ? 1 : 0;
@@ -202,7 +441,7 @@ static MctsRolloutResult mcts_evaluate_leaf(int nation) {
     if (ref_reserves < 0) ref_reserves = 0;
 
     if (indep_win) {
-        score += 100000.0;
+        score += 100000.0 - 100.0 * (double)turn;
         r.terminal = 1;
     } else if (endgame_active == 0u) {
         score -= 50000.0;
@@ -227,6 +466,27 @@ static MctsRolloutResult mcts_evaluate_leaf(int nation) {
         score += 8800.0 - 400.0 * (double)ref_reserves - 450.0 * (double)ref_map_units;
     } else {
         score += 8800.0 - 400.0 * (double)ref_reserves;
+    }
+    if (s_weights.turn_penalty > 0.0) {
+        score -= s_weights.turn_penalty * (double)turn;
+    }
+
+    /* When Expert-Iteration learned value weights V_theta(phi(s)) are loaded,
+     * blend the learned win-speed predictor with the non-terminal base score
+     * (keeping exact terminal win/loss ordering intact!). */
+    if (s_weights.use_learned_value && r.terminal == 0) {
+        double f[N39_NUM_FEATURES];
+        double v_pred = s_weights.v_bias;
+        double blend = s_weights.value_blend;
+        int fi;
+        if (blend < 0.0) blend = 0.0;
+        if (blend > 1.0) blend = 1.0;
+        n39_extract_features(nation, f);
+        for (fi = 0; fi < N39_NUM_FEATURES; ++fi) {
+            v_pred += s_weights.v_w[fi] * f[fi];
+        }
+        /* Scale V_theta (target in ~[-250..+850]) into leaf score units (*10.0) */
+        score = (1.0 - blend) * score + blend * (v_pred * 10.0);
     }
 
     r.score = score;
@@ -484,6 +744,11 @@ static int mcts_run_parallel_branch(
 
                 /* Isolate child from parent recording, DOS file offsets, and disk writes */
                 dos_hal_disable_recording_in_child();
+                if (s_telemetry_fp) {
+                    int tfd = fileno(s_telemetry_fp);
+                    if (tfd >= 0) close(tfd);
+                    s_telemetry_fp = NULL;
+                }
                 dos_hal_set_child_exit_hook(mcts_child_exit_hook);
                 signal(SIGALRM, mcts_child_alarm_handler);
                 alarm(15);

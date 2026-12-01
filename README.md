@@ -46,6 +46,12 @@ make native39 EXTRA_CFLAGS="-DCOL_PATCH_ALL"
 # Run multi-core POSIX fork() Fair Monte Carlo Lookahead headless (records a pure UI-legal replay tape you can watch live!)
 ./out/colonize_native39 --headless --no-audio --data-dir /path/to/colonization/assets --seed 1492 --lookahead --lookahead-horizon 30 --lookahead-rollouts 4 --record-keys /tmp/mcts_run.keys
 
+# Run Recursive Self-Improvement (CEM policy evolution + 20-feature Ridge value distillation across train & held-out seeds)
+python3 tools/self_improve.py --generations 4 --pop 8 --workers 12
+# Play or run lookahead with the learned weights (tapes/learned_weights.txt):
+./out/colonize_native39 --seed 1492 --weights tapes/learned_weights.txt --autoplay --fast-ai --speed 8
+./out/colonize_native39 --seed 1492 --keys-file tapes/native39_learned_mcts_1492.keys --speed 12 --key-delay 10 --fast-ai
+
 # Watch the headless full-game autoplayer win Independence Victory from 1492 -> 1653 with bit-exact replay!
 make autoplayer
 ./out/autoplayer --mode=native --seed=1492 --steps=7000 --fuzz=0 --record-tape=/tmp/victory.tape

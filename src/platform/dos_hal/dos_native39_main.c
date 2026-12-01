@@ -19,6 +19,35 @@
 #include <string.h>
 
 static const char *s_alarm_screenshot = NULL;
+static int s_session_summary_printed = 0;
+
+static void print_session_summary_once(void) {
+    uint16_t yr, tr, ip, cc;
+    uint8_t gf;
+    int nation = 0, ci, cols = 0, pop = 0;
+    if (s_session_summary_printed || dos_hal_is_rollout_child()) return;
+    s_session_summary_printed = 1;
+    yr = (uint16_t)(g_dos_ds[0x538Au] | ((uint16_t)g_dos_ds[0x538Bu] << 8));
+    tr = (uint16_t)(g_dos_ds[0x538Eu] | ((uint16_t)g_dos_ds[0x538Fu] << 8));
+    ip = (uint16_t)(g_dos_ds[0x0104u] | ((uint16_t)g_dos_ds[0x0105u] << 8));
+    gf = g_dos_ds[0x5382u];
+    cc = (uint16_t)(g_dos_ds[0x539Eu] | ((uint16_t)g_dos_ds[0x539Fu] << 8));
+    for (ci = 0; ci < 4; ++ci) {
+        if (g_dos_ds[0x540Eu + (uint32_t)ci * 52u + 0x31u] == 0) { nation = ci; break; }
+    }
+    if (cc > 50u) cc = 50u;
+    for (ci = 0; ci < (int)cc; ++ci) {
+        const uint8_t *c = g_dos_ds + 0x5D46u + (uint32_t)ci * 202u;
+        if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) {
+            cols++;
+            pop += (int8_t)c[0x1F];
+        }
+    }
+    native39_telemetry_finish();
+    fprintf(stderr, "[native39] Session finished: Yr=%u (T%u) IndepWon=%d Col=%d Pop=%d FF=%u\n",
+            (unsigned)yr, (unsigned)tr, (ip != 0u || (gf & 0x08u) != 0u) ? 1 : 0,
+            cols, pop, (unsigned)g_dos_ds[0x8808u + (uint32_t)nation * 316u + 0x14u]);
+}
 
 static void crash_handler(int sig) {
     void *frames[32];
@@ -85,10 +114,13 @@ int main(int argc, char **argv) {
     const char *record_keys = NULL;
     const char *snap_dir = NULL;
     const char *snap_at = NULL;
+    const char *weights_file = NULL;
+    const char *telemetry_file = NULL;
     char *keys_file_buf = NULL;
     const char *mode = NULL;
     char auto_dir_buf[512];
     int timeout_sec = 0;
+    int max_turns = 0;
     int key_delay_ms = -1;
     int sim_speed = 0;
     int fast_ai = 0;
@@ -119,6 +151,9 @@ int main(int argc, char **argv) {
                     "  --lookahead          Enable fair multi-core POSIX fork() Monte Carlo lookahead (requires --headless --no-audio)\n"
                     "  --lookahead-horizon H  Lookahead rollout horizon in turns (default 25)\n"
                     "  --lookahead-rollouts R Independent re-seeded rollouts per candidate (default 3)\n"
+                    "  --weights FILE       Load policy & learned MCTS value weights (key=value)\n"
+                    "  --telemetry FILE     Log per-turn 20-feature state snapshots & outcome to FILE\n"
+                    "  --max-turns N        Stop cleanly after N game turns (for fast benchmark sweeps)\n"
                     "  --keys-file FILE     Replay a recorded key/mouse input tape live or headless\n"
                     "  --keys CSV           Inject inline comma-separated keys/clicks\n"
                     "  --record-keys FILE   Record all live/autoplay BIOS keys & mouse clicks to FILE\n"
@@ -158,6 +193,9 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--lookahead") == 0) { lookahead = 1; autoplay = 1; }
         else if (strcmp(argv[i], "--lookahead-horizon") == 0 && i + 1 < argc) lookahead_horizon = atoi(argv[++i]);
         else if (strcmp(argv[i], "--lookahead-rollouts") == 0 && i + 1 < argc) lookahead_rollouts = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--weights") == 0 && i + 1 < argc) weights_file = argv[++i];
+        else if (strcmp(argv[i], "--telemetry") == 0 && i + 1 < argc) telemetry_file = argv[++i];
+        else if (strcmp(argv[i], "--max-turns") == 0 && i + 1 < argc) max_turns = atoi(argv[++i]);
         else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) timeout_sec = atoi(argv[++i]);
         else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             headless_seed = (uint32_t)strtoul(argv[++i], NULL, 0);
@@ -189,6 +227,19 @@ int main(int argc, char **argv) {
         }
     }
     if (autoplay) dos_hal_set_autoplay(1);
+    if (weights_file) {
+        if (native39_load_weights(weights_file) != 0) {
+            fprintf(stderr, "[native39] failed to load --weights: %s\n", weights_file);
+            return 2;
+        }
+    }
+    if (telemetry_file) {
+        if (native39_set_telemetry_path(telemetry_file) != 0) {
+            fprintf(stderr, "[native39] failed to open --telemetry: %s\n", telemetry_file);
+            return 2;
+        }
+    }
+    if (max_turns > 0) native39_set_max_turns(max_turns);
     if (snap_dir && snap_at) dos_hal_set_snap_events(snap_dir, snap_at);
     if (record_keys) {
         if (dos_hal_set_record_keys(record_keys) != 0) {
@@ -278,30 +329,10 @@ int main(int argc, char **argv) {
             return 2;
         }
         fprintf(stderr, "[native39] Booting REAL 1994 ovl_25 ov25_program_start()...\n");
+        atexit(print_session_summary_once);
         ov25_program_start(1, game_argv);
         if (dos_hal_is_rollout_child()) _exit(0);
-        {
-            uint16_t yr = (uint16_t)(g_dos_ds[0x538Au] | ((uint16_t)g_dos_ds[0x538Bu] << 8));
-            uint16_t tr = (uint16_t)(g_dos_ds[0x538Eu] | ((uint16_t)g_dos_ds[0x538Fu] << 8));
-            uint16_t ip = (uint16_t)(g_dos_ds[0x0104u] | ((uint16_t)g_dos_ds[0x0105u] << 8));
-            uint8_t gf = g_dos_ds[0x5382u];
-            uint16_t cc = (uint16_t)(g_dos_ds[0x539Eu] | ((uint16_t)g_dos_ds[0x539Fu] << 8));
-            int nation = 0, ci, cols = 0, pop = 0;
-            for (ci = 0; ci < 4; ++ci) {
-                if (g_dos_ds[0x540Eu + (uint32_t)ci * 52u + 0x31u] == 0) { nation = ci; break; }
-            }
-            if (cc > 50u) cc = 50u;
-            for (ci = 0; ci < (int)cc; ++ci) {
-                const uint8_t *c = g_dos_ds + 0x5D46u + (uint32_t)ci * 202u;
-                if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) {
-                    cols++;
-                    pop += (int8_t)c[0x1F];
-                }
-            }
-            fprintf(stderr, "[native39] Session finished: Yr=%u (T%u) IndepWon=%d Col=%d Pop=%d FF=%u\n",
-                    (unsigned)yr, (unsigned)tr, (ip != 0u || (gf & 0x08u) != 0u) ? 1 : 0,
-                    cols, pop, (unsigned)g_dos_ds[0x8808u + (uint32_t)nation * 316u + 0x14u]);
-        }
+        print_session_summary_once();
         if (screenshot) dos_hal_save_ppm(screenshot);
     }
 
