@@ -1129,6 +1129,18 @@ static int hal_effective_key_delay_ms(void) {
     return s_headless ? 0 : 35;
 }
 
+static void hal_wait_live_key_delay(void) {
+    int delay;
+    if (s_headless) return;
+    delay = hal_effective_key_delay_ms();
+    if (delay <= 0 || s_last_inject_ms == 0) return;
+    while (!s_script_paused && (int)(dos_sdl_ms() - s_last_inject_ms) < delay) {
+        hal_pump_live_input();
+        if (s_peeked_valid || s_script_paused) break;
+        dos_sdl_delay(1);
+    }
+}
+
 static int hal_try_enqueue_autoplay(void) {
     int kind = 0;
     uint16_t k = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
@@ -1139,14 +1151,8 @@ static int hal_try_enqueue_autoplay(void) {
         s_script_cooldown--;
         return 0;
     }
-    if (!s_headless) {
-        int delay = hal_effective_key_delay_ms();
-        uint32_t now = dos_sdl_ms();
-        if (delay > 0 && s_last_inject_ms != 0 && (int)(now - s_last_inject_ms) < delay) {
-            dos_sdl_delay(1);
-            return 0;
-        }
-    }
+    hal_wait_live_key_delay();
+    if (s_script_paused || s_peeked_valid) return 0;
     if (!native39_autoplay_decide_event(&kind, &k, &x1, &y1, &x2, &y2)) {
         return 0;
     }
@@ -1175,14 +1181,6 @@ static int hal_key_ready(void) {
                 s_script_cooldown--;
                 return 0;
             }
-            if (!s_headless) {
-                int delay = hal_effective_key_delay_ms();
-                uint32_t now = dos_sdl_ms();
-                if (delay > 0 && s_last_inject_ms != 0 && (int)(now - s_last_inject_ms) < delay) {
-                    dos_sdl_delay(1);
-                    return 0;
-                }
-            }
             if (s_script_events[s_script_pos].kind != 0) {
                 /* Arm scripted mouse event only once game reaches key/event poll loop */
                 s_mouse_armed = 1;
@@ -1195,6 +1193,8 @@ static int hal_key_ready(void) {
                 }
                 return 0;
             }
+            hal_wait_live_key_delay();
+            if (s_script_paused) return s_peeked_valid ? 1 : 0;
             s_script_idle_polls = 0;
             return 1;
         }
@@ -1253,7 +1253,7 @@ static uint16_t hal_read_key(void) {
             uint16_t k;
             hal_maybe_snap_event(s_script_pos);
             k = s_script_events[s_script_pos++].key;
-            s_script_cooldown = s_headless ? 2000 : 120;
+            s_script_cooldown = (s_headless || s_seed_explicit) ? 2000 : 120;
             if (!s_headless) s_last_inject_ms = dos_sdl_ms();
             record_bios_key(k);
             if (!s_script_quiet) {
@@ -1467,6 +1467,17 @@ void dos_hal_pump_vsync_timer(void) {
         exit(0);
     }
     dos_hal_present_vga();
+    if (s_seed_explicit && (s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
+        /* Keep exact headless timer step cadence during seeded live replay so replays never drift */
+        static uint32_t s_det_pumps = 0;
+        uint32_t spd = hal_sim_speed();
+        wr32(g_dos_ds + 0x8338u, raw + 16u);
+        wr32(g_dos_ds + 0x92E8u, game + 2u);
+        if ((++s_det_pumps % (spd > 0u ? spd : 1u)) == 0u) {
+            dos_sdl_delay(1);
+        }
+        return;
+    }
     {
         uint32_t now = dos_sdl_ms();
         uint32_t dt;
@@ -1506,15 +1517,12 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
         int have_mouse_ev = (s_script_pos < s_script_count && s_script_cooldown == 0 &&
                              s_script_events[s_script_pos].kind != 0 &&
                              (s_mouse_phase > 0 || s_mouse_armed));
+        if (have_mouse_ev && !s_headless && s_mouse_phase == 0) {
+            hal_wait_live_key_delay();
+            if (s_script_paused) have_mouse_ev = 0;
+        }
         if (have_mouse_ev && s_mouse_phase == 0) {
             hal_maybe_snap_event(s_script_pos);
-        }
-        if (have_mouse_ev && !s_headless && s_mouse_phase == 0) {
-            int delay = hal_effective_key_delay_ms();
-            uint32_t now = dos_sdl_ms();
-            if (delay > 0 && s_last_inject_ms != 0 && (int)(now - s_last_inject_ms) < delay) {
-                have_mouse_ev = 0;
-            }
         }
         if (have_mouse_ev) {
             const ScriptEvent *e = &s_script_events[s_script_pos];
@@ -1542,7 +1550,7 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                     s_script_pos++;
                     s_mouse_phase = 0;
                     s_mouse_armed = 0;
-                    s_script_cooldown = s_headless ? 1500 : 120;
+                    s_script_cooldown = (s_headless || s_seed_explicit) ? 1500 : 120;
                     if (!s_headless) s_last_inject_ms = dos_sdl_ms();
                 }
             } else {
@@ -1574,7 +1582,7 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
                     s_script_pos++;
                     s_mouse_phase = 0;
                     s_mouse_armed = 0;
-                    s_script_cooldown = s_headless ? 1500 : 120;
+                    s_script_cooldown = (s_headless || s_seed_explicit) ? 1500 : 120;
                     if (!s_headless) s_last_inject_ms = dos_sdl_ms();
                 }
             }
@@ -1592,12 +1600,24 @@ void seg003_mouse_query_driver(uint16_t *out_buttons, uint16_t *out_x, uint16_t 
             if (out_y) *out_y = s_script_mouse_y;
             return;
         }
-        if (s_headless) {
-            if (out_buttons) *out_buttons = 0;
-            if (out_x) *out_x = (uint16_t)(s_script_mouse_x * 2u);
-            if (out_y) *out_y = s_script_mouse_y;
-            return;
+        if (!s_headless) {
+            /* During active replay/autoplay, only allow a live mouse click for manual takeover;
+             * keep pointer coordinates deterministic so host cursor hover cannot alter game state. */
+            dos_sdl_get_mouse(&ms);
+            if (ms.clicked) {
+                s_script_paused = 1;
+                fprintf(stderr, "[native39] Manual mouse takeover (press F12 to resume)\n");
+                hal_update_window_title(1);
+                if (out_buttons) *out_buttons = ms.buttons;
+                if (out_x) *out_x = (uint16_t)(ms.x * 2u);
+                if (out_y) *out_y = ms.y;
+                return;
+            }
         }
+        if (out_buttons) *out_buttons = 0;
+        if (out_x) *out_x = (uint16_t)(s_script_mouse_x * 2u);
+        if (out_y) *out_y = s_script_mouse_y;
+        return;
     }
     dos_sdl_get_mouse(&ms);
     if (s_record_fp && ms.clicked) {
