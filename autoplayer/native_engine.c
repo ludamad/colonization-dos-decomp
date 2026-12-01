@@ -258,20 +258,29 @@ static int16_t score_colony_site(uint8_t nation, int16_t x, int16_t y) {
   /* Prefer coastal ports (+20) so our ships can directly export goods & deliver Tools/Troops,
    * and so losing 1 port never triggers instant ovl_03 coastal-loss defeat! */
   if (tile_has_adjacent_ocean(x, y)) score = (int16_t)(score + 20);
-  /* Prefer sites with adjacent forest (terrain 8..23, +12 each up to 3) for Lumber/Forts! */
+  /* Prefer sites with adjacent forest (terrain 8..23) for Lumber/Forts + land tiles for growth!
+   * Penalize treeless sites (-28 if forests == 0) so we never trap a colony at 0 lumber/hammers! */
   {
-    int d, forests = 0;
-    for (d = 0; d < 8 && forests < 3; ++d) {
+    int d, forests = 0, land_adj = 0, ore_adj = 0;
+    for (d = 0; d < 8; ++d) {
       int16_t ax = (int16_t)(x + x_offsets[d]);
       int16_t ay = (int16_t)(y + y_offsets[d]);
-      if (check_bounds_2d((uint8_t)ax, (uint8_t)ay) != 0) {
+      if (check_bounds_2d((uint8_t)ax, (uint8_t)ay) != 0 &&
+          check_tile_is_ocean((uint8_t)ax, (uint8_t)ay) == 0) {
         int16_t at = get_terrain_type_ex((uint8_t)ax, (uint8_t)ay);
-        if (at >= 8 && at < 24) {
-          score = (int16_t)(score + 12);
+        ++land_adj;
+        if (at >= 8 && at < 24 && forests < 3) {
+          score = (int16_t)(score + 14);
           ++forests;
+        }
+        if ((at == 27 || at == 28 || at == 1 || at == 7) && ore_adj < 2) {
+          score = (int16_t)(score + 6);
+          ++ore_adj;
         }
       }
     }
+    if (forests == 0) score = (int16_t)(score - 28);
+    if (land_adj <= 1) score = (int16_t)(score - 15);
   }
   (void)nation;
   return score;
@@ -550,7 +559,10 @@ static void colony_optimize_workers(int16_t col_idx) {
   int assigned_statesmen = 0;
   int has_armory;
   int has_docks;
+  int has_fort;
   int pre_war = ((game_options_low & 0x01U) == 0U);
+  int16_t col_reb_now;
+  uint16_t ui_mil, mil_cnt = 0;
   uint16_t boyc = (Colony[col_idx].nation < 4U) ? Nation[Colony[col_idx].nation].boycott_bitmap : 0U;
   uint8_t tile_used[8];
 
@@ -560,6 +572,13 @@ static void colony_optimize_workers(int16_t col_idx) {
 
   has_armory = (get_colony_flag_bit_cur(BUILDING_ARMORY) != 0);
   has_docks  = (get_colony_flag_bit_cur(BUILDING_DOCKS) != 0);
+  has_fort   = (get_colony_flag_bit_cur(BUILDING_FORT) != 0);
+  col_reb_now = calc_colony_rebel_percent();
+  for (ui_mil = 0; ui_mil < unit_count; ++ui_mil) {
+    if ((Unit[ui_mil].owner & 0x0FU) == Colony[col_idx].nation && is_land_combat(Unit[ui_mil].type)) {
+      ++mil_cnt;
+    }
+  }
   for (i = 0; i < 8; ++i) tile_used[i] = 0;
   for (i = 0; i < 20; ++i) Colony[col_idx].tiles[i] = -1;
 
@@ -592,6 +611,27 @@ static void colony_optimize_workers(int16_t col_idx) {
         Colony[col_idx].occupation[i] = best_is_fish ? ASSIGN_FISHING : OCC_FARMING;
         Colony[col_idx].tiles[best_d] = (int8_t)i;
         ++assigned_farmers;
+        continue;
+      }
+    }
+
+    /* 1b. Revolutionary Liberty Bell Priority!
+     *     Once a colony has its Fort AND viable economy/defense (pop >= 4 and either
+     *     mil_cnt >= 6 or year >= 1660), dedicate 1-3 Town Hall Statesmen after food
+     *     so Artillery production NEVER starves Liberty Bells & Sons of Liberty! */
+    if ((pop >= 4 && (has_fort || mil_cnt >= 14U) && (mil_cnt >= 6U || year >= 1660U)) ||
+        (!pre_war && pop >= 3)) {
+      int urgent_statesmen = 0;
+      if (!pre_war && col_reb_now < 90) {
+        urgent_statesmen = (pop >= 6) ? 2 : 1;
+      } else if (col_reb_now < 65) {
+        urgent_statesmen = (mil_cnt >= 18U && pop >= 6) ? 3 : ((pop >= 5) ? 2 : 1);
+      } else if (col_reb_now < 80) {
+        urgent_statesmen = 1;
+      }
+      if (assigned_statesmen < urgent_statesmen) {
+        Colony[col_idx].occupation[i] = ASSIGN_STATESMANSHIP;
+        ++assigned_statesmen;
         continue;
       }
     }
@@ -674,9 +714,9 @@ static void colony_optimize_workers(int16_t col_idx) {
     }
 
     /* 3. Primary Carpenter (skip if already >= 220 hammers banked waiting on Tools,
-     *    or if pop <= 2 with no lumber so the 2nd colonist produces Liberty Bells!) */
+     *    or if colony has < 3 lumber so a Lumberjack gets assigned first to feed wood!) */
     if (assigned_carpenter == 0 &&
-        (pop >= 3 || Colony[col_idx].stock[CARGO_LUMBER] >= 3) &&
+        Colony[col_idx].stock[CARGO_LUMBER] >= 3 &&
         !(Colony[col_idx].hammers >= 220 && Colony[col_idx].stock[CARGO_TOOLS] < 40)) {
       Colony[col_idx].occupation[i] = ASSIGN_CARPENTRY;
       ++assigned_carpenter;
@@ -1349,6 +1389,20 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
   }
 
   for (d = 0; d < 8; ++d) out->dir_move_score[d] = -1000;
+  out->dir_to_nearest_land = -1;
+
+  /* Count free Crosses immigrants waiting on the Europe dock (visible in Europe Advisor) */
+  {
+    uint8_t eur_coord = (uint8_t)(236U + (eng->player_nation & 3U));
+    for (i = 0; i < unit_count; ++i) {
+      if ((Unit[i].owner & 0x0FU) == eng->player_nation &&
+          !is_ship(Unit[i].type) &&
+          Unit[i].x == eur_coord && Unit[i].y == eur_coord &&
+          Unit[i].order == 0U) {
+        if (out->europe_dock_waiting < 255U) ++out->europe_dock_waiting;
+      }
+    }
+  }
 
   u = eng->selected_unit;
   if (u < 0 || u >= (int16_t)unit_count) {
@@ -1435,6 +1489,7 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
       int c;
       uint16_t ui;
       out->unit_in_colony = 1;
+      out->colony_pop = Colony[col].population;
       for (ui = 0; ui < unit_count; ++ui) {
         if ((Unit[ui].owner & 0x0FU) == eng->player_nation &&
             Unit[ui].x == Colony[col].x && Unit[ui].y == Colony[col].y &&
@@ -1468,7 +1523,7 @@ void native_engine_observe(const NativeEngine *eng, ColObservation *out) {
           Colony[col].stock[CARGO_HORSES] >= 50) {
         out->colony_can_arm = 1;
       }
-      if (Unit[u].type == TR_UNIT_FREE_COLONIST && Colony[col].population < 7) {
+      if (Unit[u].type == TR_UNIT_FREE_COLONIST && Colony[col].population < 9) {
         out->colony_needs_worker = 1;
       }
     }
@@ -1931,10 +1986,22 @@ int native_engine_apply_input(NativeEngine *eng, const ColInputEvent *ev) {
             int32_t art_cost = 500 + (int32_t)Nation[eng->player_nation & 3U].artillery_purchased * 100;
             int32_t tools_cost = 100L * (int32_t)(cargo_price_bytes[eng->player_nation & 3U][CARGO_TOOLS] + 2U);
             int32_t gold = tr_get_nation_treasury(eng->player_nation);
+            uint8_t eur_coord = (uint8_t)(236U + (eng->player_nation & 3U));
+            int dock_waiting = 0;
+            uint16_t di;
+            for (di = 0; di < unit_count; ++di) {
+              if ((Unit[di].owner & 0x0FU) == eng->player_nation &&
+                  !is_ship(Unit[di].type) &&
+                  Unit[di].x == eur_coord && Unit[di].y == eur_coord &&
+                  Unit[di].order == 0U) {
+                dock_waiting = 1;
+                break;
+              }
+            }
             if (u < (int16_t)unit_count && get_terrain_type_ex((uint8_t)nx, (uint8_t)ny) == 26 &&
                 count_owned_colonies(eng->player_nation) > 0 &&
                 !ship_has_import_cargo(u) &&
-                (Unit[u].holds_occupied > 0 || gold >= art_cost || gold >= tools_cost)) {
+                (Unit[u].holds_occupied > 0 || gold >= art_cost || gold >= tools_cost || dock_waiting)) {
               active_unit = u;
               depart_for_europe(); /* REAL ovl_08::depart_for_europe()! */
               eng->unit_acted[u] = 1;

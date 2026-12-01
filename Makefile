@@ -17,8 +17,9 @@ COMMON_CFLAGS := -std=c99 -O1 -g -fno-common -Wall -Wextra \
 
 SANITIZE_FLAGS ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 TEST_PROFILE ?= san
-TEST_CFLAGS := $(COMMON_CFLAGS) $(SANITIZE_FLAGS)
-OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS)
+EXTRA_CFLAGS ?=
+TEST_CFLAGS := $(COMMON_CFLAGS) $(SANITIZE_FLAGS) $(EXTRA_CFLAGS)
+OBJ_CFLAGS := -std=c99 -O2 -Isrc/overlays $(COMP_WARN_FLAGS) $(EXTRA_CFLAGS)
 
 ALL_C_MODULES := $(sort $(wildcard src/overlays/ovl_*.c) $(wildcard src/resident/seg*.c))
 ALL_OBJS := $(patsubst src/%.c,out/obj/%.o,$(ALL_C_MODULES))
@@ -161,6 +162,10 @@ test: $(AUTOPLAYER_OBJS)
 # Also verify -O2 optimized build (without sanitizers)
 test-release:
 	@$(MAKE) test TEST_PROFILE=rel SANITIZE_FLAGS="-O2"
+
+# Verify toggleable bugfix patch suite (-DCOL_PATCH_ALL) under ASan + UBSan
+test-patched:
+	@$(MAKE) test TEST_PROFILE=patched EXTRA_CFLAGS="-DCOL_PATCH_ALL"
 
 # Run standalone CASM x86-16 compiler test suite (Node >= 22.6 + NASM)
 casm-test:

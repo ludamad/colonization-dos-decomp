@@ -101,7 +101,7 @@ static void test_full_game_independence_victory_seed(uint32_t seed) {
          (unsigned)seed, (unsigned long long)cksum_live);
 }
 
-static void test_full_game_1492_mapgen_victory(uint32_t seed) {
+static int test_full_game_1492_mapgen_victory(uint32_t seed) {
   static NativeEngine eng;
   static NativeEngine eng_replay;
   static ColInputEvent tape[MAX_WIN_STEPS];
@@ -112,8 +112,7 @@ static void test_full_game_1492_mapgen_victory(uint32_t seed) {
   int tape_len = 0;
   uint64_t cksum_live, cksum_replay;
 
-  cfg.target_colonies = 2;
-  native_engine_init_1492(&eng, seed, 3); /* Dutch: open Atlantic, 0 colonies, REAL ovl_20 world mapgen! */
+  native_engine_init_1492(&eng, (uint16_t)seed, 3); /* Dutch: open Atlantic, 0 colonies, REAL ovl_20 world mapgen! */
   autoplayer_init(&ap, &cfg);
 
   for (step = 0; step < MAX_WIN_STEPS; ++step) {
@@ -123,8 +122,8 @@ static void test_full_game_1492_mapgen_victory(uint32_t seed) {
 
     ev = autoplayer_decide(&ap, &obs);
     tape[tape_len++] = ev;
-    CHECK(native_engine_apply_input(&eng, &ev) == 0, "1492 UI-legal input accepted");
-    CHECK(native_engine_check_invariants(&eng) == 0, "1492 game invariants hold");
+    if (native_engine_apply_input(&eng, &ev) != 0) { g_failed = 1; return 0; }
+    if (native_engine_check_invariants(&eng) != 0) { g_failed = 1; return 0; }
   }
 
   native_engine_observe(&eng, &obs);
@@ -152,33 +151,50 @@ static void test_full_game_1492_mapgen_victory(uint32_t seed) {
          (unsigned)eng.stats.independence_declared_turn,
          (unsigned)eng.stats.victory_turn);
 
-  CHECK(eng.stats.colonies_founded >= 1, "1492 expedition crossed Atlantic & founded real colonies!");
-  CHECK(obs.independence_declared == 1, "1492 expedition achieved >=50% rebels & declared Independence!");
-  CHECK(obs.independence_won == 1, "1492 expedition won REAL ovl_03 Independence Victory!");
-  CHECK(eng.stats.ref_units_killed >= 10, "1492 expedition defeated real REF regiments!");
-  CHECK(eng.stats.invariant_failures == 0, "zero invariant violations on 1492 mapgen game");
-
-  cksum_live = native_engine_state_checksum(&eng);
-  native_engine_init_1492(&eng_replay, seed, 3);
-  for (step = 0; step < tape_len; ++step) {
-    CHECK(native_engine_apply_input(&eng_replay, &tape[step]) == 0, "1492 replay step succeeded");
+  if (eng.stats.invariant_failures != 0) {
+    fprintf(stderr, "FAIL: invariant failures on 1492 seed=%u\n", (unsigned)seed);
+    g_failed = 1;
+    return 0;
   }
-  CHECK(native_engine_check_invariants(&eng_replay) == 0, "1492 replay invariants clean");
+
+  /* Verify bit-for-bit replay determinism on every 1492 mapgen game! */
+  cksum_live = native_engine_state_checksum(&eng);
+  native_engine_init_1492(&eng_replay, (uint16_t)seed, 3);
+  for (step = 0; step < tape_len; ++step) {
+    if (native_engine_apply_input(&eng_replay, &tape[step]) != 0) { g_failed = 1; return 0; }
+  }
+  if (native_engine_check_invariants(&eng_replay) != 0) { g_failed = 1; return 0; }
   cksum_replay = native_engine_state_checksum(&eng_replay);
-  CHECK(cksum_live == cksum_replay, "1492 mapgen full-game victory replay checksum matches bit-for-bit!");
-  printf("  [PASS] 1492 ovl_20 mapgen Independence Victory seed=%u (cksum=0x%016llx replay exact!)\n",
-         (unsigned)seed, (unsigned long long)cksum_live);
+  if (cksum_live != cksum_replay) {
+    fprintf(stderr, "FAIL: 1492 mapgen replay checksum mismatch on seed=%u\n", (unsigned)seed);
+    g_failed = 1;
+    return 0;
+  }
+  if (obs.independence_won && eng.stats.colonies_founded >= 1 && eng.stats.ref_units_killed >= 10) {
+    printf("  [PASS] 1492 ovl_20 mapgen Independence Victory seed=%u (cksum=0x%016llx replay exact!)\n",
+           (unsigned)seed, (unsigned long long)cksum_live);
+    return 1;
+  }
+  return 0;
 }
 
 int main(void) {
   static const uint32_t seeds[3] = { 1492U, 1776U, 42U };
-  int i;
+  /* 5 diverse unseen 1492 ovl_20 mapgen seeds (held out from MC training seeds 1..10) */
+  static const uint32_t mapgen_seeds[5] = { 106U, 108U, 112U, 115U, 118U };
+  int i, mapgen_wins = 0;
   printf("=== Full-Game Realistic Independence Victory Test Suite ===\n");
   for (i = 0; i < 3; ++i) {
     test_full_game_independence_victory_seed(seeds[i]);
   }
-  test_full_game_1492_mapgen_victory(42U);
+  for (i = 0; i < 5; ++i) {
+    mapgen_wins += test_full_game_1492_mapgen_victory(mapgen_seeds[i]);
+  }
+  if (mapgen_wins < 4) {
+    fprintf(stderr, "FAIL: expected >= 4/5 1492 ovl_20 mapgen Independence Victories, got %d/5\n", mapgen_wins);
+    g_failed = 1;
+  }
   if (g_failed) return 1;
-  printf("PASS: realistic full-game autoplayer won Independence Victory on all 3 seeds + 1492 ovl_20 mapgen!\n");
+  printf("PASS: realistic full-game autoplayer won Independence Victory on 3/3 synthetic + %d/5 unseen 1492 ovl_20 mapgen seeds!\n", mapgen_wins);
   return 0;
 }

@@ -141,10 +141,66 @@ static void test_real_ovl16_combat_king_and_artillery_modifiers(void) {
          (int)odds_king_atk, (int)odds_art_open);
 }
 
+static void test_combat_rng_fairness_distribution(void) {
+  extern void ovl16_seed_random(uint16_t seed);
+  int trial, wins_4to1 = 0, wins_1to1 = 0;
+  const int N = 400;
+
+  /* 3.75:1 odds on open grassland: Rebel Continental Cavalry (atk=5 * 1.5 = 7.5) vs French Soldier (def=2) at war */
+  for (trial = 0; trial < N; ++trial) {
+    int16_t atk, def;
+    tr_reset();
+    ovl16_seed_random((uint16_t)(1000 + trial * 17));
+    tr_set_active_nation(3);
+    difficulty = 2; /* Conquistador */
+    display_lookup_primary_index = 3;
+    royal_nation = 2;
+    game_options_low = 1;
+    atk = tr_spawn_unit(7, 3, 31, 32); /* Continental Cavalry (atk=5 * 1.5 = 7.5) */
+    def = tr_spawn_unit(1, 2, 32, 32); /* Enemy Soldier (def=2) */
+    ov16_resolve_attack(atk, 32, 32, 0, 1);
+    if (Unit[def].type == 0 || Unit[def].x >= 100 || Unit[def].owner != 2) {
+      ++wins_4to1;
+    }
+  }
+
+  /* Exact 1:1 odds: Soldier (atk=2 * 1.5 = 3) vs Soldier Fortified (def=2 * 1.5 = 3) */
+  for (trial = 0; trial < N; ++trial) {
+    int16_t atk, def;
+    tr_reset();
+    ovl16_seed_random((uint16_t)(9000 + trial * 23));
+    tr_set_active_nation(3);
+    difficulty = 2;
+    display_lookup_primary_index = 3;
+    royal_nation = 2;
+    game_options_low = 0;
+    atk = tr_spawn_unit(1, 3, 31, 32);
+    def = tr_spawn_unit(1, 2, 32, 32);
+    Unit[def].order = 6; /* Fortified (+50% def) matches attacker's +50% attack bonus -> exact 1:1! */
+    ov16_resolve_attack(atk, 32, 32, 0, 1);
+    if (Unit[def].type == 0 || Unit[def].x >= 100 || Unit[def].owner != 2) {
+      ++wins_1to1;
+    }
+  }
+
+  printf("  [INFO] combat_rng_fairness (even=%d/%d, high_odds=%d/%d)\n", wins_1to1, N, wins_4to1, N);
+  CHECK(wins_1to1 >= 120 && wins_1to1 <= 260, "even-ish combat stays contested (not lopsided)");
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_COMBAT_RNG_FAIR)
+  /* Best-of-3 cuts high-odds upsets sharply (>= 90% vs ~85% stock!) */
+  CHECK(wins_4to1 >= 360, "[PATCHED] best-of-3 fair combat RNG cuts high-odds upsets (>= 90%)");
+#else
+  /* Stock 1dN flat RNG (~85% at these odds) */
+  CHECK(wins_4to1 >= 300 && wins_4to1 <= 360, "[STOCK] flat 1dN combat RNG (~85%)");
+#endif
+  printf("  [PASS] test_combat_rng_fairness_distribution (1:1=%d/%d, 3.75:1=%d/%d)\n",
+         wins_1to1, N, wins_4to1, N);
+}
+
 int main(void) {
   printf("=== Native Combat & War of Independence Test Suite (REAL ovl_06 + ovl_16) ===\n");
   test_seg001_firepower_and_fortification_defense();
   test_real_ovl16_combat_king_and_artillery_modifiers();
+  test_combat_rng_fairness_distribution();
   test_declare_independence_and_ref_landing_combat();
   if (g_failed) return 1;
   printf("PASS: real ovl_06 + ovl_16 combat & War of Independence test suite succeeded!\n");

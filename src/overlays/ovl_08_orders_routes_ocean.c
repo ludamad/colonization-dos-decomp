@@ -1451,8 +1451,15 @@ scan_unload_cargo:
   if (cargo_index >= value) goto prepare_loading;
   value = order_route_cargo_at(cargo_index);
   cargo = value;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DOMESTIC_BOYCOTT)
+  if (destination == ROUTE_EUROPE_DESTINATION) {
+    value = order_cargo_trade_restricted(value);
+    if (/* @casm form=or */ value != 0) goto next_unload_cargo;
+  }
+#else
   value = order_cargo_trade_restricted(value);
   if (/* @casm form=or */ value != 0) goto next_unload_cargo;
+#endif
 find_route_cargo:
   value = find_scored_unit_by_id(unit_index, cargo);
   slot = value;
@@ -1510,7 +1517,20 @@ score_route_cargo:
   cached_si = unit_offset;
   cached_si <<= 1;
   colony_bytes = selected_colony_bytes;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_SCORE_OVERFLOW)
+  {
+    int16_t stock = *(int16_t *)(colony_bytes + cached_si + 154);
+    if (stock <= 0 || value <= 0) {
+      value = 0;
+    } else if (stock >= (int16_t)(32767 / value)) {
+      value = 32767;
+    } else {
+      value = (int16_t)(value * stock);
+    }
+  }
+#else
   value = (int16_t)(value * *(int16_t *)(colony_bytes + cached_si + 154));
+#endif
   *(int16_t *)((uint8_t *)scores + cached_si) = value;
   /* @casm form=inc */ ++cargo_index;
 check_score_loop:
@@ -1534,7 +1554,11 @@ check_free_holds:
     type_offset <<= 1;
     type_offset += type_i;
     type_offset <<= 1;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_TOPOFF_PARTIAL)
+    goto check_load_more;
+#else
     /* @casm branch=near */ if (/* @casm form=dir-rm */ route_hold_capacity[type_offset] != occupied) goto check_load_more;
+#endif
   }
 advance_route_stop:
   {
@@ -1544,6 +1568,12 @@ advance_route_stop:
     dos_set_es(route_record_segment);
     /* @casm loc=cl */ uint8_t stop_count_b = dos_es_load8((uint16_t)(route_off + 33));
     /* @casm loc=cx */ int16_t stop_count = stop_count_b;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_ZERO_STOP_GUARD)
+    if (stop_count <= 0) {
+      unit_order_by_offset[unit_index * UNIT_STRIDE] = 0;
+      goto return_route;
+    }
+#endif
     /* @casm loc=dx */ int16_t wrapped = next_stop % stop_count;
     stop = wrapped;
     set_unit_field15_hi(unit_index, wrapped);

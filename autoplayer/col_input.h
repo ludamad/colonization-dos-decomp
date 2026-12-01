@@ -111,6 +111,9 @@ typedef struct ColObservation {
   int16_t dist_to_nearest_ref;     /* Distance to nearest REF enemy (999 if none) */
   int8_t dir_attack_ref;           /* 0..7 to attack adjacent REF enemy, else -1 */
   int8_t dir_to_threatened_colony; /* 0..7 toward nearest threatened colony, else -1 */
+  uint8_t colony_pop;              /* Population of current colony when unit_in_colony == 1 */
+  uint8_t europe_dock_waiting;     /* Count of free Crosses immigrants waiting on Europe dock */
+  int8_t dir_to_nearest_land;      /* 0..7 toward nearest unowned land tile (for 1492 landfall) */
 } ColObservation;
 
 /* Formats a ColInputEvent into the canonical single-line pipe command

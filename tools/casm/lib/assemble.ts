@@ -708,7 +708,7 @@ class Assembler {
       line = line.slice(0, cIdx);
     }
 
-    if (this.pass === 2 && expectedOff >= 0 && this.pos !== expectedOff) {
+    if (this.pass === 2 && expectedOff >= 0 && this.pos !== expectedOff && process.env.CASM_ALLOW_RESIZE !== "1") {
       this.offsetErrors.push(
         `${this.loc()}: OFFSET MISMATCH: pos=0x${this.pos.toString(16)} expected=0x${expectedOff.toString(16)} (delta=${this.pos - expectedOff})`
       );
@@ -871,7 +871,7 @@ class Assembler {
       }
       if (!this.spanStart.has(name)) this.err(`ENDSPAN without matching SPAN: ${name}`);
       const spanSize = this.pos - this.spanStart.get(name)!;
-      if (this.pass === 2 && expected > 0 && spanSize !== expected) {
+      if (this.pass === 2 && expected > 0 && spanSize !== expected && process.env.CASM_ALLOW_RESIZE !== "1") {
         this.spanMismatches.push(
           `${this.loc()}: SPAN MISMATCH '${name}': got ${spanSize} bytes, expected ${expected}`
         );

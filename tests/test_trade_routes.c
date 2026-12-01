@@ -645,6 +645,16 @@ static int test_bug_repro_01_delete_route_corrupts_higher_route_units(void) {
   ASSERT_EQ(tr_get_route_count(), 5, "trade_route_count compacted 6 -> 5");
   ASSERT_EQ(Unit[u_deleted].order, 0, "unit on deleted route properly cleared to order 0");
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DELETE_REINDEX)
+  ASSERT_EQ(get_unit_field15_lo(u_on_r2), 1,
+            "[PATCHED] u_on_r2 route index properly decremented 2 -> 1");
+  ASSERT_EQ(get_unit_field15_hi(u_on_r2), 0,
+            "[PATCHED] u_on_r2 stop index preserved at 0");
+  ASSERT_EQ(get_unit_field15_lo(u_on_r5), 4,
+            "[PATCHED] u_on_r5 route index properly decremented 5 -> 4");
+  ASSERT_EQ(get_unit_field15_hi(u_on_r5), 1,
+            "[PATCHED] u_on_r5 stop index preserved at 1");
+#else
   /* ORIGINAL BUG VERIFIED:
    * Intended: u_on_r2 -> route=1, stop=0; u_on_r5 -> route=4, stop=1.
    * Actual in 1994 VICEROY.EXE: route index NEVER decremented, stop index clobbered with route-1! */
@@ -656,6 +666,7 @@ static int test_bug_repro_01_delete_route_corrupts_higher_route_units(void) {
             "[ORIGINAL BUG] u_on_r5 route index stuck at 5 (>= trade_route_count 5!)");
   ASSERT_EQ(get_unit_field15_hi(u_on_r5), 4,
             "[ORIGINAL BUG] u_on_r5 stop index clobbered to 4 (OOB past stops[4]!)");
+#endif
   return 0;
 }
 
@@ -682,11 +693,18 @@ static int test_bug_repro_02_boycott_blocks_domestic_colony_unload(void) {
 
   advance_trade_route(wagon, 0);
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DOMESTIC_BOYCOTT)
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 100,
+            "[PATCHED] boycotted Sugar cleanly unloads at domestic colony");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 0,
+            "[PATCHED] wagon emptied Sugar at domestic colony");
+#else
   /* ORIGINAL BUG VERIFIED: even at a domestic colony, 100 Sugar stays stuck in wagon! */
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_SUGAR), 0,
             "[ORIGINAL BUG] boycotted Sugar refused to unload at domestic colony");
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 100,
             "[ORIGINAL BUG] wagon left domestic colony still carrying boycotted Sugar");
+#endif
   return 0;
 }
 
@@ -716,11 +734,18 @@ static int test_bug_repro_03_stale_nation_boycott_bleeds_into_domestic_route(voi
 
   advance_trade_route(wagon, 0);
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DOMESTIC_BOYCOTT)
+  ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_FURS), 80,
+            "[PATCHED] stale foreign boycott no longer blocks Dutch domestic unload");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_FURS), 0,
+            "[PATCHED] Dutch wagon unloaded Furs cleanly");
+#else
   /* ORIGINAL BUG VERIFIED: French boycott blocked Dutch domestic unload! */
   ASSERT_EQ(tr_get_colony_stock(col_b, CARGO_FURS), 0,
             "[ORIGINAL BUG] stale foreign nation boycott blocked Dutch domestic unload");
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_FURS), 80,
             "[ORIGINAL BUG] Dutch wagon kept Furs due to French boycott");
+#endif
   return 0;
 }
 
@@ -749,8 +774,13 @@ static int test_bug_repro_04_cargo_priority_16bit_multiplication_overflow(void) 
   tr_assign_unit_route(wagon, r, 0);
   advance_trade_route(wagon, 0);
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_SCORE_OVERFLOW)
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SILVER), 200,
+            "[PATCHED] saturated 16*4096=32767 loaded full 200 Silver");
+#else
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SILVER), 0,
             "[ORIGINAL BUG] 16*4096 wrapped to 0 so wagon left EMPTY with 4096 Silver waiting");
+#endif
 
   /* Case B: Silver 20 * 3280 = 65600 -> wraps to 64; Food 1 * 100 = 100 -> picks Food! */
   tr_set_cargo_price(3, CARGO_SILVER, 20);
@@ -762,14 +792,22 @@ static int test_bug_repro_04_cargo_priority_16bit_multiplication_overflow(void) 
   tr_add_stop(r, col_b, 0, 0, 0, 0);
 
   /* Give wagon 1 hold already occupied so it only has room for 1 more hold */
+  wagon = tr_spawn_unit(TR_UNIT_WAGON_TRAIN, 3, 20, 20);
   tr_give_unit_cargo(wagon, CARGO_RUM, 100);
   tr_assign_unit_route(wagon, r, 0);
   advance_trade_route(wagon, 0);
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_SCORE_OVERFLOW)
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SILVER), 100,
+            "[PATCHED] saturated Silver (32767) beats Food (100)");
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_FOOD), 0,
+            "[PATCHED] Food not loaded ahead of Silver");
+#else
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_FOOD), 100,
             "[ORIGINAL BUG] wrapped Silver (score 64) lost to Food (score 100)");
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SILVER), 0,
             "[ORIGINAL BUG] 3280 tons of Silver ignored due to uint16 wrap");
+#endif
   return 0;
 }
 
@@ -802,11 +840,18 @@ static int test_bug_repro_05_partial_holds_never_topped_off(void) {
   tr_assign_unit_route(wagon, r, 0);
   advance_trade_route(wagon, 0);
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_TOPOFF_PARTIAL)
+  ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 100,
+            "[PATCHED] wagon topped off partial Sugar hold 40 -> 100");
+  ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_SUGAR), 0,
+            "[PATCHED] all 60 Sugar loaded cleanly");
+#else
   /* ORIGINAL BUG VERIFIED: advance_trade_route skipped the load loop completely! */
   ASSERT_EQ(tr_unit_cargo_total(wagon, CARGO_SUGAR), 40,
             "[ORIGINAL BUG] wagon refused to top off partial Sugar hold (still 40 instead of 100)");
   ASSERT_EQ(tr_get_colony_stock(col_a, CARGO_SUGAR), 60,
             "[ORIGINAL BUG] all 60 Sugar left sitting in colony");
+#endif
   return 0;
 }
 
@@ -859,10 +904,18 @@ static int test_bug_repro_07_removing_last_stop_leaves_zero_stop_active_route(vo
   select_trade_route_record(r);
   remove_trade_route_stop(0);
 
+  ASSERT_EQ(tr_get_route_stop_count(r), 0, "route now has stop_count == 0");
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_ZERO_STOP_GUARD)
+  ASSERT_EQ(Unit[wagon].order, 0, "[PATCHED] unit order cleared to 0 when last stop removed");
+  /* Also verify advance_trade_route is safe even if a stale unit still points at 0-stop route */
+  Unit[wagon].order = 2;
+  advance_trade_route(wagon, 0);
+  ASSERT_EQ(Unit[wagon].order, 0, "[PATCHED] advance_trade_route safely cleared 0-stop route without div-by-0");
+#else
   /* ORIGINAL BUG VERIFIED: stop_count is now 0, yet wagon still has order == 2!
    * Calling advance_trade_route(wagon, 0) here would execute `(stop + 1) % 0` -> SIGFPE / DOS INT 0! */
-  ASSERT_EQ(tr_get_route_stop_count(r), 0, "[ORIGINAL BUG] route left with stop_count == 0");
   ASSERT_EQ(Unit[wagon].order, 2, "[ORIGINAL BUG] unit left on active order==2 pointing at 0-stop route");
+#endif
   return 0;
 }
 

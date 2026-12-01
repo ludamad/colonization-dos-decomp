@@ -1433,6 +1433,20 @@ stop_cond:
   /* @casm form=dec */ --value;
   if (value > stop_index) goto stop_body;
   dos_es_store8(index_offset + ROUTE_STOP_COUNT_OFFSET, /* @casm form=dec */ (dos_es_load8(index_offset + ROUTE_STOP_COUNT_OFFSET) - 1));
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_ZERO_STOP_GUARD)
+  if (dos_es_load8(index_offset + ROUTE_STOP_COUNT_OFFSET) == 0) {
+    int16_t u;
+    for (u = 0; u < (int16_t)unit_count; ++u) {
+      uint16_t uoff = (uint16_t)(u * UNIT_STRIDE);
+      if ((unit_owner_bytes[uoff] & NATION_INDEX_MASK) == active_nation &&
+          unit_order_bytes[uoff] == UNIT_ORDER_SENTRY &&
+          get_unit_field15_lo(u) == selected_route_index) {
+        unit_order_bytes[uoff] = UNIT_ORDER_NONE;
+        set_unit_field15_hi(u, 0);
+      }
+    }
+  }
+#endif
   return;
 }
 /* Clear or reindex unit assignments before compacting the route table. */
@@ -1451,7 +1465,11 @@ reindex_unit:
   if (assigned_route > value) {
     value = assigned_route;
     /* @casm form=dec */ --value;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DELETE_REINDEX)
+    set_unit_field15_lo(unit_index, value);
+#else
     set_unit_field15_hi(unit_index, value);
+#endif
   }
 unit_next:
   /* @casm form=inc */ ++unit_index;

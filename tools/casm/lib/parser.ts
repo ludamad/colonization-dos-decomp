@@ -68,6 +68,12 @@ function evalCondExpr(rawExpr: string, macros: ReadonlySet<string>, fileName: st
 function preprocessConditionals(rawLines: readonly string[], fileName: string): string[] {
   const out: string[] = [];
   const macros = new Set<string>(["__CASM__"]);
+  const envDefs = process.env.CASM_DEFINES;
+  if (envDefs) {
+    for (const d of envDefs.split(/[,\s]+/)) {
+      if (d) macros.add(d);
+    }
+  }
   const condStack: CondFrame[] = [];
   let inDraft = false;
   let inBlockComment = false;

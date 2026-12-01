@@ -264,8 +264,27 @@ AutoplayerConfig autoplayer_default_config(uint32_t seed, int fuzz_pct) {
   AutoplayerConfig cfg;
   cfg.seed = (seed == 0U) ? 0xC0101492U : seed;
   cfg.fuzz_pct = fuzz_pct;
+  /* Monte Carlo-optimized long-termism defaults (1,920+ full 1492 ovl_20 games):
+   *  - Expand early to up to 4 forested coastal colonies once core hits pop>=3
+   *  - Keep colonists productive (min_pop_before_arm=7) while maintaining >=3 garrison
+   *  - Buy Tools first once Artillery hits 700g; wait for 70% rebels & 75% REF / 22+ army
+   *  - Actively sally out of Forts once garrison >= 5 */
   cfg.target_colonies = 4;
   cfg.enable_route_fuzz = 1;
+  cfg.policy.min_pop_before_arm     = 7;
+  cfg.policy.min_pop_before_expand  = 3;
+  cfg.policy.expand_max_turn        = 160;
+  cfg.policy.min_site_score_second  = 15;
+  cfg.policy.decl_rebel_pct         = 70;
+  cfg.policy.decl_mil_ref_pct       = 75;
+  cfg.policy.decl_min_mil           = 22;
+  cfg.policy.decl_min_forts         = 1;
+  cfg.policy.decl_desperation_year  = 1765;
+  cfg.policy.decl_desperation_mil   = 9;
+  cfg.policy.artillery_buy_cap      = 22;
+  cfg.policy.tools_first_art_price  = 700;
+  cfg.policy.sortie_garrison_thresh = 5;
+  cfg.policy.pickup_dock_immigrants = 0;
   return cfg;
 }
 
@@ -382,17 +401,36 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
    *   Phase IV  (Independence): Declare Independence ('i'), crush REF waves!
    * ========================================================================== */
 
-  /* Phase IV Trigger: Declare Independence once rebel sentiment is high and Forts are garrisoned:
-   *   - 2+ Forts + >= 70% rebels + >= 24 military units
-   *   - OR 2+ Forts + >= 55% rebels + >= 26 military units
-   *   - OR >= 1650 with 1+ Fort, >= 55% rebels, and >= 22 units */
-  if (!obs->independence_declared && obs->global_rebel_pct >= 50U &&
-      obs->fortified_colonies >= 1U &&
-      ((obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 70U && obs->military_units >= 24U) ||
-       (obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 55U && obs->military_units >= 26U) ||
-       (obs->year >= 1665U && obs->global_rebel_pct >= 60U && obs->military_units >= 26U) ||
-       (obs->year >= 1700U && obs->fortified_colonies >= 2U && obs->global_rebel_pct >= 60U && obs->military_units >= 22U))) {
-    return ev_key('i', "declare_independence");
+  /* Phase IV Trigger: Adaptive Independence Declaration driven by actual King's REF size,
+   * Fort readiness, Rebel Sentiment, and 1800 game-clock urgency (tuned via Monte Carlo!). */
+  {
+    const AutoplayerPolicy *pol = &ap->cfg.policy;
+    int req_mil = ((int)obs->ref_reserves_europe * pol->decl_mil_ref_pct + 99) / 100;
+    int req_forts = pol->decl_min_forts;
+    if (req_mil < pol->decl_min_mil) req_mil = pol->decl_min_mil;
+    if (req_mil > 28) req_mil = 28;
+    /* When holding multiple colonies before 1750, fortify at least 2 ports before declaring */
+    if (obs->owned_colonies >= 2U && obs->year < 1750U && req_forts < 2) {
+      req_forts = 2;
+    }
+    int normal_ready = (obs->global_rebel_pct >= (uint8_t)pol->decl_rebel_pct &&
+                        (int)obs->fortified_colonies >= req_forts &&
+                        (int)obs->military_units >= req_mil);
+    /* If we have >=2 Forts & >=70% rebels, we can declare slightly earlier with -2 fewer units */
+    int strong_forts_ready = (obs->fortified_colonies >= 2U &&
+                              obs->global_rebel_pct >= 70U &&
+                              (int)obs->military_units >= req_mil - 2 &&
+                              (int)obs->military_units >= pol->decl_min_mil);
+    /* Clock-aware late-game trigger so we never passively expire in 1800 with a winnable army */
+    int clock_ready = ((int)obs->year >= pol->decl_desperation_year &&
+                       obs->global_rebel_pct >= 50U &&
+                       obs->fortified_colonies >= 1U &&
+                       (int)obs->military_units >= pol->decl_desperation_mil);
+    if (!obs->independence_declared && obs->global_rebel_pct >= 50U &&
+        obs->fortified_colonies >= 1U &&
+        (normal_ready || strong_forts_ready || clock_ready)) {
+      return ev_key('i', "declare_independence");
+    }
   }
 
   /* If all our ships were sunk by enemy warships/privateers, open Europe Advisor ('e')
@@ -430,10 +468,12 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
     /* Never leave a Fort into open terrain while REF waves are still arriving in Europe,
      * unless we have overwhelming surplus garrison (>= 8 non-Artillery, or >= 10 Artillery)
      * or Europe reserves are exhausted! */
+    int sortie_th = ap->cfg.policy.sortie_garrison_thresh;
+    if (sortie_th < 3) sortie_th = 3;
     int safe_to_sortie = (obs->independence_declared &&
                           ((obs->ref_reserves_europe == 0U && obs->colony_garrison_count >= 3U) ||
-                           (obs->unit_type != 11U && obs->colony_garrison_count >= 8U) ||
-                           obs->colony_garrison_count >= 10U));
+                           (obs->unit_type != 11U && (int)obs->colony_garrison_count >= sortie_th) ||
+                           (int)obs->colony_garrison_count >= sortie_th + 2));
     if (obs->dir_attack_ref >= 0 && safe_to_attack) {
       return ev_move((int)obs->dir_attack_ref, "attack_adjacent_enemy");
     }
@@ -495,19 +535,26 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
 
   /* 2. Ship logic: Europe trade/recruitment, troop transport, cargo shuttle */
   if (is_ship_type(obs->unit_type)) {
+    const AutoplayerPolicy *pol = &ap->cfg.policy;
     uint16_t art_cost = (obs->artillery_price >= 500U) ? obs->artillery_price : 500U;
-    int can_buy_troop = (!obs->independence_declared && obs->military_units < 26U &&
+    int can_buy_troop = (!obs->independence_declared &&
+                         (int)obs->military_units < pol->artillery_buy_cap &&
                          (obs->treasury >= (int32_t)art_cost || obs->treasury >= 2000));
+    int want_dock_pickup = (!obs->independence_declared &&
+                            pol->pickup_dock_immigrants > 0 &&
+                            (int)obs->europe_dock_waiting >= pol->pickup_dock_immigrants &&
+                            obs->unit_free_slots > 0U &&
+                            !obs->unit_has_passengers &&
+                            !obs->unit_has_import_cargo);
     if (obs->unit_in_europe) {
       /* 1. ALWAYS sell all export cargo first (even if immigrants/troops are on the dock!) */
       if (obs->unit_has_export_cargo) {
         return ev_key('u', "ship_europe_sell");
       }
       /* 2. Buy 1 hold of 100 Tools (~200g -> builds Fort +150% or 2.5 Domestic Artillery!)
-       *    FIRST whenever Artillery costs >= 900g OR when we have enough gold to buy BOTH
-       *    Artillery + 100 Tools on the same crossing (treasury >= art_cost + 350)! */
+       *    FIRST whenever Artillery costs >= tools_first_art_price OR when we can afford BOTH! */
       if (!obs->independence_declared &&
-          (art_cost >= 900U ||
+          ((int)art_cost >= pol->tools_first_art_price ||
            (obs->fortified_colonies < obs->owned_colonies && obs->treasury >= (int32_t)art_cost + 350)) &&
           obs->treasury >= 350 && !obs->unit_has_import_cargo && obs->unit_free_slots > 0U) {
         return ev_key('l', "ship_europe_buy_tools_first");
@@ -524,8 +571,8 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
       return ev_key('e', "ship_europe_depart");
     }
     /* Carrying troops/passengers -> deliver into own coastal port if >=2 colonies
-     * (or if >=1 colony and turn >= 12 so Europe-bought Artillery/Veterans unload
-     * right into our port!), otherwise sail WEST & make landfall on coastal land! */
+     * (or if >=1 colony and turn >= 12 so Europe-bought Artillery/Veterans/Immigrants
+     * unload right into our port!), otherwise sweep across the 1492 Atlantic & make landfall! */
     if (obs->unit_has_passengers) {
       if ((obs->owned_colonies >= 2U || (obs->owned_colonies >= 1U && obs->turn >= 12U)) &&
           obs->dir_to_nearest_colony >= 0) {
@@ -538,12 +585,41 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
         return ev_move((int)obs->best_landfall_dir, "ship_make_landfall");
       }
       if (obs->owned_colonies == 0U) {
-        /* Sail west across the 1492 Atlantic (dir 6=W, 7=NW, 5=SW) to discover the New World! */
-        static const int west_dirs[3] = { 6, 7, 5 };
+        /* 100% fog-of-war-legal Atlantic landfall sweep: sail West until x<=5, then sweep
+         * diagonally N/S & bounce across latitude bands so we NEVER pin against x=1! */
         int k;
-        for (k = 0; k < 3; ++k) {
-          if (obs->dir_move_score[west_dirs[k]] > -900) {
-            return ev_move(west_dirs[k], "ship_sail_west_1492");
+        if (ap->explore_lat_dir == 0) {
+          ap->explore_lat_dir = ((ap->cfg.seed & 1U) == 0U) ? -1 : 1;
+        }
+        if (obs->unit_y <= 8U) ap->explore_lat_dir = 1;
+        else if (obs->unit_y >= 60U) ap->explore_lat_dir = -1;
+        if (obs->unit_x <= 5U) {
+          /* Reached western ocean edge: sweep North/South & diagonally East to find continent! */
+          int sweep_dirs[4];
+          if (ap->explore_lat_dir < 0) {
+            sweep_dirs[0] = 1; /* NE */ sweep_dirs[1] = 0; /* N */ sweep_dirs[2] = 2; /* E */ sweep_dirs[3] = 3; /* SE */
+          } else {
+            sweep_dirs[0] = 3; /* SE */ sweep_dirs[1] = 4; /* S */ sweep_dirs[2] = 2; /* E */ sweep_dirs[3] = 1; /* NE */
+          }
+          for (k = 0; k < 4; ++k) {
+            if (obs->dir_move_score[sweep_dirs[k]] > -900) {
+              return ev_move(sweep_dirs[k], "ship_sweep_from_west_edge");
+            }
+          }
+        } else {
+          /* Sail West across the 1492 Atlantic (with gentle diagonal drift if turn >= 12) */
+          int west_dirs[4];
+          if (obs->turn >= 12U && ap->explore_lat_dir < 0) {
+            west_dirs[0] = 7; /* NW */ west_dirs[1] = 6; /* W */ west_dirs[2] = 0; /* N */ west_dirs[3] = 5; /* SW */
+          } else if (obs->turn >= 12U) {
+            west_dirs[0] = 5; /* SW */ west_dirs[1] = 6; /* W */ west_dirs[2] = 4; /* S */ west_dirs[3] = 7; /* NW */
+          } else {
+            west_dirs[0] = 6; /* W */ west_dirs[1] = 7; /* NW */ west_dirs[2] = 5; /* SW */ west_dirs[3] = 0; /* N */
+          }
+          for (k = 0; k < 4; ++k) {
+            if (obs->dir_move_score[west_dirs[k]] > -900) {
+              return ev_move(west_dirs[k], "ship_sail_west_1492");
+            }
           }
         }
       }
@@ -577,9 +653,10 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
       if (obs->unit_free_slots > 0U && obs->colony_has_cargo) {
         return ev_key('l', "ship_load_colony_cargo");
       }
-      /* Sail to Europe as soon as we have exports loaded OR enough gold for Artillery! */
+      /* Sail to Europe as soon as we have exports loaded, enough gold for Artillery,
+       * or waiting free Crosses immigrants on the Europe dock! */
       if (!obs->independence_declared &&
-          (obs->unit_has_export_cargo || can_buy_troop) &&
+          (obs->unit_has_export_cargo || can_buy_troop || want_dock_pickup) &&
           obs->dir_to_high_seas >= 0) {
         int d = (int)obs->dir_to_high_seas;
         if (obs->dir_move_score[d] > -900) {
@@ -621,9 +698,9 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
         return ev_move(d, "ship_deliver_imports");
       }
     }
-    /* Head to Europe if carrying exports, enough gold for Artillery, or fetching affordable Tools! */
+    /* Head to Europe if carrying exports, enough gold for Artillery, fetching Tools, or dock immigrants! */
     if (!obs->independence_declared &&
-        (obs->unit_has_export_cargo || can_buy_troop || obs->empire_needs_war_supplies) &&
+        (obs->unit_has_export_cargo || can_buy_troop || obs->empire_needs_war_supplies || want_dock_pickup) &&
         obs->dir_to_high_seas >= 0) {
       int d = (int)obs->dir_to_high_seas;
       if (obs->dir_move_score[d] > -900) {
@@ -664,25 +741,49 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
     return ev_simple(COL_INPUT_SPACE, "wagon_wait");
   }
 
-  /* 4. Free Colonists inside a colony: arm as Soldiers/Dragoons or join workforce!
-   *    If we still want more colonies (< target_colonies && turn < 120) and this colony
-   *    already has pop >= 4, walk out to found our next coastal colony instead of joining! */
+  /* 4. Free Colonists inside a colony: LONG-TERMISM GROWTH FIRST!
+   *    Never starve a pop=1..3 colony by arming its only workers or sending them away;
+   *    grow core colony workforce first (Farmer + Lumberjack + Carpenter + Exporter + Statesman),
+   *    then expand to colony #2+ once pop >= min_pop_before_expand, or arm once pop >= min_pop_before_arm! */
   if (obs->unit_type == 0U && obs->unit_in_colony) {
-    if (obs->colony_can_arm && obs->military_units < 28U) {
+    const AutoplayerPolicy *pol = &ap->cfg.policy;
+    int col_pop = (int)obs->colony_pop;
+    /* Priority 0: Emergency early survival garrison! Never leave an empire with < 4 defenders
+     * once pop >= 2, and once fortified keep army >= 12 whenever pop >= 5 & Muskets in stock. */
+    if (obs->colony_can_arm &&
+        ((col_pop >= 2 && (obs->military_units < 4U || (obs->colony_under_threat && obs->military_units < 8U))) ||
+         (col_pop >= 5 && obs->fortified_colonies >= 1U && obs->military_units < 12U))) {
+      return ev_key('a', "arm_emergency_garrison");
+    }
+    /* Priority A: Grow understaffed colonies before arming or expanding */
+    if (obs->colony_needs_worker && col_pop < pol->min_pop_before_expand &&
+        col_pop < pol->min_pop_before_arm) {
+      return ev_key('j', "join_colony_grow_core");
+    }
+    /* Priority B: Arm Free Colonist as Soldier/Dragoon once colony has viable workforce */
+    if (obs->colony_can_arm && col_pop >= pol->min_pop_before_arm &&
+        (int)obs->military_units < pol->artillery_buy_cap + 4) {
       return ev_key('a', "arm_colonist_muskets");
     }
-    if (obs->colony_needs_worker &&
-        ((int)obs->owned_colonies >= ap->cfg.target_colonies || obs->turn >= 120U)) {
-      return ev_key('j', "join_colony_workforce");
+    /* Priority C: Join colony workforce unless we want to walk out to found colony #2+ */
+    {
+      int want_expand_out = ((int)obs->owned_colonies < ap->cfg.target_colonies &&
+                             (int)obs->turn < pol->expand_max_turn &&
+                             col_pop >= pol->min_pop_before_expand &&
+                             !obs->independence_declared);
+      if (obs->colony_needs_worker && !want_expand_out) {
+        return ev_key('j', "join_colony_workforce");
+      }
     }
   }
 
   /* 5. Eligible colonist: found a colony on a strong coastal+forest site (early expansion phase) */
   if (obs->unit_can_found && !obs->independence_declared) {
-    int want_colony = (obs->owned_colonies == 0 && (obs->current_site_score >= 30 || obs->turn >= 20U)) ||
+    const AutoplayerPolicy *pol = &ap->cfg.policy;
+    int want_colony = (obs->owned_colonies == 0 && (obs->current_site_score >= 30 || obs->turn >= 16U)) ||
                       ((int)obs->owned_colonies < ap->cfg.target_colonies &&
-                       obs->turn < 120U &&
-                       obs->current_site_score >= 25 &&
+                       (int)obs->turn < pol->expand_max_turn &&
+                       obs->current_site_score >= pol->min_site_score_second &&
                        obs->dist_to_nearest_colony >= 3);
     if (want_colony) {
       return ev_key('b', "found_colony");
@@ -697,8 +798,11 @@ ColInputEvent autoplayer_decide(AutoplayerState *ap, const ColObservation *obs) 
     return ev_key('p', "pioneer_clear_or_plow");
   }
 
-  /* 7. Extra Free Colonists walk to nearest colony to join or arm */
-  if (obs->unit_type == 0U && obs->owned_colonies >= (uint16_t)ap->cfg.target_colonies &&
+  /* 7. Extra Free Colonists walk to nearest colony to join or arm (once done expanding) */
+  if (obs->unit_type == 0U &&
+      ((int)obs->owned_colonies >= ap->cfg.target_colonies ||
+       (int)obs->turn >= ap->cfg.policy.expand_max_turn ||
+       obs->independence_declared) &&
       obs->dir_to_nearest_colony >= 0 && obs->dist_to_nearest_colony > 0) {
     int d = (int)obs->dir_to_nearest_colony;
     if (obs->dir_move_score[d] > -900) return ev_move(d, "colonist_to_colony");

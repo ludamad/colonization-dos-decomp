@@ -2556,6 +2556,11 @@ check_prof_adj:
 check_father:
   if (/* @casm form=or */ (/* @casm order=rtl */ get_nation_bit_flag(/* @casm form=imm16 */ ((uint16_t)Unit[unit_index].owner & NATION_INDEX_MASK), 11)) != 0) goto do_promote;
   {
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_COMBAT_PROMOTION_RANGE)
+    if (promotion_range < 1) {
+      promotion_range = 1;
+    }
+#endif
     int16_t roll = random_in_range(1, promotion_range);
     if (roll <= success_threshold) goto do_promote;
   }
@@ -3373,11 +3378,25 @@ prepare_combat_roll:
   }
   assign_or_detach_unit(attacker);
   place_unit_at_own_coords(attacker);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_COMBAT_RNG_FAIR)
+  {
+    /* Best-of-3 fair combat RNG using existing stack local rebel_defense_divisor (0 extra stack bytes). */
+    rebel_defense_divisor = 0;
+    combat_roll = random_in_range(1, defense_power + attack_power);
+    if (combat_roll <= attack_power) ++rebel_defense_divisor;
+    combat_roll = random_in_range(1, defense_power + attack_power);
+    if (combat_roll <= attack_power) ++rebel_defense_divisor;
+    combat_roll = random_in_range(1, defense_power + attack_power);
+    if (combat_roll <= attack_power) ++rebel_defense_divisor;
+    if (rebel_defense_divisor < 2) goto defender_wins_roll;
+  }
+#else
   {
     int16_t roll = random_in_range(1, defense_power + attack_power);
     combat_roll = roll;
     if (roll > attack_power) goto defender_wins_roll;
   }
+#endif
   accumulator = 1;
   /* @casm branch=short pad=nop */
   goto record_combat_winner;
