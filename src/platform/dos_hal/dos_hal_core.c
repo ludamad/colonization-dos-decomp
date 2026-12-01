@@ -781,14 +781,21 @@ static char s_snap_dir[512] = "";
 static int s_snap_indices[256];
 static int s_snap_count = 0;
 static int s_snap_next = 0;
+static int s_snap_every = 0;
 
 void dos_hal_set_snap_events(const char *dir, const char *indices_csv) {
     int i, j;
     s_snap_dir[0] = '\0';
     s_snap_count = 0;
     s_snap_next = 0;
+    s_snap_every = 0;
     if (!dir || !dir[0] || !indices_csv || !indices_csv[0]) return;
     snprintf(s_snap_dir, sizeof(s_snap_dir), "%s", dir);
+    if (strncmp(indices_csv, "every:", 6) == 0) {
+        s_snap_every = atoi(indices_csv + 6);
+        if (s_snap_every < 1) s_snap_every = 1;
+        return;
+    }
     {
         const char *p = indices_csv;
         while (*p && s_snap_count < 256) {
@@ -810,7 +817,19 @@ void dos_hal_set_snap_events(const char *dir, const char *indices_csv) {
 }
 
 static void hal_maybe_snap_event(int ev_index) {
-    if (!s_snap_dir[0] || s_snap_next >= s_snap_count) return;
+    if (!s_snap_dir[0]) return;
+    if (s_snap_every > 0) {
+        int near_end = (s_script_count > 40 && ev_index >= s_script_count - 40);
+        if (ev_index < 40 || near_end || (ev_index % s_snap_every) == 0) {
+            char path[768];
+            uint16_t yr = rd16(g_dos_ds + 0x538Au);
+            snprintf(path, sizeof(path), "%s/ev_%05d_yr%04u.ppm",
+                     s_snap_dir, ev_index, (unsigned)yr);
+            dos_hal_save_ppm(path);
+        }
+        return;
+    }
+    if (s_snap_next >= s_snap_count) return;
     while (s_snap_next < s_snap_count && s_snap_indices[s_snap_next] < ev_index) {
         s_snap_next++;
     }
@@ -873,6 +892,7 @@ void dos_hal_disable_recording_in_child(void) {
     }
     s_snap_dir[0] = '\0';
     s_snap_count = 0;
+    s_snap_every = 0;
     s_snap_next = 0;
     s_script_quiet = 1;
     /* Reopen any inherited DOS read handles independently so child fseek/fread
@@ -1529,6 +1549,13 @@ uint16_t dos_int86_ax(uint8_t irq, uint16_t ax, uint16_t bx, uint16_t cx, uint16
                 if (g_dos_ram[DOS_HAL_VGA_BASE + i] != 0) nz++;
             }
             if (!s_in_rollout_child) {
+                if (al == 0x03u && s_snap_dir[0] && s_snap_every > 0 && nz > 0) {
+                    char path[768];
+                    uint16_t yr = rd16(g_dos_ds + 0x538Au);
+                    snprintf(path, sizeof(path), "%s/ev_99999_yr%04u.ppm",
+                             s_snap_dir, (unsigned)yr);
+                    dos_hal_save_ppm(path);
+                }
                 fprintf(stderr, "[dos_hal] INT 10h set_video_mode(0x%02X) prev_VGA_nz=%d\n", al, nz);
             } else if (al == 0x03u && s_child_exit_hook) {
                 s_child_exit_hook(0);
