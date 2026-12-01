@@ -500,7 +500,7 @@ uint8_t casm_in8(uint16_t port) {
         return v;
     }
     if (port == 0x40u) {
-        if (s_headless && s_headless_seed != 1u) {
+        if (s_seed_explicit || (s_headless && s_headless_seed != 1u)) {
             return (uint8_t)((s_headless_ticks++) * 1193u);
         }
         return (uint8_t)(dos_sdl_ms() * 1193u);
@@ -2623,7 +2623,9 @@ int16_t tl_measure_buffer_ax(uint16_t live_style_offset, uint8_t *text, uint16_t
 }
 
 uint32_t dos_hal_pit_ticks(void) {
-    if (s_headless) return s_headless_ticks++;
+    if (s_headless || (s_seed_explicit && (s_script_enabled || s_autoplay_enabled) && !s_script_paused)) {
+        return s_headless_ticks++;
+    }
     /* Authentic 60 Hz UI/game tick counter (matching DS:0x92E8):
      * - Idle unit blink (tick += 20) runs at a calm ~333ms half-period
      * - Overworld drag-to-move hold (held > 20) activates the "TO" cursor in ~333ms */
