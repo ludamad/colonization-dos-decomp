@@ -2680,15 +2680,23 @@ int16_t seg005_hal_dispatch_driver_entry(uint16_t vec, uint16_t arg) {
      *   0x08                      : query music playing status (CS:0x145B -> non-zero while active)
      *   0x20..0x3F                : start music track 0..31
      *   0x40..0x62                : play digitized SFX 0..34 from COLDIG.BIN */
+    static int s_det_music_playing = 0;
     (void)vec;
     if (arg == 0x08u) {
+        if (s_seed_explicit && (s_script_enabled || s_autoplay_enabled) && !s_script_paused) {
+            /* Match exact headless/no-audio cmd 0x08 state (1 after play, 0 after stop) so
+             * asynchronous SDL audio fade-outs / track endings never alter seg000's RNG calls! */
+            return (int16_t)s_det_music_playing;
+        }
         return (int16_t)dos_audio_is_music_playing();
     }
     if (arg == 0x00u || arg == 0x01u || arg == 0x03u || arg == 0x05u) {
+        s_det_music_playing = 0;
         dos_audio_stop_music();
         return 0;
     }
     if (arg >= 0x20u && arg <= 0x3Fu) {
+        s_det_music_playing = 1;
         dos_audio_play_music((int)(arg - 0x20u));
     } else if ((arg >= 0x40u && arg <= 0x62u) || (arg >= 0x8020u && arg <= 0x8026u)) {
         dos_audio_play_sfx_cmd(arg);
