@@ -89,6 +89,25 @@ def shaped_fitness(won: int, turn: int, col: int, pop: int, ff: int,
     return min(950.0, fit)
 
 
+def shaped_fitness_1550(turn: int, col: int, pop: int, ff: int,
+                        art: int, drg: int, st: int, shp: int, gold: int,
+                        bstr: str = "-") -> Tuple[float, int, int]:
+    # Year-1550 (T60) Opening Benchmark: fast ~1s/24-seed iteration on opening colonization,
+    # Early Scout gold rush, first Europe trade/specialist trips, Pop boom & FF#1-2!
+    bld_val = (1400 if "X" in bstr else (700 if "F" in bstr else (250 if "S" in bstr else 0)))
+    bld_val += (400 if "P" in bstr else 0) + (800 if "N" in bstr else 0) + (400 if "L" in bstr else 0)
+    deployed = art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1400 + pop * 220 + bld_val
+    eff_assets = deployed + int(0.5 * gold)
+    if col <= 0:
+        return (-300.0 + 1.0 * float(turn), eff_assets, 0)
+    cleared = 1 if (eff_assets >= 1800 and pop >= 3 and ff >= 1) else 0
+    capped_assets = min(eff_assets, 5000)
+    fit = (50.0 * float(min(col, 3)) + 55.0 * float(pop) + 120.0 * float(ff) +
+           60.0 * float(art) + 65.0 * float(drg) + 160.0 * float(st) +
+           0.20 * float(capped_assets) + (300.0 if cleared else 0.0))
+    return (fit, eff_assets, cleared)
+
+
 def shaped_fitness_1650(turn: int, col: int, pop: int, ff: int,
                         art: int, drg: int, st: int, shp: int, gold: int,
                         bstr: str = "-") -> Tuple[float, int, int]:
@@ -150,7 +169,10 @@ def run_eval_game(args_tuple):
             ref_res = int(am.group(19)) + int(am.group(20)) + int(am.group(21))
             break
     assets = gold + art * 700 + drg * 500 + st * 1900 + max(0, shp - 1) * 1200 + pop * 150
-    if mode == "1650":
+    if mode == "1550":
+        fit, assets, cleared = shaped_fitness_1550(tr, col, pop, ff, art, drg, st, shp, gold, bstr=bstr)
+        won = cleared
+    elif mode == "1650":
         fit, assets, cleared = shaped_fitness_1650(tr, col, pop, ff, art, drg, st, shp, gold, bstr=bstr)
         won = cleared
     else:
@@ -246,7 +268,7 @@ def build_diverse_archetypes(base_mlp: Dict[str, np.ndarray]) -> List[Tuple[str,
 
 
 def fmt_stats(label: str, ev: Dict) -> str:
-    if ev.get("mode") == "1650":
+    if ev.get("mode") in ("1550", "1650"):
         return (
             f"{label:15s} | Clear={ev['wins']:2d}/{ev['total']:2d} ({ev['win_rate']*100:5.1f}%) "
             f"| Col={ev['mean_col']:.2f} Pop={ev['mean_pop']:4.1f} FF={ev['mean_ff']:.1f} "
@@ -263,7 +285,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Diverse 4-Archetype PBT + ES + AlphaZero Trainer")
     ap.add_argument("--binary", default="./out/colonize_native39")
     ap.add_argument("--difficulty", default="explorer", help="discoverer|explorer|conquistador|governor|viceroy (0..4)")
-    ap.add_argument("--mode", default="war", choices=["war", "1650"], help="war=full game to 1850, 1650=Year-1650 production curriculum")
+    ap.add_argument("--mode", default="war", choices=["war", "1650", "1550"], help="war=full game to 1850, 1650=Year-1650 midgame, 1550=Year-1550 opening")
     ap.add_argument("--resume", default="", help="Initial V2 MLP checkpoint")
     ap.add_argument("--out", default="tapes/policy_mlp_v2.txt")
     ap.add_argument("--gens", type=int, default=8, help="PBT/ES generations")
