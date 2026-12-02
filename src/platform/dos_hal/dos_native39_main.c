@@ -129,6 +129,10 @@ int main(int argc, char **argv) {
     int lookahead = 0;
     int lookahead_horizon = 25;
     int lookahead_rollouts = 3;
+    int macro_lookahead = 0;
+    int macro_interval = 20;
+    int macro_horizon = 25;
+    int macro_rollouts = 2;
     int seed_explicit = 0;
     uint32_t headless_seed = 1u;
     uint32_t post_mapgen_rng_seed = 0u;
@@ -197,6 +201,10 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--no-fast-ai") == 0) fast_ai = 0;
         else if (strcmp(argv[i], "--autoplay") == 0) autoplay = 1;
         else if (strcmp(argv[i], "--lookahead") == 0) { lookahead = 1; autoplay = 1; }
+        else if (strcmp(argv[i], "--macro-lookahead") == 0) { macro_lookahead = 1; autoplay = 1; }
+        else if (strcmp(argv[i], "--macro-interval") == 0 && i + 1 < argc) macro_interval = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--macro-horizon") == 0 && i + 1 < argc) macro_horizon = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--macro-rollouts") == 0 && i + 1 < argc) macro_rollouts = atoi(argv[++i]);
         else if (strcmp(argv[i], "--lookahead-horizon") == 0 && i + 1 < argc) lookahead_horizon = atoi(argv[++i]);
         else if (strcmp(argv[i], "--lookahead-rollouts") == 0 && i + 1 < argc) lookahead_rollouts = atoi(argv[++i]);
         else if (strcmp(argv[i], "--weights") == 0 && i + 1 < argc) weights_file = argv[++i];
@@ -247,6 +255,16 @@ int main(int argc, char **argv) {
         } else {
             cfg.no_audio = 1;
             native39_mcts_configure(1, lookahead_horizon, lookahead_rollouts);
+        }
+    }
+    if (macro_lookahead) {
+        if (!cfg.headless) {
+            fprintf(stderr,
+                    "[mcts] Note: --macro-lookahead uses POSIX fork() which requires --headless --no-audio.\n");
+            macro_lookahead = 0;
+        } else {
+            cfg.no_audio = 1;
+            native39_mcts_configure_macro(1, macro_interval, macro_horizon, macro_rollouts);
         }
     }
     if (autoplay) dos_hal_set_autoplay(1);

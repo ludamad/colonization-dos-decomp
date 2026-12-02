@@ -30,7 +30,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define MCTS_MAX_CANDS 4
+#define MCTS_MAX_CANDS 6
 #define MCTS_MAX_PROCS 8
 
 typedef struct {
@@ -47,6 +47,14 @@ static int s_mcts_enabled = 0;
 static int s_mcts_horizon = 25;
 static int s_mcts_rollouts = 3;
 static int s_mcts_decision_id = 0;
+
+/* Macro-Option fork() Rollouts (--macro-lookahead): evaluate 5 whole-strategy options every N turns */
+static int s_macro_lookahead = 0;
+static int s_macro_interval = 20;
+static int s_macro_horizon = 25;
+static int s_macro_rollouts = 2;
+static int s_macro_strat = 0;       /* 0=Default, 1=AztecNativeTrade, 2=MultiColonyExpand, 3=BellsBlitz, 4=MilSurge */
+static int s_macro_next_turn = 10;
 
 /* Child rollout state (only active inside forked children) */
 static int s_mcts_in_child = 0;
@@ -646,6 +654,9 @@ int n39_policy_pick_europe(int nation, int can_art, int can_rec, int can_ship) {
     avail[1] = can_rec;
     avail[2] = can_ship;
     avail[3] = 1; /* Save is always legal */
+    if (n39_active_macro_strat() == 4 && can_art) return 0; /* MilSurge: buy Artillery! */
+    if ((n39_active_macro_strat() == 5 || n39_active_macro_strat() == 6) && can_art) return 0; /* Grandmaster Multi-Colony Fortress */
+    if (n39_active_macro_strat() == 2 && can_rec) return 1; /* MultiColonyExpand: recruit colonists! */
     if (s_mlp.loaded == 2) {
         double out[N39_MLP2_OUT];
         n39_mlp2_forward(nation, out);
@@ -672,6 +683,8 @@ int n39_policy_pick_europe(int nation, int can_art, int can_rec, int can_ship) {
 }
 
 int n39_policy_should_expand(int nation) {
+    if (n39_active_macro_strat() == 2) return 1; /* MultiColonyExpand macro option */
+    if (n39_active_macro_strat() == 3) return 0; /* BellsBlitz keeps focus on core colony */
     if (s_mlp.loaded == 2) {
         double out[N39_MLP2_OUT];
         n39_mlp2_forward(nation, out);
@@ -697,6 +710,8 @@ int n39_policy_pick_combat(int nation) {
     /* Returns: 0=Balanced (smart defend+counterattack), 1=Fortify, 2=Sortie */
     int best = 0, c, fi;
     double best_v = -1e18;
+    if (n39_active_macro_strat() == 4 || n39_active_macro_strat() == 5 || n39_active_macro_strat() == 7) return 2; /* Active Sortie + Hit-and-Run! */
+    if (n39_active_macro_strat() == 6) return 1; /* Fortress Anvil (Fortify while ref_res>0, auto-Sortie when ref_res==0!) */
     if (s_mlp.loaded == 2) {
         double out[N39_MLP2_OUT];
         n39_mlp2_forward(nation, out);
@@ -737,6 +752,8 @@ int n39_policy_should_declare(int nation) {
 
 int n39_policy_pick_colonist_focus(int nation) {
     /* Returns -1 if V2 MLP not loaded, else 0=Bells(TownHall), 1=Hammers(Carpenter), 2=Growth(Food) */
+    if (n39_active_macro_strat() == 3) return 0; /* BellsBlitz: maximize Town Hall */
+    if (n39_active_macro_strat() == 2) return 2; /* MultiColonyExpand: maximize Food/Growth */
     if (s_mlp.loaded == 2) {
         double out[N39_MLP2_OUT];
         n39_mlp2_forward(nation, out);
@@ -747,6 +764,9 @@ int n39_policy_pick_colonist_focus(int nation) {
 
 int n39_policy_pick_rush_buy(int nation) {
     /* Returns -1 if V2 MLP not loaded, else 0=HoldGold, 1=RushDefense, 2=RushEcon */
+    if (n39_active_macro_strat() == 4) return 1; /* MilSurge: RushDefense */
+    if (n39_active_macro_strat() == 2 || n39_active_macro_strat() == 3 ||
+        n39_active_macro_strat() == 5 || n39_active_macro_strat() == 6) return 2; /* Expand/Bells/Grandmaster: RushEcon */
     if (s_mlp.loaded == 2) {
         double out[N39_MLP2_OUT];
         n39_mlp2_forward(nation, out);
@@ -755,7 +775,41 @@ int n39_policy_pick_rush_buy(int nation) {
     return -1;
 }
 
+int n39_active_macro_strat(void) {
+    if (s_macro_strat != 0) return s_macro_strat;
+    {
+        const char *env = getenv("N39_SPEC_PLAN");
+        if (env && env[0]) return atoi(env);
+    }
+    return 0;
+}
+
 double n39_knob(int idx, double lo, double hi, double def_val) {
+    int ms = n39_active_macro_strat();
+    /* Macro-Option Strategy Overrides (active during fork() rollouts, committed window, or N39_SPEC_PLAN) */
+    if (ms == 1) { /* AztecNativeTrade + Native-Adjacent Outpost */
+        if (idx == 0) return 150.0; /* trade_goods_min_gold */
+        if (idx == 1) return 36.0;  /* village_wealth_weight */
+        if (idx == 6) return 1.0;   /* scout_explore_enable */
+        if (idx == 9) return 55.0;  /* expand_max_rebel */
+    } else if (ms == 2) { /* MultiColonyExpand Boom */
+        if (idx == 4) return 14.0;  /* recruit_pop_cap */
+        if (idx == 9) return 70.0;  /* expand_max_rebel */
+    } else if (ms == 3) { /* BellsBlitz */
+        if (idx == 9) return 25.0;  /* expand_max_rebel */
+    } else if (ms == 4) { /* MilSurge */
+        if (idx == 2) return 220.0; /* dragoon_arm_min_gold */
+        if (idx == 3) return 24.0;  /* dragoon_target_cnt */
+        if (idx == 5) return 0.0;   /* docks_before_fortress -> Fort/Fortress first */
+        if (idx == 7) return 600.0; /* muskets_import_gold */
+    } else if (ms == 5 || ms == 6) { /* Grandmaster Multi-Colony Fortress + Bells */
+        if (idx == 2) return 500.0; /* dragoon_arm_min_gold: preserve rush-buy reserve */
+        if (idx == 3) return 14.0;  /* dragoon_target_cnt */
+        if (idx == 4) return 16.0;  /* recruit_pop_cap */
+        if (idx == 5) return 0.0;   /* Fort/Fortress/Press/Newspaper before Docks */
+        if (idx == 7) return 900.0; /* muskets_import_gold */
+        if (idx == 9) return 60.0;  /* expand_max_rebel */
+    }
     if (!s_knobs_loaded || idx < 0 || idx >= N39_NUM_KNOBS) return def_val;
     {
         double z = s_knobs[idx];
@@ -771,9 +825,10 @@ int n39_policy_gene(int nation, int gene_idx) {
     /* Evolvable Strategy Genes (MLP V2 out[19..21]):
      *   0 = Disposable Outposts + Pre-Independence Dismantle
      *   1 = Royal University Specialist Boom + Galleon/Merchantman
-     *   2 = Active Pioneer Terraforming around Capital
+     *   2 = Active Pioneer Terraforming + Coastal Trade Goods
      * Defaults to 1 (enabled) when V2 MLP is not loaded or output >= 0.0. */
     if (gene_idx < 0 || gene_idx > 2) return 1;
+    if (n39_active_macro_strat() == 1 && gene_idx == 2) return 1; /* AztecNativeTrade forces Trade Goods ON */
     if (s_mlp.loaded == 2) {
         double out[N39_MLP2_OUT];
         n39_mlp2_forward(nation, out);
@@ -820,8 +875,27 @@ void native39_mcts_configure(int enabled, int horizon_turns, int rollouts) {
     }
 }
 
+void native39_mcts_configure_macro(int enabled, int interval_turns, int horizon_turns, int rollouts) {
+    s_macro_lookahead = enabled ? 1 : 0;
+    if (interval_turns < 5) interval_turns = 5;
+    if (interval_turns > 60) interval_turns = 60;
+    if (horizon_turns < 8) horizon_turns = 8;
+    if (horizon_turns > 60) horizon_turns = 60;
+    if (rollouts < 1) rollouts = 1;
+    if (rollouts > 8) rollouts = 8;
+    s_macro_interval = interval_turns;
+    s_macro_horizon = horizon_turns;
+    s_macro_rollouts = rollouts;
+    s_macro_strat = 0;
+    s_macro_next_turn = 25;
+    if (s_macro_lookahead) {
+        fprintf(stderr, "[mcts] Enabled Macro-Option fork() lookahead (interval=%d, horizon=%d, rollouts=%d/strat)\n",
+                s_macro_interval, s_macro_horizon, s_macro_rollouts);
+    }
+}
+
 int native39_mcts_is_enabled(void) {
-    return s_mcts_enabled;
+    return (s_mcts_enabled || s_macro_lookahead) ? 1 : 0;
 }
 
 int native39_mcts_is_rollout_child(void) {
@@ -943,31 +1017,36 @@ static MctsRolloutResult mcts_evaluate_leaf(int nation) {
         r.terminal = -1;
     }
 
-    score += 180.0 * (double)total_pop;
-    score += 350.0 * (double)my_cols;
-    score += 140.0 * (double)my_mil + 60.0 * (double)my_art;
-    score += 250.0 * (double)fathers;
-    score += 12.0 * (double)rebel_pct;
-    score += 0.15 * (double)gold;
-    score += 120.0 * (double)fort_cnt + 60.0 * (double)stockade_cnt;
+    score += 220.0 * (double)total_pop;
+    score += 380.0 * (double)my_cols;
+    score += 240.0 * (double)my_mil + 160.0 * (double)my_art;
+    score += 320.0 * (double)fathers;
+    /* Scale rebel_pct by population (capped at 8) so staying at Pop=1 to game 100% rebel_pct
+     * cannot hack the short-horizon rollout evaluator! */
+    {
+        int eff_pop = (total_pop > 8) ? 8 : total_pop;
+        score += 1.8 * (double)rebel_pct * (double)eff_pop;
+    }
+    score += 0.30 * (double)gold;
+    score += 320.0 * (double)fort_cnt + 140.0 * (double)stockade_cnt;
     score -= 220.0 * (double)enemies_near_cols;
+    if (turn >= 35u && my_cols > 0 && my_mil == 0) {
+        score -= 500.0; /* Never leave colonies completely undefended! */
+    }
 
-    /* Offset REF reserve penalty by baseline +8800 (22 * 400) so pre-war scores
-     * stay clean positive numbers while preserving exact -400*ref_reserves and
-     * penalizing active invading ref_map_units (-450 each) so merely unloading
-     * REF onto the map NEVER creates a phantom bonus — ONLY killing REF units
-     * or winning Independence increases score! */
+    /* During War of Independence, reward killing REF reserves & map units.
+     * In peacetime, do NOT penalize ref_reserves (otherwise the evaluator actively
+     * punishes Liberty Bells & Founding Fathers because bells grow the King's REF!). */
     if (indep_war) {
         score += 8800.0 - 400.0 * (double)ref_reserves - 450.0 * (double)ref_map_units;
-    } else {
-        score += 8800.0 - 400.0 * (double)ref_reserves;
     }
     if (s_weights.turn_penalty > 0.0) {
         score -= s_weights.turn_penalty * (double)turn;
     }
 
-    /* When MLP neural network or linear V_theta is loaded, blend non-terminal value head */
-    if (s_mlp.loaded == 2 && r.terminal == 0) {
+    /* When MLP neural network or linear V_theta is loaded (and NOT pure --macro-lookahead
+     * where ES-mutated value heads may be uncalibrated), blend non-terminal value head. */
+    if (s_mlp.loaded == 2 && r.terminal == 0 && !(s_macro_lookahead && !s_mcts_enabled)) {
         double out[N39_MLP2_OUT];
         double blend = s_mlp.value_blend;
         double p_win, v_spd, nn_score;
@@ -1210,7 +1289,9 @@ static int mcts_run_parallel_branch(
             eff_horizon = (s_mcts_horizon * 3 > 70) ? (s_mcts_horizon * 3) : 70;
         }
     }
-    int total_jobs = n_cands * s_mcts_rollouts;
+    int is_macro_branch = (strcmp(branch_name, "MACRO_STRATEGY") == 0);
+    int eff_rollouts = is_macro_branch ? s_macro_rollouts : s_mcts_rollouts;
+    int total_jobs = n_cands * eff_rollouts;
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     int max_procs = (int)(ncpu > 0 ? ncpu : 4);
     ActiveChild active[MCTS_MAX_PROCS];
@@ -1236,8 +1317,8 @@ static int mcts_run_parallel_branch(
 
     while (next_job < total_jobs || active_cnt > 0) {
         while (active_cnt < max_procs && next_job < total_jobs) {
-            int cidx = next_job / s_mcts_rollouts;
-            int rk = next_job % s_mcts_rollouts;
+            int cidx = next_job / eff_rollouts;
+            int rk = next_job % eff_rollouts;
             int pfd[2];
             pid_t pid;
             next_job++;
@@ -1253,9 +1334,10 @@ static int mcts_run_parallel_branch(
             }
             if (pid == 0) {
                 /* ── CHILD PROCESS ── */
-                uint32_t rollout_seed = (((uint32_t)dec_id * 131u) +
-                                         ((uint32_t)cidx * 17u) +
-                                         ((uint32_t)rk * 997u)) ^ 0x5A3Cu;
+                /* Common Random Numbers (CRN) across MACRO_STRATEGY candidates for low-variance Q comparison! */
+                uint32_t rollout_seed = is_macro_branch
+                    ? ((((uint32_t)dec_id * 131u) + ((uint32_t)rk * 997u)) ^ 0x5A3Cu)
+                    : ((((uint32_t)dec_id * 131u) + ((uint32_t)cidx * 17u) + ((uint32_t)rk * 997u)) ^ 0x5A3Cu);
                 int j;
                 close(pfd[0]);
                 for (j = 0; j < active_cnt; ++j) {
@@ -1334,8 +1416,11 @@ static int mcts_run_parallel_branch(
                                  (g_dos_ds[DS_GAME_OPTS_LOW] & 1u) != 0u);
         for (i = 0; i < n_cands; ++i) {
             double avg = (score_cnt[i] > 0) ? (score_sum[i] / (double)score_cnt[i]) : -1e18;
-            if (avg > best_avg + 1e-6 || (prefer_sortie_tie && i == 1 && avg >= best_avg - 1e-6)) {
-                best_avg = avg;
+            /* Small hysteresis prior (+80) on cand0(default) in MACRO_STRATEGY so we only
+             * switch away from the trained baseline when a macro option clearly beats it! */
+            double adj = (is_macro_branch && i == 0) ? (avg + 80.0) : avg;
+            if (adj > best_avg + 1e-6 || (prefer_sortie_tie && i == 1 && adj >= best_avg - 1e-6)) {
+                best_avg = adj;
                 best_c = i;
             }
         }
@@ -1343,7 +1428,7 @@ static int mcts_run_parallel_branch(
 
     /* Emit crisp observability log on stderr */
     fprintf(stderr, "[mcts#%d Yr %u] BRANCH=%s (H=%d R=%d):",
-            dec_id, (unsigned)year, branch_name, eff_horizon, s_mcts_rollouts);
+            dec_id, (unsigned)year, branch_name, eff_horizon, eff_rollouts);
     for (i = 0; i < n_cands; ++i) {
         double avg = (score_cnt[i] > 0) ? (score_sum[i] / (double)score_cnt[i]) : 0.0;
         fprintf(stderr, "%s cand%d(%s)=%.0f%s",
@@ -1373,9 +1458,113 @@ static int mcts_run_parallel_branch(
                 else if (cands[i].kind == MACRO_COMBAT_REINFORCE) aid = 0;
             } else if (strcmp(branch_name, "DECLARE_INDEP") == 0) {
                 aid = (cands[i].kind == MACRO_DECLARE_INDEP) ? 1 : 0;
+            } else if (is_macro_branch) {
+                aid = cands[i].param;
             }
             cand_act[i] = aid;
             if (aid >= 0) valid_branch = 1;
+        }
+        if (is_macro_branch && n_cands == 5) {
+            /* Log rich 58-feature macro-strategy record for L1/Ridge/Permutation feature discovery!
+             * Format: M <turn> <year> <best_c> <q0> <q1> <q2> <q3> <q4> | <48 base feats> <10 map/native feats> */
+            double f48[N39_MLP2_IN];
+            double mctx[10];
+            int w_m = 0, h_m = 0, px_m = 0, py_m = 0, fi;
+            const uint8_t *terr_m = n39_get_terrain_ptr(&w_m, &h_m);
+            int pcol_m = n39_find_primary_colony(nation, &px_m, &py_m);
+            uint16_t tcnt_m = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
+            uint16_t ccnt_m = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
+            uint16_t ucnt_m = n39_rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+            int aztec_inca = 0, coastal_v = 0, near_rich = 40, near_any = 30;
+            int peace_tribes = 0, tot_tribes = 0, unexp_cnt = 0, scan_cnt = 0;
+            int ships_nw = 0, max_pop = 0;
+            double fort_lvl = 0.0;
+            uint8_t eu_xy_m = (uint8_t)(nation - 20);
+            uint16_t ld_off = n39_rd16(g_dos_ds + 0x0168u);
+            uint16_t ld_seg = n39_rd16(g_dos_ds + 0x016Au);
+            const uint8_t *layer_d = NULL;
+            if (ld_seg != 0u && ((uint32_t)ld_seg << 4) + (uint32_t)ld_off + (uint32_t)(w_m * h_m) <= 0x100000u) {
+                layer_d = g_dos_ram + ((uint32_t)ld_seg << 4) + (uint32_t)ld_off;
+            }
+            if (tcnt_m > 71u) tcnt_m = 71u;
+            for (i = 0; i < (int)tcnt_m; ++i) {
+                const uint8_t *tr = g_dos_ds + DS_TRIBES_BASE + (uint32_t)i * TRIBE_STRIDE;
+                int tx = (int)tr[0], ty = (int)tr[1], tnat = (int)tr[2];
+                int d, dx, dy, is_coast = 0, is_rich = 0;
+                if (tx == 0 && ty == 0) continue;
+                if (tnat < 4 || tnat > 11) continue;
+                if (tnat == 4 || tnat == 5) { aztec_inca++; is_rich = 1; }
+                if ((tr[3] & 0x04u) != 0u) is_rich = 1;
+                if (terr_m && w_m > 0 && h_m > 0) {
+                    for (dy = -1; dy <= 1 && !is_coast; ++dy) {
+                        for (dx = -1; dx <= 1 && !is_coast; ++dx) {
+                            if ((dx || dy) && n39_tile_is_ocean(terr_m, w_m, h_m, tx + dx, ty + dy)) is_coast = 1;
+                        }
+                    }
+                }
+                if (is_coast) coastal_v++;
+                if (pcol_m >= 0) {
+                    d = abs(tx - px_m) + abs(ty - py_m);
+                    if (d < near_any) near_any = d;
+                    if (is_rich && d < near_rich) near_rich = d;
+                }
+            }
+            for (i = 0; i < 8; ++i) {
+                const uint8_t *nn = g_dos_ds + DS_NATIVE_NAT_BASE + (uint32_t)i * NATIVE_NAT_STRIDE;
+                tot_tribes++;
+                if ((nn[0x0Eu + (uint32_t)nation] & 0x20u) == 0u) peace_tribes++;
+            }
+            if (layer_d && pcol_m >= 0 && w_m > 0 && h_m > 0) {
+                uint8_t exp_bit = (uint8_t)(1u << (4 + nation));
+                int dy, dx;
+                for (dy = -12; dy <= 12; ++dy) {
+                    for (dx = -12; dx <= 12; ++dx) {
+                        int nx = px_m + dx, ny = py_m + dy;
+                        if (nx >= 0 && nx < w_m && ny >= 0 && ny < h_m) {
+                            scan_cnt++;
+                            if ((layer_d[ny * w_m + nx] & exp_bit) == 0u) unexp_cnt++;
+                        }
+                    }
+                }
+            }
+            if (ucnt_m > 300u) ucnt_m = 300u;
+            for (i = 0; i < (int)ucnt_m; ++i) {
+                const uint8_t *su = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
+                if ((int)(su[3] & 0x0Fu) == nation && n39_is_ship_type(su[2]) &&
+                    (su[0] != eu_xy_m || su[1] != eu_xy_m)) ships_nw++;
+            }
+            if (ccnt_m > 50u) ccnt_m = 50u;
+            for (i = 0; i < (int)ccnt_m; ++i) {
+                const uint8_t *cc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
+                int pop = (int8_t)cc[0x1F];
+                if (pop > 0 && (int)cc[0x1A] == nation) {
+                    if (pop > max_pop) max_pop = pop;
+                    if ((cc[0x84u] & 0x04u) != 0u) fort_lvl = 1.0;
+                    else if ((cc[0x84u] & 0x02u) != 0u && fort_lvl < 0.5) fort_lvl = 0.5;
+                }
+            }
+            mctx[0] = (double)aztec_inca / 10.0;
+            mctx[1] = (double)coastal_v / 10.0;
+            mctx[2] = (double)near_rich / 40.0;
+            mctx[3] = (double)near_any / 30.0;
+            mctx[4] = (tot_tribes > 0) ? ((double)peace_tribes / (double)tot_tribes) : 1.0;
+            mctx[5] = (scan_cnt > 0) ? ((double)unexp_cnt / (double)scan_cnt) : 0.0;
+            mctx[6] = (double)ships_nw / 4.0;
+            mctx[7] = (double)max_pop / 15.0;
+            mctx[8] = fort_lvl;
+            mctx[9] = (double)g_dos_ds[0x53A6u] / 4.0;
+
+            n39_extract_features48(nation, f48);
+            fprintf(s_telemetry_fp, "M %u %u %d", (unsigned)turn, (unsigned)year, best_c);
+            for (i = 0; i < 5; ++i) {
+                double avg = (score_cnt[i] > 0) ? (score_sum[i] / (double)score_cnt[i]) : 0.0;
+                fprintf(s_telemetry_fp, " %.2f", avg);
+            }
+            fprintf(s_telemetry_fp, " |");
+            for (fi = 0; fi < N39_MLP2_IN; ++fi) fprintf(s_telemetry_fp, " %.5f", f48[fi]);
+            for (fi = 0; fi < 10; ++fi) fprintf(s_telemetry_fp, " %.5f", mctx[fi]);
+            fprintf(s_telemetry_fp, "\n");
+            fflush(s_telemetry_fp);
         }
         if (valid_branch && cand_act[best_c] >= 0) {
             double best_avg = (score_cnt[best_c] > 0) ? (score_sum[best_c] / (double)score_cnt[best_c]) : 0.0;
@@ -1679,6 +1868,35 @@ int native39_mcts_on_decision(
 
     /* Never fork inside dialogs or colony screen or after victory */
     if (indep_win != 0u || ((g_dos_ds[DS_GAME_OPTS_LOW] & 0x08u) != 0u)) return 0;
+
+    /* ── MACRO-OPTION STRATEGY ROLLOUT CHECKPOINT (--macro-lookahead) ──
+     * Every s_macro_interval turns in peacetime, project 5 whole-strategy options
+     * forward s_macro_horizon turns via parallel CRN fork() rollouts and commit
+     * the highest-value macro strategy for the next interval! */
+    if (s_macro_lookahead && scr == SCR_MAP && !indep_war && prim_col >= 0 &&
+        (int)turn >= s_macro_next_turn && (int)active_nat == nation) {
+        static const char *const k_strat_names[5] = {
+            "default", "aztec_native", "multi_expand", "bells_blitz", "mil_surge"
+        };
+        Native39Macro cands[5];
+        int ci, is_child = 0, pick;
+        memset(cands, 0, sizeof(cands));
+        for (ci = 0; ci < 5; ++ci) {
+            cands[ci].kind = MACRO_STRAT_COMMIT;
+            cands[ci].param = ci;
+            snprintf(cands[ci].label, sizeof(cands[ci].label), "%s", k_strat_names[ci]);
+        }
+        pick = mcts_run_parallel_branch("MACRO_STRATEGY", year, turn, nation,
+                                        cands, 5, s_macro_horizon, &is_child);
+        s_macro_strat = cands[pick].param;
+        if (!is_child) {
+            s_macro_next_turn = (int)turn + s_macro_interval;
+        }
+        return 0; /* Immediately execute this turn under the newly committed macro strategy! */
+    }
+
+    /* When ONLY --macro-lookahead is enabled (without slow micro --lookahead), stop here! */
+    if (!s_mcts_enabled) return 0;
 
     /* ── BRANCH POINT D: Europe Purchase Choice (in SCR_EUROPE when gold >= 500) ── */
     if (scr == SCR_EUROPE && gold >= 500 && s_eu_buy_override < 0 &&

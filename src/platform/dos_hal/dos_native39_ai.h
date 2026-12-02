@@ -81,7 +81,8 @@ typedef enum {
     MACRO_EUROPE_BUY_SHIP,  /* In SCR_EUROPE: purchase Caravel (param=2) or Merchantman (param=3) */
     MACRO_EUROPE_SAVE,      /* In SCR_EUROPE: skip purchase, board & sail */
     MACRO_DECLARE_INDEP,    /* Trigger GAME -> DECLARE INDEPENDENCE immediately */
-    MACRO_WAIT_INDEP        /* Postpone independence until expire_turn */
+    MACRO_WAIT_INDEP,       /* Postpone independence until expire_turn */
+    MACRO_STRAT_COMMIT      /* Commit whole-strategy macro option (param = 0..4) for interval turns */
 } Native39MacroKind;
 
 typedef struct {
@@ -229,6 +230,7 @@ int  n39_policy_pick_rush_buy(int nation);       /* -1=default, 0=HoldGold, 1=Ru
 int  n39_policy_gene(int nation, int gene_idx);  /* 0..2 -> MLP V2 out[19..21] >= 0.0 (default 1) */
 #define N39_NUM_KNOBS 12
 double n39_knob(int idx, double lo, double hi, double def_val); /* Auto-tuned continuous/binary strategy knob */
+int  n39_active_macro_strat(void); /* 0=Default, 1=AztecNativeTrade, 2=MultiColonyExpand, 3=BellsBlitz, 4=MilSurge */
 double n39_explore_eps(void);
 
 #endif /* DOS_NATIVE39_AI_H */
