@@ -709,6 +709,8 @@ static int s_fail_found_x = -1;
 static int s_fail_found_y = -1;
 static int s_last_turn_logged = -1;
 static int s_did_post_mapgen_reseed = 0;
+static int s_probe_war_done = 0;
+static int s_probe_war_force_decl = 0;
 static int s_europe_steps = 0;
 static int s_europe_sold = 0;
 static int s_europe_bought = 0;
@@ -1478,7 +1480,12 @@ int native39_autoplay_decide_event(
              * Secondary resource colonies stay Stockade-free so they remain dismantleable! */
             if (cur_col == prim_col && !s_colony_changed_bld && s_colony_steps <= 8) {
                 extern int16_t find_nth_active_colony(int16_t rank);
-                static const int bld_prio[8] = {0, 1, 19, 20, 18, 15, 2, 36};
+                /* Opening Build Order (controlled by NN rush_pol before Year 1570):
+                 *   RushEcon (2): Lumber Mill(36) -> Printing Press(19) -> Stockade(0) -> Fort(1)...
+                 *   Defense (0/1): Stockade(0) -> Fort(1) -> Printing Press(19) -> Newspaper(20)... */
+                static const int bld_prio_econ[8] = {36, 19, 0, 1, 20, 18, 15, 2};
+                static const int bld_prio_def[8]  = {0, 1, 19, 20, 18, 15, 2, 36};
+                const int *bld_prio = (year < 1570u && rush_pol == 2) ? bld_prio_econ : bld_prio_def;
                 int8_t bld_cur = (int8_t)c[0x94u];
                 int total_items = 0, per_page, pi, r, want_row = -1, want_id = -1, cur_row = -1;
                 for (r = 0; r < 40; ++r) {
@@ -1601,11 +1608,12 @@ int native39_autoplay_decide_event(
                 *out_key = (uint16_t)'u';
                 return 1;
             }
-            /* Step B-Pre: Once we have >=4 Artillery (Fortress core) and economy/year>=1620,
-             * ALWAYS arm & mount waiting dock immigrants/soldiers into Dragoons (~350-500g!)
-             * BEFORE buying expensive 900-1400g Artillery #5+ so our army has real Hit-and-Run Dragoons! */
+            /* Step B-Pre: DRAGOON BEACHHEAD SLAUGHTER MACHINE!
+             * Once we have >=2 Artillery and Pop>=5 (or Year>=1580), arm & mount waiting dock
+             * immigrants/soldiers into 4-MP Hit-and-Run Dragoons (~250-400g!) BEFORE buying
+             * expensive 700-1400g Artillery #3+ so we slaughter every 6-unit REF beachhead! */
             if (dock_cnt > 0 && s_europe_arm_tries < 8 && prim_col >= 0 &&
-                art_cnt >= 4 && (tot_pop_now >= 8 || year >= 1620u) && drag_cnt < 10 && gold >= 600) {
+                art_cnt >= 2 && (tot_pop_now >= 5 || year >= 1580u) && drag_cnt < 16 && gold >= 350) {
                 int arm_slot = -1, arm_act = -1;
                 if (find_europe_dock_armable(nation, 1, 1, &arm_slot, &arm_act) >= 0) {
                     uint16_t cx_d = (arm_slot < 3) ? (uint16_t)(233 + arm_slot * 17 + 8)
@@ -1683,6 +1691,17 @@ int native39_autoplay_decide_event(
                 int pi_pick = (!do_stoch && (W->use_learned_policy || n39_mlp_is_loaded()))
                                   ? n39_policy_pick_europe(nation, can_art, can_rec, can_ship)
                                   : -1;
+                /* Gene 2 Early Scout Recruit: on Trip #1 before 1550, if dock is empty and we have no
+                 * Scout yet, recruit 1 cheap immigrant (<=250g) so Step B3 immediately mounts a 4-MP Scout! */
+                if (year < 1550u && dock_cnt == 0 && can_rec && rec_cost <= 250 && gold >= rec_cost + 100 &&
+                    n39_policy_gene(nation, 2)) {
+                    int sc_c = 0, ui_sc2;
+                    for (ui_sc2 = 0; ui_sc2 < (int)unit_count && ui_sc2 < 300; ++ui_sc2) {
+                        const uint8_t *su = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui_sc2 * UNIT_STRIDE;
+                        if ((int)(su[3] & 0x0Fu) == nation && su[2] == 5u) sc_c++;
+                    }
+                    if (sc_c == 0) pi_pick = 1;
+                }
                 /* Anti-Hoarding Guard: NEVER sit on >=2000g idle cash (e.g. Treasure Train windfall)! */
                 if (pi_pick == 3 && gold >= 2000) {
                     if (can_art) pi_pick = 0;
@@ -1885,13 +1904,16 @@ int native39_autoplay_decide_event(
             return 1;
         }
         if (in_father) {
-            /* Smart Founding Father Selection (ovl_06 select_founding_father):
-             * Categories: 0=Trade (Stuyvesant/Fugger/De Witt), 1=Exploration (La Salle! AVOID!),
-             * 2=Military (Washington/Cortes/Drake), 3=Political (Minuit/Jefferson/Pocahontas/Paine/Bolivar).
-             * Cycle Political (3) -> Trade (0) -> Military (2) to boom economy + war while avoiding La Salle! */
+            /* Smart Founding Father Selection (driven by NN COLONIST_FOCUS):
+             * Categories: 0=Trade (Stuyvesant/Fugger/De Witt/Smith), 1=Exploration (De Soto/Hudson/La Salle),
+             * 2=Military (Washington/Cortes/Drake), 3=Political (Minuit/Jefferson/Pocahontas/Paine/Bolivar). */
             if (s_pending_father_downs < 0) {
-                static const int ff_cycle[3] = {3, 0, 2};
-                s_pending_father_downs = ff_cycle[fathers % 3u];
+                int ff_focus = n39_policy_pick_colonist_focus(nation);
+                static const int ff_pol[3]  = {3, 0, 2}; /* Political -> Trade -> Military */
+                static const int ff_trd[3]  = {0, 3, 2}; /* Trade -> Political -> Military (fast Stuyvesant/Smith!) */
+                static const int ff_mil[3]  = {2, 3, 0}; /* Military -> Political -> Trade (fast Cortes/Washington!) */
+                const int *cyc = (ff_focus == 2) ? ff_trd : ((ff_focus == 1) ? ff_mil : ff_pol);
+                s_pending_father_downs = cyc[fathers % 3u];
             }
             if (s_pending_father_downs > 0) {
                 s_pending_father_downs--;
@@ -1964,6 +1986,44 @@ int native39_autoplay_decide_event(
             dos_hal_reseed_rollout(post_rng);
         }
     }
+    /* LABELED RE MODEL PROBE ONLY (never active unless N39_PROBE_WAR="YEAR,ART,DRAG,FORT" is set).
+     * Used strictly for backwards-induction analysis of required war-winning army sizes across D0..D4. */
+    if (!s_probe_war_done && !in_child && prim_col >= 0 && !indep_war) {
+        const char *pe = getenv("N39_PROBE_WAR");
+        if (pe && pe[0]) {
+            int p_yr = 1680, p_art = 0, p_drag = 0, p_fort = 2;
+            if (sscanf(pe, "%d,%d,%d,%d", &p_yr, &p_art, &p_drag, &p_fort) >= 3 && (int)year >= p_yr) {
+                extern int16_t create_unit(int16_t unit_type, int16_t owner, int16_t x, int16_t y);
+                uint8_t *pc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
+                int k;
+                s_probe_war_done = 1;
+                s_probe_war_force_decl = 1;
+                if (p_fort >= 1) {
+                    const int bids1[5] = {0, 1, 10, 18, 19}; /* Stockade, Fort, Lumber Mill, Press, Newspaper */
+                    for (k = 0; k < 5; ++k) pc[0x84u + (unsigned)(bids1[k] >> 3)] |= (uint8_t)(1u << (bids1[k] & 7));
+                }
+                if (p_fort >= 2) {
+                    pc[0x84u + (2u >> 3)] |= (uint8_t)(1u << (2u & 7)); /* Fortress */
+                }
+                for (k = 0; k < p_art; ++k) {
+                    (void)create_unit(11, (int16_t)nation, (int16_t)cx, (int16_t)cy);
+                }
+                for (k = 0; k < p_drag; ++k) {
+                    int16_t uid = create_unit(4, (int16_t)nation, (int16_t)cx, (int16_t)cy);
+                    if (uid >= 0 && uid < 300) {
+                        g_dos_ds[DS_UNITS_BASE + (uint32_t)uid * UNIT_STRIDE + 0x17u] = 20u; /* Veteran Soldier */
+                    }
+                }
+                g_dos_ds[DS_REBEL_PCT] = 100u;
+                g_dos_ds[DS_REBEL_PCT + 1u] = 0u;
+                fprintf(stderr, "[RE-PROBE — NOT UI-LEGAL] Injected Yr=%u D%u: +%d Art, +%d VetDrag, Fort=%d | REF=%d/%d/%d\n",
+                        (unsigned)year, (unsigned)g_dos_ds[DS_HEAD_BASE + 0x18u], p_art, p_drag, p_fort,
+                        rd16s(g_dos_ds + DS_REF_COUNTS + 0u),
+                        rd16s(g_dos_ds + DS_REF_COUNTS + 2u),
+                        rd16s(g_dos_ds + DS_REF_COUNTS + 6u));
+            }
+        }
+    }
     s_landfall_step = 0;
     s_expect_landfall_dialog = 0;
     s_europe_steps = 0;
@@ -2033,7 +2093,8 @@ int native39_autoplay_decide_event(
             if (in_child && (native39_mcts_playout_rand() % 100u) < 15u && at_col_mil >= 5) {
                 ready = (native39_mcts_playout_rand() & 1u) != 0u;
             }
-            if (ready) {
+            if (ready || s_probe_war_force_decl) {
+                s_probe_war_force_decl = 0;
                 if (!in_child) {
                     fprintf(stderr, "[native39-ai] >>> DECLARING INDEPENDENCE in Year %u (Rebel=%u%%, Mil=%d, Art=%d, Fort=%d)! <<<\n",
                             (unsigned)year, (unsigned)rebel_pct, at_col_mil, art_cnt, has_fort);
@@ -2221,12 +2282,13 @@ int native39_autoplay_decide_event(
                 double art_cap = n39_mlp_is_loaded() ? 28.0 : W->art_target;
                 int rich_cx = cx, rich_cy = cy;
                 int rich_col = find_richest_coastal_colony(terr, w, h, nation, 50, &rich_cx, &rich_cy);
+                double dyn_eu_thresh = n39_policy_gene(nation, 0) ? 25.0 : W->eu_stock_thresh;
                 int want_europe = (dock_waiting > 0) ||
                                   (gold >= art_cost && (double)art_cnt < art_cap) ||
                                   (W->recruit_max_cost > 0.0 && (double)rec_cost <= W->recruit_max_cost && gold >= rec_cost) ||
                                   (u[0x0C] > 0) ||
                                   (rich_col >= 0) ||
-                                  ((double)colony_sellable_stock(check_col) >= W->eu_stock_thresh);
+                                  ((double)colony_sellable_stock(check_col) >= dyn_eu_thresh);
 
                 /* If ship arrived at Capital carrying Tools (14), ALWAYS open SCR_COLONY to unload them first! */
                 if (in_col && my_col_here == prim_col && u[0x0C] > 0 && s_last_colony_turn != (int)turn) {
@@ -2642,11 +2704,13 @@ int native39_autoplay_decide_event(
                             ref_land_cnt++;
                         }
                     }
-                    /* 0. GRANDMASTER DRAGOON HIT-AND-RUN: if a Dragoon just stepped out of our Fortress
-                     * to kill an adjacent REF unit, IMMEDIATELY retreat back inside the Fortress on the
-                     * same turn (using remaining movement!) so it NEVER gets caught in the open! */
-                    if (indep_war && utype == 4u && !in_prim_col && prim_col >= 0 &&
-                        (ref_res > 0 || ref_land_cnt > 12) && abs(ux - cx) <= 2 && abs(uy - cy) <= 2) {
+                    /* 0. GRANDMASTER DRAGOON / CONTINENTAL CAVALRY HIT-AND-RUN:
+                     * ONLY while King REF reserves are still landing (ref_res > 0)! If a Dragoon/Cavalry
+                     * just stepped out of our Fortress to kill a REF unit, IMMEDIATELY retreat back inside
+                     * the Fortress on the same turn so it's untouchable! Once ref_res <= 0, DO NOT retreat —
+                     * march out and finish the War! */
+                    if (indep_war && (utype == 4u || utype == 7u) && !in_prim_col && prim_col >= 0 &&
+                        ref_res > 0 && abs(ux - cx) <= 2 && abs(uy - cy) <= 2) {
                         int rdx = 0, rdy = 0;
                         if (n39_bfs_next_land_step(terr, w, h, ux, uy, cx, cy, nation, 0, &rdx, &rdy)) {
                             *out_key = n39_dir_to_key(rdx, rdy);
@@ -2659,21 +2723,22 @@ int native39_autoplay_decide_event(
                      *   - Posture 1 (Fortify): handled earlier (100% fortified defense). */
                     if (best_prio > 0 && !damaged) {
                         int tx_a = ux + best_dx, ty_a = uy + best_dy;
-                        int stack_a = 0, ui_s;
-                        for (ui_s = 0; ui_s < (int)unit_count && ui_s < 300; ++ui_s) {
-                            const uint8_t *su = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui_s * UNIT_STRIDE;
-                            if ((int)su[0] == tx_a && (int)su[1] == ty_a &&
-                                n39_is_hostile_unit(su, nation, indep_war, king_nation)) {
-                                stack_a++;
-                            }
-                        }
-                        /* Artillery (utype==11) has a massive open-field penalty in 1994 Colonization!
-                         * Never march Artillery out into open terrain against big REF stacks: use Dragoons/Soldiers
-                         * (utype != 11) for open-field attacks, and keep Artillery defending/bombarding from colonies! */
+                        /* Artillery (utype==11) has a massive -75% open-field penalty in 1994 Colonization
+                         * (1.75 attack in open field vs 17.5 defense fortified inside a Fortress!).
+                         * NEVER march Artillery out of a Fortress into open terrain while REF reserves remain!
+                         * Dragoons/Cavalry (4 MP) ONLY ambush flat open tiles (no Forest 0x08 / Hills 0x20)
+                         * or damaged REF units while ref_res > 0; Soldiers hold the Fortress meat-grinder! */
                         int is_art = (utype == 11u);
+                        int is_cav = (utype == 4u || utype == 7u);
+                        uint8_t ta_atk = (terr && tx_a >= 0 && tx_a < w && ty_a >= 0 && ty_a < h) ? terr[ty_a * w + tx_a] : 0u;
+                        int target_def_terrain = (((ta_atk & 0x28u) != 0u) || ((ta_atk & 0x1Fu) == 0x18u));
+                        int target_is_king_col = (indep_war && king_nation >= 0 && n39_colony_at(tx_a, ty_a, (int)king_nation) >= 0);
+                        int target_damaged = (best_prio >= 27); /* damaged bonus (+15) applied above */
                         if (!in_prim_col ||
-                            (!is_art && ((eff_posture == 2 && at_col_mil >= 2) || at_col_mil >= 5)) ||
-                            (is_art && at_col_mil >= 4 && (stack_a >= 2 || at_col_mil >= 6 || ref_land_cnt <= 12))) {
+                            target_is_king_col ||
+                            (is_cav && at_col_mil >= 4 && (!target_def_terrain || target_damaged || ref_res <= 0)) ||
+                            (!is_art && !is_cav && ref_res <= 0 && ((eff_posture == 2 && at_col_mil >= 2) || at_col_mil >= 5)) ||
+                            (is_art && ref_res <= 0 && at_col_mil >= 4 && ref_land_cnt <= 8)) {
                             *out_key = n39_dir_to_key(best_dx, best_dy);
                             return 1;
                         }
@@ -2688,9 +2753,13 @@ int native39_autoplay_decide_event(
                                               (is_art && ((interv_on && at_col_mil >= 3 && ref_land_cnt <= 16) ||
                                                           (at_col_mil >= 5 &&
                                                            (ref_land_cnt <= mil_cnt + (interv_on ? 12 : 4) || ref_land_cnt <= (interv_on ? 24 : 12)))))));
+                        /* Dragoons & Continental Cavalry (4 MP!) can sortie up to dist==2 from our Fortress,
+                         * kill a landed REF unit, and retreat back into the Fortress on the SAME turn! */
+                        int cav_raid_d = (indep_war && (utype == 4u || utype == 7u) && in_prim_col &&
+                                          !damaged && at_col_mil >= 5) ? 3 : 0;
                         int max_hunt_d = safe_to_march ? 999 :
-                                         ((!is_art && eff_posture == 2 && (!in_prim_col || at_col_mil >= 4)) ? 20 :
-                                          ((!is_art && (double)at_col_mil >= W->war_hunt_mil && (!in_prim_col || at_col_mil >= 5)) ? 14 : 0));
+                                         ((!is_art && ref_res <= 0 && eff_posture == 2 && (!in_prim_col || at_col_mil >= 4)) ? 20 :
+                                          ((!is_art && ref_res <= 0 && (double)at_col_mil >= W->war_hunt_mil && (!in_prim_col || at_col_mil >= 5)) ? 14 : cav_raid_d));
                         if (!damaged && max_hunt_d > 0 && (!in_prim_col || at_col_mil >= 4 || (ref_res <= 0 && ref_land_cnt <= mil_cnt && at_col_mil >= 2))) {
                         int near_tx = -1, near_ty = -1, best_d = max_hunt_d, found_ref = 0;
                         for (i = 0; i < (int)unit_count && i < 300; ++i) {
@@ -2698,6 +2767,10 @@ int native39_autoplay_decide_event(
                             int is_ref = (indep_war && king_nation >= 0 && (int)(eu[3] & 0x0Fu) == (int)king_nation);
                             if (!n39_is_hostile_unit(eu, nation, indep_war, king_nation)) continue;
                             if (n39_tile_is_ocean(terr, w, h, (int)eu[0], (int)eu[1])) continue;
+                            if (ref_res > 0 && in_prim_col) {
+                                uint8_t et = terr[(int)eu[1] * w + (int)eu[0]];
+                                if (((et & 0x28u) != 0u || (et & 0x1Fu) == 0x18u) && !(eu[4] & 0x08u)) continue;
+                            }
                             if (found_ref && !is_ref) continue;
                             {
                                 int d = abs((int)eu[0] - ux) + abs((int)eu[1] - uy);
@@ -2765,7 +2838,9 @@ int native39_autoplay_decide_event(
                                 else if (au[8] != 5u) awake_other++;
                             }
                         }
-                        if (awake_other == 0 || (ref_res_k <= 0 && fort_here >= 4 && (interv_k || at_col_mil >= 10))) {
+                        if (awake_other == 0 ||
+                            (utype != 11u && fort_here >= 6) ||
+                            (ref_res_k <= 0 && fort_here >= 4 && (interv_k || at_col_mil >= 10))) {
                             *out_key = K_SPACE;
                             return 1;
                         }
