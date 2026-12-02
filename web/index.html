@@ -4,18 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Colonization</title>
+  <link rel="stylesheet" href="https://v8.js-dos.com/latest/js-dos.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Minimal Upload & Patch Picker -->
+  <!-- Launcher Gate -->
   <section id="uploadGate" class="gate wood-panel">
     <h1>Colonization</h1>
-    <div class="sub">1994 DOS decompilation &bull; WebAssembly</div>
+    <div class="sub">1994 DOS &bull; WebAssembly</div>
 
     <div id="dropzone" class="dropzone">
-      <strong id="dropTitle">Upload Colonization DOS VICEROY.EXE</strong>
-      <small id="dropHint">Processed locally in your browser</small>
-      <input id="fileInput" type="file" accept=".exe,.EXE" class="hidden" />
+      <strong id="dropTitle">Upload Colonization DOS Folder, ZIP, or VICEROY.EXE</strong>
+      <small id="dropHint">Drop a folder/ZIP to play in DOS WebAssembly, or VICEROY.EXE alone to patch</small>
+      <div class="pick-links">
+        <button type="button" id="btnPickFolder">Choose Game Folder</button>
+        <button type="button" id="btnPickFile">Choose ZIP / VICEROY.EXE</button>
+      </div>
+      <input id="folderInput" type="file" webkitdirectory multiple class="hidden" />
+      <input id="fileInput" type="file" accept=".zip,.exe,.EXE" class="hidden" />
     </div>
 
     <div class="seg-label">Patch Set</div>
@@ -24,96 +30,47 @@
       <button type="button" class="seg-btn" data-patch="minimal">Bug Fixes</button>
       <button type="button" class="seg-btn selected" data-patch="full">Full Automation</button>
     </div>
-    <div id="patchNote" class="patch-note">Bug fixes, colony automation menu, auto-wired trade routes, 200/400/600 warehouses.</div>
+    <div id="patchNote" class="patch-note">Bug fixes, Colony Automation Menu (g), Auto-Wire Trade Routes (t), 200/400/600 warehouses.</div>
 
     <div class="actions">
-      <button id="btnPlayWasm" class="primary" disabled>Play</button>
+      <button id="btnPlayDos" class="primary" disabled>Play in Browser</button>
       <button id="btnDownloadDos" disabled>Download DOS EXE</button>
     </div>
     <div id="gateMsg" class="gate-err"></div>
   </section>
 
-  <!-- Playable WebAssembly Workspace -->
-  <section id="gameShell" class="game-shell hidden">
+  <!-- Real 16-bit DOS Colonization running in WebAssembly (DOSBox-WASM) -->
+  <section id="dosShell" class="dos-shell hidden">
     <div class="topbar">
       <div class="topbar-left">
-        <span class="stat"><strong id="hudYear">Spring 1492</strong></span>
-        <span class="stat">Gold <strong id="hudGold">2500</strong></span>
-        <span class="stat">Cap <strong id="hudCap">200</strong></span>
+        <strong class="brand">COLONIZATION</strong>
+        <span id="activePatchLabel" class="stat">Full Automation</span>
+      </div>
+      <div class="topbar-keys" id="hotkeyBar">
+        <span class="hk" data-tip="Open the native 10-item Colony Automation Menu inside any Colony Screen (or click the top-bar badge)."><b>g</b> Menu</span>
+        <span class="hk" data-tip="Toggle all colony automation flags on/off for the current colony."><b>a</b> All</span>
+        <span class="hk" data-tip="Auto-Build Queue: automatically starts the next infrastructure building when one finishes."><b>q</b> Build</span>
+        <span class="hk" data-tip="Auto-Assign Workers: moves misassigned specialists into matching buildings for 2x output."><b>w</b> Workers</span>
+        <span class="hk" data-tip="Spoilage Guard: shifts overflowing raw-material harvesters to Town Hall (Liberty Bells)."><b>s</b> Spoil</span>
+        <span class="hk" data-tip="Factory Reserve: keeps 100 raw materials before Custom House exports so factories stay supplied."><b>r</b> Reserve</span>
+        <span class="hk" data-tip="Cycle colony logistics role: MAN -> FEED -> HUB -> PORT."><b>h</b> Role</span>
+        <span class="hk" data-tip="Optimize Workers Now: immediately reassign specialists on the current turn."><b>o</b> Optimize</span>
+        <span class="hk" data-tip="Apply Policy to All Colonies: copies B/W/S/R flags across your empire (keeps roles)."><b>k</b> Sync All</span>
+        <span class="hk" data-tip="Auto-Wire Trade Routes: creates missing Feeder->Hub->Port->Europe routes and assigns idle transports."><b>t</b> Auto-Wire</span>
       </div>
       <div class="topbar-right">
-        <select id="livePatchSwitch" title="Switch WebAssembly patch set">
-          <option value="null">Vanilla</option>
-          <option value="minimal">Bug Fixes</option>
-          <option value="full" selected>Full Automation</option>
-        </select>
-        <button id="btnOpenMenu" title="Open colony automation settings (g)">Automation (g)</button>
-        <button id="btnAutoWire" title="Link Feeder -> Hub -> Port -> Europe routes and assign idle transports (t)">Auto-Wire (t)</button>
-        <button id="btnEndTurn" class="primary" title="Advance one turn (Enter)">End Turn</button>
-        <button id="btnAutoPlay" title="Automatically advance turns">Auto-Play</button>
-        <button id="btnDownloadDosLive" title="Download client-side BPS-patched 16-bit DOS VICEROY.EXE">DOS EXE</button>
+        <button id="btnDownloadDosLive">Download EXE</button>
+        <button id="btnBackToGate">Patch Set</button>
       </div>
     </div>
 
-    <div class="workspace">
-      <div class="map-wrap">
-        <canvas id="mapCanvas" width="928" height="580"></canvas>
-      </div>
-
-      <aside class="sidebar">
-        <div class="section">
-          <div class="section-title"><span>Colonies</span><span id="colonyCount">0</span></div>
-          <div id="colonyList"></div>
-        </div>
-        <div class="section">
-          <div class="section-title"><span>Trade Routes</span><span id="routeCount">0</span></div>
-          <div id="routeList"></div>
-        </div>
-        <div class="section">
-          <div class="section-title"><span>Unit</span></div>
-          <div id="unitInfo" class="unit-meta">Select a unit on the map.</div>
-          <div class="actions">
-            <button id="btnFound" title="Found a new colony with selected colonist (b)">Found (b)</button>
-            <button id="btnOptimize" title="Move misassigned specialists to matching buildings (o)">Optimize (o)</button>
-          </div>
-        </div>
-        <div class="section" style="border-bottom:none; flex:1;">
-          <div class="section-title"><span>Log</span></div>
-          <div id="eventLog" class="log-box"></div>
-        </div>
-      </aside>
-    </div>
+    <div id="tipRibbon" class="tip-ribbon">In Colony Screen: hover any hotkey above to see what it does, or press <b>g</b> for the native Automation Menu.</div>
+    <div id="dosContainer" class="dos-stage"></div>
   </section>
 
-  <!-- Colony Automation Modal (clean checkboxes + hover explanation bar) -->
-  <div id="autoModal" class="modal-backdrop hidden">
-    <div class="col-modal wood-panel">
-      <h2>Automation &mdash; <span id="modalColName"></span></h2>
-      <label class="check-row" data-tip="Queues the next infrastructure building (Lumber Mill -> Warehouse -> Expansion -> Press) when one finishes."><input type="checkbox" id="chkBuild" /> Auto-Build Queue</label>
-      <label class="check-row" data-tip="Moves misassigned specialists into their matching indoor buildings for 2x output."><input type="checkbox" id="chkWorkers" /> Auto-Assign Workers</label>
-      <label class="check-row" data-tip="Shifts overflowing raw-material harvesters to Town Hall (Liberty Bells) instead of wasting goods."><input type="checkbox" id="chkSpoil" /> Spoilage Guard</label>
-      <label class="check-row" data-tip="Keeps 100 raw materials in stock before Custom House exports so local factories stay supplied."><input type="checkbox" id="chkReserve" /> Factory Reserve</label>
-      <hr class="divider" />
-      <label class="check-row" data-tip="Excluded from automatic route wiring; manage routes manually."><input type="radio" name="colRole" value="0" /> Role: Manual</label>
-      <label class="check-row" data-tip="Ships raw Sugar, Tobacco, Cotton, Furs, Lumber, and Ore to the nearest Mfg Hub."><input type="radio" name="colRole" value="16" /> Role: Raw Feeder</label>
-      <label class="check-row" data-tip="Receives raw inputs and ships finished Rum, Cigars, Cloth, Coats, and Tools to the nearest Port."><input type="radio" name="colRole" value="32" /> Role: Mfg Hub</label>
-      <label class="check-row" data-tip="Coastal port that exports finished goods and Silver directly to Europe by sea."><input type="radio" name="colRole" value="48" /> Role: Export Port</label>
-      <hr class="divider" />
-      <label class="check-row" data-tip="Immediately moves misassigned specialists into matching buildings this turn."><input type="checkbox" id="chkOptNow" /> Optimize Workers Now</label>
-      <label class="check-row" data-tip="Copies the 4 automation checkboxes above to every colony you own (keeps each colony's role)."><input type="checkbox" id="chkApplyAll" /> Apply to All Colonies</label>
-      <label class="check-row" data-tip="Creates missing Feeder -> Hub -> Port -> Europe routes and assigns idle wagons/ships (keeps manual routes)."><input type="checkbox" id="chkAutowire" /> Auto-Wire Trade Routes</label>
-      <div id="modalTip" class="tip-bar">Hover an option to see what it does.</div>
-      <div class="modal-footer">
-        <button id="btnModalCancel">Cancel</button>
-        <button id="btnModalSave" class="primary">Apply</button>
-      </div>
-    </div>
-  </div>
-
+  <script src="https://v8.js-dos.com/latest/js-dos.js"></script>
   <script src="bps.js"></script>
-  <script src="dist/colonize_null.js"></script>
-  <script src="dist/colonize_minimal.js"></script>
-  <script src="dist/colonize_full.js"></script>
+  <script src="zip.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
