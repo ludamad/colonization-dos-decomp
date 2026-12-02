@@ -212,15 +212,16 @@ button.col-btn.primary:hover:not(:disabled) {
   color: #fff3c7;
 }
 
-/* Compact Hover Explanation Bar */
+/* Compact Hover Explanation Bar (fixed height — zero layout shift) */
 .tip-bar {
   background-color: var(--wood-dark);
   border: 1px solid var(--border);
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.35;
-  padding: 7px 9px;
-  min-height: 32px;
+  padding: 6px 9px;
+  height: 46px;
+  overflow: hidden;
   display: flex;
   align-items: center;
 }
