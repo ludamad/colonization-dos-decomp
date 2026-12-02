@@ -113,23 +113,24 @@
   }
 
   function refreshAssetStatus(fromCache) {
+    const row = $('uploadRow');
     const pill = $('assetPill');
     const txt = $('assetText');
     const clr = $('btnClearCache');
 
     if (hasFullGameFolder()) {
+      row.classList.add('hidden');
       pill.classList.add('loaded');
-      txt.textContent = fromCache
-        ? `Cached (${uploadedFiles.size} files)`
-        : `Ready (${uploadedFiles.size} files)`;
       clr.classList.remove('hidden');
-      defaultTip = 'Hover any button for details, or click Play.';
+      defaultTip = 'Choose a preset and click Play.';
     } else if (stockExeBytes) {
+      row.classList.remove('hidden');
       pill.classList.add('loaded');
       txt.textContent = fromCache ? 'Cached VICEROY.EXE' : 'VICEROY.EXE ready';
       clr.classList.remove('hidden');
       defaultTip = 'Ready for DOS EXE download. Upload full folder/ZIP to play in browser.';
     } else {
+      row.classList.remove('hidden');
       pill.classList.remove('loaded');
       txt.textContent = 'No game files';
       clr.classList.add('hidden');

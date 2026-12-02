@@ -62,10 +62,31 @@ html, body {
 }
 
 .gate-head {
+  position: relative;
   text-align: center;
   padding-bottom: 14px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--wood-hi);
+}
+
+button.corner-btn {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  background-color: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+button.corner-btn:hover {
+  color: var(--gold);
+  background-color: var(--wood-dark);
+  border-color: var(--border);
 }
 
 .gate h1 {
@@ -246,6 +267,7 @@ button.col-btn.primary:hover:not(:disabled) {
   height: min(100vh, calc(100vw / 1.6)) !important;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  cursor: none;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;

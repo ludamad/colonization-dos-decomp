@@ -8496,1352 +8496,1895 @@ var _free,
   _asyncify_start_rewind,
   _asyncify_stop_rewind,
   memory,
-  _build_version_text,
-  _build_date_text,
-  _status_message_index,
-  _ovl01_key_landho,
-  _ovl01_active_nation_word,
-  _city_search_section,
-  _ovl01_dialog_input_buf,
-  _ovl01_options_lo,
-  _unit_order_by_offset,
-  _active_unit,
-  _unit_count,
-  _display_lookup_primary_index,
-  _Unit,
-  _unit_x_by_offset,
-  _unit_y_by_offset,
-  _turn,
-  _difficulty,
-  _ovl01_tutorial_flags_6,
-  _unit_type_by_offset,
-  _Ovl01UnitTypeDesc,
-  _ovl01_tutorial_flags_7,
+  _g_dos_ds,
+  __indirect_function_table,
+  _crt_streams,
+  _crt_buffer_info,
+  _crt_dos_handle_limit,
+  _crt_handle_flags,
+  _view_nation,
+  _seg004_vga_framebuffer,
+  _Colony,
+  _Nation,
+  _NativeNation,
+  _Ovl01ProfessionName,
   _Ovl01UnitRow,
-  _nation_name_ids,
-  _ovl01_tutorial_flags_0,
-  _wagon_train_limit_by_nation,
-  _nearest_colony_distance,
+  _Ovl01UnitTypeDesc,
+  _Player,
+  _Tribe,
+  _Unit,
+  _UnitTypeProps,
+  _action_names,
+  _active_nation,
+  _active_nation_word,
+  _active_palette_offset,
+  _active_palette_segment,
+  _active_unit,
+  _active_unit_render_state,
+  _adjacent_owner,
+  _allocation_callback_active,
+  _allocation_callback_address,
+  _allocation_failed,
+  _alternate_bombard_sprite,
+  _alternate_profession_format,
+  _ambush_label,
+  _artillery_open_label,
+  _artillery_raid_label,
+  _atexit_handler_count,
+  _atexit_pending_flag,
+  _attack_bonus_label,
+  _attitude_names,
+  _attitudinal_names,
+  _audio_enabled,
+  _audio_paused,
+  _autumn,
+  _background_height,
+  _background_offset,
+  _background_segment,
+  _background_stride,
+  _base_firepower_by_side,
   _best_adjacent_x,
   _best_adjacent_y,
-  _terrain_has_yield_by_offset,
-  _x_offsets,
-  _y_offsets,
-  _ovl01_region_tile_counts,
+  _bios_video_mode,
+  _bombard_label,
+  _bombard_sprite,
+  _build_date_text,
+  _build_version_text,
+  _building_cargo_map,
+  _building_category_slots,
+  _building_hammer_cost_at_offset,
+  _building_name_id_at_offset,
+  _building_type_table,
+  _buildingrecord_cargo_map_index_at_offset,
+  _buildingrecord_minimum_population_at_offset,
+  _buildingrecord_next_flag_at_offset,
+  _buildingrecord_prerequisite_flag_at_offset,
+  _buildingrecord_tool_cost_base_at_offset,
+  _buildingrecord_unclassified_code_02_at_offset,
+  _cap_table,
+  _capital_label,
+  _cargo_building_map,
+  _cargo_label,
   _cargo_name_table,
-  _unit_profession_by_offset,
-  _Ovl01ProfessionName,
-  _viewport_right,
-  _viewport_left,
-  _viewport_top,
-  _viewport_bottom,
-  _ovl01_view_nation_word,
-  _ovl01_debug_marker_color,
-  _ovl01_debug_marker_x,
-  _ovl01_debug_marker_y,
-  _ovl01_debug_marker_value,
-  _ovl01_nation_region_table,
-  _ovl01_region_flags,
+  _cargo_price_bytes,
+  _cargo_resource_names,
+  _census_active_attack_strength,
+  _census_alive_count,
+  _census_armed_ship_count,
+  _census_colonist_count,
+  _census_colony_population_clamped,
+  _census_flag_b,
+  _census_flag_c,
+  _census_owned_colonies,
+  _census_royal_credit,
+  _census_ship_capacity,
+  _census_ship_count,
+  _census_threshold,
+  _census_total_attack_words,
+  _census_unit_type_counts,
+  _cheat_options_byte,
+  _city_search_key,
+  _city_search_section,
+  _city_search_text,
+  _class_name_id_at_offset,
+  _class_value_at_offset,
+  _coarse_land_edges,
+  _coarse_scores,
+  _coarse_sea_edges,
+  _coast_quadrants,
+  _colony_array,
   _colony_count,
-  _debug_section_922,
-  _debug_file_91d,
-  _unit_selection_mode,
-  _menu_dialog_offset,
-  _menu_dialog_segment,
-  _pop_score_table,
-  _ovl01_unit_flash_enabled,
-  _ovl01_end_of_turn_flag,
-  _viewport_target_x,
-  _viewport_target_y,
-  _ovl01_had_active_unit_this_turn,
-  _ovl01_options_hi,
-  _turn_processing,
-  _ovl01_zoom_level,
-  _overboard_key,
-  _ovl01_str_id_cancel,
-  _tribe_policy_bytes,
-  _unit_cycle_by_offset,
+  _colony_iteration_cursor,
+  _colony_label,
+  _colony_message_names,
+  _colony_misc_names,
+  _colony_nation_by_offset,
+  _colony_render_mode,
+  _colony_ship_type,
+  _colony_title_names,
+  _colony_work_slot_count_by_tier,
+  _colony_x_coords,
+  _colony_y_coords,
+  _combat_analysis_options,
+  _combat_analysis_title,
+  _combat_extra_flags_bytes,
+  _combat_flags_bytes,
+  _comparison_foreground,
+  _comparison_surface,
+  _comparison_surface_offset,
+  _comparison_surface_segment,
+  _comparison_value_color,
+  _conventional_free_bytes_high,
+  _conventional_free_bytes_low,
+  _conventional_initial_free_high,
+  _conventional_initial_free_low,
+  _conventional_initialized,
+  _conventional_low_water,
+  _conventional_low_water_high,
+  _conventional_low_water_low,
+  _country_flags,
+  _crt_device_hook_signature,
+  _crt_dos_error_byte,
+  _crt_dos_major_version,
+  _crt_environment_vector_offset,
+  _crt_errno_word,
+  _crt_random_state_hi,
+  _crt_random_state_lo,
+  _crt_stream_counter,
+  _current_colony_flag_id,
   _current_colony_id,
   _current_colony_id_plus4,
-  _ovl01_current_village_index,
+  _current_colony_row_ptr,
+  _current_features,
+  _current_terrain,
+  _current_tick,
+  _current_tile_x,
+  _current_tile_y,
+  _current_visibility,
+  _cursor_blink_deadline,
+  _cursor_button_mask,
+  _cursor_game_mode,
+  _cursor_hide_entry_offset,
+  _cursor_nibble_0590,
+  _cursor_nibble_0592,
+  _cursor_restore_entry_offset,
+  _cursor_save_entry_offset,
+  _cursor_show_entry_offset,
+  _cursor_tile_x,
+  _cursor_tile_y,
+  _cursor_update_entry_offset,
+  _custom_map_flag,
+  _debug_file_91d,
+  _debug_memory_arena,
+  _debug_memory_dialog,
+  _debug_memory_file,
+  _debug_memory_section,
+  _debug_memory_stack,
+  _debug_options_file,
+  _debug_options_section,
+  _debug_reveal,
+  _debug_section_922,
+  _decimal_zero_padding,
+  _default_nation_name,
+  _defender_modifier_low,
+  _dialog_active_portrait,
+  _dialog_background_available,
+  _dialog_buffer_mode,
+  _dialog_character_class,
+  _dialog_choice_mask,
+  _dialog_choice_prefix,
+  _dialog_color_resource_name,
+  _dialog_default_background_alt_color_low,
+  _dialog_default_background_color_low,
+  _dialog_default_colors,
+  _dialog_default_font_geometry,
+  _dialog_default_x,
+  _dialog_default_y__ds_0833,
+  _dialog_default_y__ds_1F5A,
+  _dialog_directive_choices_a,
+  _dialog_directive_choices_b,
+  _dialog_directive_default,
+  _dialog_directive_disable_choices,
+  _dialog_directive_layout,
+  _dialog_directive_limit,
+  _dialog_directive_surface,
+  _dialog_directive_text,
+  _dialog_directive_x,
+  _dialog_directive_y,
+  _dialog_display_flags,
+  _dialog_display_flags_word,
+  _dialog_font_kind,
+  _dialog_font_offset__ds_1F6C,
+  _dialog_footer_color,
+  _dialog_footer_type,
+  _dialog_frame_border_color,
+  _dialog_frame_light_color,
+  _dialog_frame_shadow_color,
+  _dialog_game_section,
+  _dialog_help_requested,
+  _dialog_hex_padding,
+  _dialog_input_cursor_suffix,
+  _dialog_input_suffix,
+  _dialog_input_width_sample,
+  _dialog_key_colonyoptions_a6d,
+  _dialog_key_dosyes_b8b,
+  _dialog_key_europenotleave_97b,
+  _dialog_key_europenotleave_a1e,
+  _dialog_key_gameoptions_a61,
+  _dialog_key_nocity_a5a,
+  _dialog_key_override_active,
+  _dialog_key_override_extra,
+  _dialog_key_soundoptions_a7b,
+  _dialog_key_suredisband_a01,
+  _dialog_key_suredisband_a0d,
+  _dialog_key_toomanycolonies_9e5,
+  _dialog_king_animation,
+  _dialog_king_deadline,
+  _dialog_king_frame,
+  _dialog_literal_percent,
+  _dialog_markup_chars,
+  _dialog_mouse_button_held,
+  _dialog_mouse_clicked,
+  _dialog_mouse_enabled,
+  _dialog_mouse_right_button,
+  _dialog_mouse_visible,
+  _dialog_mouse_x,
+  _dialog_mouse_y,
+  _dialog_number_values,
+  _dialog_numeric_default_text,
+  _dialog_numeric_widget,
+  _dialog_palette_mode,
+  _dialog_palette_pending,
+  _dialog_palette_redirect_offset,
+  _dialog_palette_redirect_segment,
+  _dialog_placeholder_country,
+  _dialog_placeholder_hex,
+  _dialog_placeholder_number,
+  _dialog_placeholder_string,
+  _dialog_placeholder_year,
+  _dialog_portrait_animation_suffix,
+  _dialog_primary_context,
+  _dialog_primary_context_low,
+  _dialog_render_mode,
+  _dialog_restore_suppressed,
+  _dialog_saved_surface,
+  _dialog_secondary_context,
+  _dialog_source,
+  _dialog_source_kind,
+  _dialog_special_mode,
+  _dialog_string_slots,
+  _dialog_surface_handle,
+  _dialog_surface_handle_high,
+  _dialog_surface_handle_low,
+  _dialog_surface_height,
+  _dialog_surface_offset,
+  _dialog_surface_segment,
+  _dialog_surface_stride,
+  _dialog_tertiary_context,
+  _dialog_text_filename,
+  _dialog_timed_exit,
+  _dialog_unit_hint_pending,
+  _dialog_word_separator,
+  _difficulty,
+  _difficulty_format_bytes,
+  _difficulty_names,
+  _display_lookup_a_primary,
+  _display_lookup_a_secondary,
+  _display_lookup_b_primary,
+  _display_lookup_b_secondary,
+  _display_lookup_primary_index,
+  _display_lookup_secondary_index,
+  _drake_label,
+  _draw_origin_x,
+  _draw_origin_y,
+  _draw_rect_bottom,
+  _draw_rect_left,
+  _draw_rect_right,
+  _draw_rect_top,
+  _driver_setup_flag,
+  _ds_832e_word,
+  _ds_853e_word,
+  _ds_8540_word,
+  _europe_label_names,
+  _extended_free_bytes_high,
+  _extended_free_bytes_low,
+  _extended_initial_free_high,
+  _extended_initial_free_low,
+  _extended_initialized,
+  _extended_low_water,
+  _extended_low_water_high,
+  _extended_low_water_low,
+  _extra_game_flags,
+  _father_category_names,
+  _father_first_nation,
+  _father_name_id_at_offset,
+  _father_names_by_offset,
+  _father_owners,
+  _fatigue_label,
+  _feature_cursor_offset,
+  _feature_cursor_segment,
+  _feature_layer_offset,
+  _feature_layer_segment,
+  _field_fishing_yield,
+  _fleet_count_a_by_offset,
+  _fleet_count_b_by_offset,
+  _foreign_force_counts,
+  _fortified_label,
+  _founding_fathers,
+  _game_active_word,
+  _game_options_low_byte,
+  _game_random_seed,
+  _game_year,
+  _gfx_clip_bottom,
+  _gfx_clip_left,
+  _gfx_clip_right,
+  _gfx_clip_top,
+  _grid_offset_x,
+  _grid_offset_y,
+  _head_base,
+  _hide_resources,
+  _hint_flags,
+  _home_port_names,
+  _independence_ally,
   _indianforest_key,
-  _ovl01_dialog_tribe_context,
   _indianforest_msg_951,
   _indianroad_key,
   _indianroad_msg_96f,
-  _dialog_key_europenotleave_97b,
-  _selected_colony_offset,
-  _colony_nation_by_offset,
-  _active_nation,
-  _dialog_key_toomanycolonies_9e5,
-  _dialog_key_suredisband_a01,
-  _dialog_key_suredisband_a0d,
-  _ovl01_dialog_theme_ptr_lo,
-  _ovl01_dialog_theme_ptr_hi,
-  _nation_adjective_ids,
-  _ovl01_str_open_paren,
-  _ovl01_str_id_specialist,
-  _ovl01_str_id_free_colonist,
-  _ovl01_str_close_paren,
-  _ovl01_unit_sprite_sheet_lo,
-  _ovl01_unit_sprite_sheet_hi,
-  _dialog_key_europenotleave_a1e,
-  _unit_target_x_by_offset,
-  _unit_target_y_by_offset,
-  _trade_route_count,
-  _ovl01_key_pick_route,
-  _terrain_display_mode,
-  _ovl01_debug_reveal_all,
-  _ovl01_ctype_flags,
-  _debug_memory_arena,
-  _debug_memory_dialog,
-  _ovl01_debug_memory_heap_lo,
-  _ovl01_debug_memory_heap_hi,
-  _debug_memory_stack,
-  _ovl01_heap_mark_27b2,
-  _ovl01_debug_memory_work_lo,
-  _ovl01_debug_memory_work_hi,
-  _debug_memory_section,
-  _debug_memory_file,
-  _city_search_key,
-  _city_search_text,
-  _view_nation,
-  _dialog_key_nocity_a5a,
-  _dialog_key_gameoptions_a61,
-  _g_dos_ds,
-  _ovl01_palette_cycling_disabled,
-  _ovl01_colony_options_lo,
-  _ovl01_colony_options_hi,
-  _dialog_key_colonyoptions_a6d,
-  _ovl01_colony_options_word,
-  _audio_paused,
-  _audio_enabled,
-  _ovl01_audio_option_3,
-  _dialog_key_soundoptions_a7b,
-  _music_track,
-  _pickmusic_key,
+  _info_resource_names,
+  _intro_display_restore,
+  _intro_style_accent,
+  _intro_style_background,
+  _intro_style_border,
+  _intro_style_primary,
+  _intro_style_secondary,
+  _intro_text_bottom,
+  _intro_text_right,
+  _intro_text_width,
+  _intro_text_x,
+  _intro_text_y,
+  _king_portrait_key,
+  _land_neighbor_count,
+  _land_neighbor_mask,
+  _last_save_filename,
+  _level_name_a_at_offset,
+  _level_name_b_at_offset,
+  _level_name_c_at_offset,
+  _load_error_key,
+  _load_good_key,
+  _load_not_key,
+  _load_old_key,
+  _load_size_key,
+  _local_map_layers,
+  _local_scores,
+  _map_animation_x,
+  _map_animation_y,
+  _map_buffer_height,
+  _map_buffer_width,
+  _map_dirty_flag,
+  _map_generation_error_code,
+  _map_layer_bytes_high,
+  _map_layer_bytes_low,
+  _map_margin,
+  _map_mask_layer_offset,
+  _map_mask_layer_segment,
+  _map_pixel_height,
+  _map_pixel_width,
+  _map_scale,
+  _map_size_x,
+  _map_size_y,
+  _map_surface,
+  _map_terrain_layer_offset,
+  _map_terrain_layer_segment,
+  _map_visitor_layer_offset,
+  _map_visitor_layer_segment,
+  _map_zoom,
+  _map_zoom_byte,
+  _mayor_portrait_key,
+  _memory_request_bytes,
+  _menu_dialog_offset,
+  _menu_dialog_segment,
+  _menu_font_offset,
+  _menu_font_segment,
+  _menu_separator_a2,
+  _menu_separator_a3,
+  _mercenary_force_counts,
+  _mercenary_nation,
+  _minimap_colors,
+  _minimap_left,
+  _minimap_palette_bank1,
+  _minimap_palette_bank2,
+  _minimap_surface,
+  _minimap_top,
+  _misc_resource_names,
+  _mission_names,
+  _mission_notification_descriptor,
+  _mission_portrait_key,
+  _mouse_any_event,
+  _mouse_button_selector,
+  _mouse_button_state,
+  _mouse_capture_busy,
+  _mouse_click_event,
+  _mouse_deferred_dirty,
+  _mouse_deferred_mode,
+  _mouse_enabled,
+  _mouse_input_changed,
+  _mouse_new_press,
+  _mouse_pressed_latch,
+  _mouse_previous_buttons,
+  _mouse_sample_tick,
+  _mouse_x,
+  _mouse_y,
+  _music_change_pending,
   _music_key_a92,
   _music_key_aa3,
   _music_key_ab0,
-  _ovl01_debug_option_mask,
-  _debug_options_section,
-  _debug_options_file,
-  _ovl01_key_quit_confirm,
-  _ovl01_key_europe_war_block,
-  _ovl01_debug_human_section,
-  _ovl01_debug_human_file,
-  _ovl01_rebel_percent_word,
-  _ovl01_tutorial_flags_1,
-  _ovl01_debug_sound_section,
-  _ovl01_debug_sound_file,
-  _ovl01_debug_sound_id,
-  _player_is_ai_by_offset,
-  _ovl01_debug_ai_only_section,
+  _music_next_era,
+  _music_tempo,
+  _music_tick_flag,
+  _music_track,
+  _muskets_label,
+  _nation_abbreviation_names,
+  _nation_adjective_ids,
+  _nation_attack_total_by_offset,
+  _nation_avg_colony_pop_by_offset,
+  _nation_colors,
+  _nation_display_words,
+  _nation_flags_by_offset,
+  _nation_intro_key,
+  _nation_leader_key,
+  _nation_multi_key,
+  _nation_multi_select_mask,
+  _nation_name_ids,
+  _nation_names_2ba2,
+  _nation_peace_timer,
+  _nation_personality_at_offset,
+  _nation_personality_second_at_offset,
+  _nation_personality_third_at_offset,
+  _nation_rebel_pct_by_offset,
+  _nation_status_byte,
+  _nation_view_records,
+  _native_flags_by_offset,
+  _native_portrait_key,
+  _native_tech_level_by_offset,
+  _nearest_colony_distance,
+  _neighbor_dx4,
+  _neighbor_dx8,
+  _neighbor_dy4,
+  _neighbor_dy8,
+  _neighbor_max,
+  _neighbor_min,
+  _nibble_table_base,
+  _normalized_terrain,
+  _numeric_prefix_char_class,
+  _occupation_building_chain_slot,
+  _ocean_event_flag,
+  _opening_display_rows,
+  _opening_display_stride,
+  _order_active_nation,
+  _order_hotkeys,
+  _order_names,
+  _ov25_allocation_high,
+  _ov25_allocation_low,
+  _ov25_area,
+  _ov25_area_high,
+  _ov25_area_low,
+  _ov25_artwork,
+  _ov25_colon_customization,
+  _ov25_colon_difficulty,
+  _ov25_colon_nation,
+  _ov25_config_filename,
+  _ov25_config_read_mode,
+  _ov25_config_words,
+  _ov25_ctype,
+  _ov25_custom_choice_ids,
+  _ov25_custom_choices,
+  _ov25_custom_title_ids,
+  _ov25_customize_asset,
+  _ov25_customize_heading,
+  _ov25_default_exe,
+  _ov25_difficulty_asset,
+  _ov25_difficulty_description_ids,
+  _ov25_difficulty_dialog,
+  _ov25_difficulty_heading_ids,
+  _ov25_difficulty_title_ids,
+  _ov25_dimensions,
+  _ov25_env_multi,
+  _ov25_env_name,
+  _ov25_exit_format,
+  _ov25_exit_value,
+  _ov25_game_dialog,
+  _ov25_large_map,
+  _ov25_layer_handle_words,
+  _ov25_layer_height,
+  _ov25_layer_width,
+  _ov25_locale_path,
+  _ov25_map_error,
+  _ov25_map_filename,
+  _ov25_map_layers,
+  _ov25_map_probe_mode,
+  _ov25_map_read_mode,
+  _ov25_map_skip_file,
+  _ov25_map_version,
+  _ov25_map_write_mode,
+  _ov25_menu_cursor,
+  _ov25_multi_nations,
+  _ov25_nation_colors,
+  _ov25_nation_count_setting,
+  _ov25_nation_description_ids,
+  _ov25_nation_dialog,
+  _ov25_nation_heading_ids,
+  _ov25_nation_title_ids,
+  _ov25_nations_asset,
+  _ov25_option_d_byte,
+  _ov25_option_d_word,
+  _ov25_option_l,
+  _ov25_option_m,
+  _ov25_option_o,
+  _ov25_option_p,
+  _ov25_option_prefixes,
+  _ov25_option_v,
+  _ov25_option_z,
+  _ov25_path_buffer,
+  _ov25_prompt_id,
+  _ov25_runtime_slot_char,
+  _ov25_screen,
+  _ov25_startup_flag,
+  _ov25_startup_pending,
+  _overboard_key,
+  _overflow_table,
+  _ovl01_active_nation_word,
+  _ovl01_alt_tap_armed,
+  _ovl01_audio_option_3,
+  _ovl01_cheat_key_stage,
+  _ovl01_colony_options_hi,
+  _ovl01_colony_options_lo,
+  _ovl01_colony_options_word,
+  _ovl01_ctype_flags,
+  _ovl01_current_colony_plus4,
+  _ovl01_current_village_index,
+  _ovl01_cursor_sprite_hi,
+  _ovl01_cursor_sprite_lo,
+  _ovl01_cursor_visible,
   _ovl01_debug_ai_only_file,
-  _ovl01_quit_to_title_flag,
-  _ovl01_debug_reveal_section,
+  _ovl01_debug_ai_only_section,
+  _ovl01_debug_europe_file,
+  _ovl01_debug_europe_section,
+  _ovl01_debug_human_file,
+  _ovl01_debug_human_section,
+  _ovl01_debug_indep_file,
+  _ovl01_debug_indep_section,
+  _ovl01_debug_marker_color,
+  _ovl01_debug_marker_value,
+  _ovl01_debug_marker_x,
+  _ovl01_debug_marker_y,
+  _ovl01_debug_memory_heap_hi,
+  _ovl01_debug_memory_heap_lo,
+  _ovl01_debug_memory_work_hi,
+  _ovl01_debug_memory_work_lo,
+  _ovl01_debug_option_mask,
+  _ovl01_debug_owner_file,
+  _ovl01_debug_owner_section,
+  _ovl01_debug_owner_war_file,
+  _ovl01_debug_owner_war_section,
+  _ovl01_debug_report_file,
+  _ovl01_debug_report_section,
+  _ovl01_debug_reveal_all,
   _ovl01_debug_reveal_file,
   _ovl01_debug_reveal_nation,
-  _tribe_flags_by_offset,
-  _ovl01_unit_count,
-  _ovl01_debug_unit_war_section,
+  _ovl01_debug_reveal_section,
+  _ovl01_debug_ship_file,
+  _ovl01_debug_ship_section,
+  _ovl01_debug_sound_file,
+  _ovl01_debug_sound_id,
+  _ovl01_debug_sound_section,
+  _ovl01_debug_unit_file,
   _ovl01_debug_unit_section,
   _ovl01_debug_unit_war_file,
-  _ovl01_debug_unit_file,
-  _ovl01_current_colony_plus4,
-  _unit_colony_by_offset,
-  _ovl01_debug_ship_section,
-  _ovl01_debug_ship_file,
-  _display_lookup_secondary_index,
-  _ovl01_debug_owner_war_section,
-  _ovl01_debug_owner_war_file,
-  _ovl01_debug_owner_section,
-  _ovl01_debug_owner_file,
-  _ovl01_debug_indep_section,
-  _ovl01_debug_indep_file,
-  _ovl01_debug_report_section,
-  _ovl01_debug_report_file,
-  _ovl01_debug_europe_section,
-  _ovl01_debug_europe_file,
+  _ovl01_debug_unit_war_section,
+  _ovl01_dialog_input_buf,
+  _ovl01_dialog_theme_ptr_hi,
+  _ovl01_dialog_theme_ptr_lo,
+  _ovl01_dialog_tribe_context,
+  _ovl01_drag_move_active,
+  _ovl01_end_of_turn_flag,
+  _ovl01_had_active_unit_this_turn,
+  _ovl01_heap_mark_27b2,
+  _ovl01_key_europe_war_block,
+  _ovl01_key_handled,
+  _ovl01_key_landho,
+  _ovl01_key_pick_route,
+  _ovl01_key_quit_confirm,
   _ovl01_key_retire_confirm,
-  _session_active,
   _ovl01_last_key,
-  _map_size_y,
-  _ovl01_scroll_y_tile,
-  _ovl01_scroll_x_tile,
-  _ovl01_scroll_page_step,
-  _map_size_x,
-  _dialog_key_dosyes_b8b,
-  _ovl01_cheat_key_stage,
-  _mouse_x,
-  _mouse_y,
-  _ovl01_map_pixel_width,
   _ovl01_map_pixel_height,
-  _ovl01_cursor_sprite_lo,
-  _ovl01_cursor_sprite_hi,
+  _ovl01_map_pixel_width,
+  _ovl01_minimap_origin_x,
+  _ovl01_minimap_origin_y,
   _ovl01_mouse_hover_region,
   _ovl01_mouse_press_region,
-  _mouse_new_press,
   _ovl01_mouse_press_tick,
-  _ovl01_drag_move_active,
-  _mouse_any_event,
-  _mouse_button_selector,
+  _ovl01_nation_region_table,
+  _ovl01_options_hi,
+  _ovl01_options_lo,
+  _ovl01_palette_cycling_disabled,
+  _ovl01_quit_to_title_flag,
+  _ovl01_rebel_percent_word,
+  _ovl01_region_flags,
+  _ovl01_region_tile_counts,
+  _ovl01_scroll_page_step,
+  _ovl01_scroll_x_tile,
+  _ovl01_scroll_y_tile,
+  _ovl01_str_close_paren,
+  _ovl01_str_id_cancel,
+  _ovl01_str_id_free_colonist,
+  _ovl01_str_id_specialist,
+  _ovl01_str_open_paren,
   _ovl01_tile_shift,
-  _ovl01_viewport_origin_y,
-  _ds_832e_word,
+  _ovl01_tutorial_flags_0,
+  _ovl01_tutorial_flags_1,
+  _ovl01_tutorial_flags_6,
+  _ovl01_tutorial_flags_7,
+  _ovl01_unit_count,
+  _ovl01_unit_flash_enabled,
+  _ovl01_unit_sprite_sheet_hi,
+  _ovl01_unit_sprite_sheet_lo,
+  _ovl01_view_nation_word,
   _ovl01_viewport_origin_x,
-  _ds_8540_word,
-  _ds_853e_word,
-  _ovl01_cursor_visible,
-  _mouse_click_event,
-  _ovl01_minimap_origin_y,
-  _ovl01_minimap_origin_x,
-  _cursor_blink_deadline,
-  _current_tick,
-  _ovl01_key_handled,
-  _ovl01_alt_tap_armed,
-  _mouse_input_changed,
-  _ovl02_selected_colony_offset,
-  _ovl02_unit_owner_flags_3147,
-  _ovl02_table_8ea6,
-  _production_query_colonist_slot,
-  _building_cargo_map,
-  _cargo_building_map,
-  _ovl02_table_0224,
-  _ovl02_table_022a,
-  _ovl02_table_8d62,
-  _ovl02_table_8f88,
-  _ovl02_table_8f87,
-  _ovl02_word_839e,
-  _ovl02_word_83a0,
-  _ovl02_word_83a2,
-  _ovl02_word_83a4,
-  _ovl02_table_0236,
-  _ovl02_table_0230,
-  _ovl02_word_2eae,
-  _ovl02_table_8f82,
-  _ovl02_word_2eb0,
-  _ovl02_word_089e,
-  _ovl02_word_08a0,
-  _screen_height,
-  _screen_width,
-  _ovl02_word_2dac,
-  _ovl02_word_2dae,
-  _ovl02_word_2da8,
-  _ovl02_notice_text_ids,
-  _ovl02_word_2e2e,
-  _ovl02_word_2daa,
-  _ovl02_tile_grid_8df0,
-  _ovl02_word_2e0a,
+  _ovl01_viewport_origin_y,
+  _ovl01_zoom_level,
+  _ovl02_action_treasury_bytes,
+  _ovl02_build_refresh,
+  _ovl02_byte_0337,
+  _ovl02_byte_0339,
+  _ovl02_byte_5384,
+  _ovl02_colony_option,
+  _ovl02_colony_rank_table_9870,
   _ovl02_comma_0ba7,
-  _ovl02_word_2db4,
-  _ovl02_word_2db6,
   _ovl02_comma_0ba9,
-  _ovl02_word_2df8,
   _ovl02_comma_0bab,
-  _ovl02_word_2e60,
-  _ovl02_ds_017c_word,
-  _ovl02_ds_017e_word,
-  _colony_work_slot_count_by_tier,
-  _colony_y_coords,
-  _colony_x_coords,
+  _ovl02_cra_name_res_2dc0,
+  _ovl02_cra_prof_names_8ea2,
+  _ovl02_cra_village_8d4c,
+  _ovl02_data_0c8d,
+  _ovl02_data_0c99,
+  _ovl02_data_0cd6,
+  _ovl02_data_0d3d,
+  _ovl02_data_0d47,
+  _ovl02_data_9820,
+  _ovl02_dialog_key_tutorial16,
+  _ovl02_dialog_str_1_9d12,
+  _ovl02_ds_0070_word,
   _ovl02_ds_0174_word,
   _ovl02_ds_0176_word,
-  _ovl02_colony_option,
-  _ovl02_ds_0070_word,
-  _ovl02_ds_0835_byte,
-  _ovl02_tile_grid_8d9e,
-  _ovl02_ds_083e_word,
-  _ovl02_ds_0840_word,
-  _ovl02_wt_table_5236,
-  _planning_food_baseline,
-  _planning_best_cargo,
-  _planning_best_cargo_score,
-  _ovl02_ds_0b98_word,
-  _mouse_previous_buttons,
-  _ovl02_panel_mode,
-  _ovl02_ds_0334_word,
+  _ovl02_ds_017c_word,
+  _ovl02_ds_017e_word,
+  _ovl02_ds_024b_byte,
   _ovl02_ds_032e_word,
   _ovl02_ds_0330_word,
   _ovl02_ds_0332_word,
-  _ovl02_ds_8d7e_byte,
-  _ovl02_player_control_543f,
+  _ovl02_ds_0334_word,
+  _ovl02_ds_0338_byte,
+  _ovl02_ds_033a_byte,
+  _ovl02_ds_0342_word,
+  _ovl02_ds_0344_word,
+  _ovl02_ds_0348_word,
+  _ovl02_ds_034a_word,
+  _ovl02_ds_034e_word,
+  _ovl02_ds_035c_word,
   _ovl02_ds_0828_byte,
-  _ovl02_word_2e38,
-  _ovl02_colony_rank_table_9870,
-  _ovl02_season_text_ids,
-  _autumn,
-  _year,
-  _ovl02_word_93a0,
-  _ovl02_ds_024b_byte,
-  _census_alive_count,
-  _ovl02_ds_8d7e_word,
-  _ovl02_table_0248,
-  _planning_bonus_accumulator,
-  _prod_delta_table,
+  _ovl02_ds_0835_byte,
+  _ovl02_ds_083e_word,
+  _ovl02_ds_0840_word,
   _ovl02_ds_0842_word,
   _ovl02_ds_0844_word,
-  _ovl02_sprite_table_0260,
-  _ovl02_ds_a890_byte,
-  _overflow_table,
-  _cap_table,
-  _field_fishing_yield,
-  _ovl02_table_8dc8,
-  _ovl02_table_8e32,
-  _profession_cargo_map,
-  _ovl02_table_8e5a,
-  _unit_prod_table,
-  _ovl02_word_939a,
-  _census_threshold,
-  _ovl02_ds_0342_word,
-  _ovl02_word_93a2,
-  _ovl02_word_93a4,
-  _ovl02_word_2e10,
-  _ovl02_word_97dc,
-  _scored_unit_count,
-  _ovl02_word_2dd0,
-  _ovl02_word_2de8,
-  _production_cache_scratch_a,
-  _production_cache_scratch_b,
-  _ovl02_ds_a88b_byte,
-  _ovl02_message_choice,
-  _ovl02_ds_033a_byte,
-  _ovl02_ds_0b9d_byte,
-  _ovl02_word_2f5e,
-  _ovl02_byte_0339,
-  _ovl02_byte_0337,
-  _ovl02_ds_0b9f_byte,
-  _ovl02_ds_5382_byte,
-  _ovl02_ds_5380_byte,
-  _ovl02_dialog_key_tutorial16,
-  _ovl02_timer_8d5a,
-  _ovl02_timer_8d5e,
-  _ovl02_unit_type_text_ids,
-  _ovl02_message_context_a,
-  _ovl02_message_context_pending,
-  _ovl02_message_context_b,
-  _ovl02_purchase_item_name_9cd2,
-  _ovl02_str_0c01,
-  _ovl02_str_0c09,
-  _ovl02_str_0c11,
-  _ovl02_str_0bdf,
-  _ovl02_str_0bd5,
-  _ovl02_str_0bee,
-  _ovl02_str_0be9,
-  _ovl02_cra_name_res_2dc0,
-  _ovl02_dialog_str_1_9d12,
-  _ovl02_str_0bf8,
-  _ovl02_str_0c1a,
-  _ovl02_str_0c20,
-  _ovl02_str_0c29,
-  _ovl02_str_0c68,
-  _ovl02_str_0c5f,
-  _ovl02_str_0c56,
-  _ovl02_str_0c74,
-  _ovl02_str_0c31,
-  _ovl02_cra_prof_names_8ea2,
-  _ovl02_str_0c3b,
-  _ovl02_str_0c47,
-  _ovl02_str_0c7c,
-  _ovl02_str_0bba,
-  _ovl02_str_0bc7,
-  _ovl02_str_0bf6,
-  _tile_owner_grid_a,
-  _ovl02_cra_village_8d4c,
-  _ovl02_ds_1f5c_word,
-  _ovl02_str_game_087c,
-  _ovl02_str_indianland_0c82,
-  _current_colony_row_ptr,
-  _ovl02_data_0c8d,
-  _ovl02_ds_5387_byte,
-  _ovl02_data_0c99,
-  _ovl02_ds_034e_word,
-  _ovl02_build_refresh,
-  _ovl02_unit_tools_3159,
-  _ovl02_ds_035c_word,
-  _ovl02_nation_tax_8809,
-  _worker_assignment_best_yield,
-  _ovl02_ds_08a0_word,
+  _ovl02_ds_0890_word,
   _ovl02_ds_089e_word,
-  _ovl02_profession_name_8ea2,
-  _ovl02_word_93ae,
-  _ovl02_profession_fmt_8ea4,
-  _ovl02_word_93aa,
-  _ovl02_word_2e12,
-  _ovl02_str_pipe_0ca3,
-  _ovl02_str_plus_0ca8,
-  _ovl02_str_slash_0cac,
+  _ovl02_ds_08a0_word,
+  _ovl02_ds_0b98_word,
+  _ovl02_ds_0b9a_byte,
+  _ovl02_ds_0b9b_byte,
+  _ovl02_ds_0b9c_byte,
+  _ovl02_ds_0b9d_byte,
+  _ovl02_ds_0b9e_byte,
+  _ovl02_ds_0b9f_byte,
+  _ovl02_ds_0d04_word,
+  _ovl02_ds_1f5c_word,
   _ovl02_ds_1f66_word,
   _ovl02_ds_1f68_word,
-  _ovl02_str_lobotomize_0cae,
-  _ovl02_ds_8d7c_byte,
-  _ovl02_ds_0344_word,
-  _ovl02_word_083a,
-  _ovl02_word_083c,
+  _ovl02_ds_5380_byte,
+  _ovl02_ds_5382_byte,
+  _ovl02_ds_5383_byte,
+  _ovl02_ds_5386_byte,
+  _ovl02_ds_5387_byte,
+  _ovl02_ds_53c2_word,
   _ovl02_ds_8d56_word,
   _ovl02_ds_8d58_word,
-  _ovl02_str_custom_0cb9,
-  _ovl02_table_0242,
-  _ovl02_table_023c,
-  _ovl02_ds_0b9b_byte,
-  _ovl02_ds_0b9a_byte,
-  _ovl02_ds_8d60_word,
   _ovl02_ds_8d5e_word,
-  _ovl02_ds_0b9e_byte,
-  _ovl02_ds_a88a_byte,
-  _ovl02_ds_0338_byte,
-  _ovl02_ds_0890_word,
-  _ovl02_str_0cc0,
-  _ovl02_str_0cc2,
-  _ovl02_warehouse_type_names,
-  _ovl02_str_howmuch1_0cc4,
-  _ovl02_ds_9cc8_word,
-  _nibble_table_base,
-  _ovl02_str_howmuch2_0ccd,
-  _ovl02_data_0cd6,
-  _ovl02_unit_type_names,
-  _ovl02_str_howmuch3_0ce4,
-  _ovl02_unit_order_314c,
-  _ovl02_str_colonyunit_0ced,
-  _ovl02_str_shipoptions_0cf8,
-  _colony_iteration_cursor,
-  _ovl02_ds_a88c_byte,
-  _ovl02_ds_a88f_byte,
-  _ovl02_ds_a88d_byte,
-  _ovl02_ds_0d04_word,
-  _ovl02_word_033e,
-  _ovl02_ds_a88e_byte,
-  _ovl02_str_colonyunit_0d06,
-  _ovl02_str_unitoptions_0d11,
-  _census_flag_c,
-  _ovl02_word_93a8,
-  _ovl02_str_separator_0d1d,
-  _ovl02_word_2eb8,
-  _ovl02_word_97e0,
-  _ovl02_word_93a6,
-  _current_colony,
-  _ovl02_nation_field_5a_8862,
+  _ovl02_ds_8d60_word,
+  _ovl02_ds_8d7c_byte,
+  _ovl02_ds_8d7e_byte,
+  _ovl02_ds_8d7e_word,
   _ovl02_ds_9cb0_word,
   _ovl02_ds_9cb2_word,
   _ovl02_ds_9cb4_word,
   _ovl02_ds_9cb6_word,
-  _ovl02_str_buyme1_0d22,
+  _ovl02_ds_9cc8_word,
+  _ovl02_ds_a88a_byte,
+  _ovl02_ds_a88b_byte,
+  _ovl02_ds_a88c_byte,
+  _ovl02_ds_a88d_byte,
+  _ovl02_ds_a88e_byte,
+  _ovl02_ds_a88f_byte,
+  _ovl02_ds_a890_byte,
+  _ovl02_message_choice,
+  _ovl02_message_context_a,
+  _ovl02_message_context_b,
+  _ovl02_message_context_pending,
+  _ovl02_nation_field_5a_8862,
+  _ovl02_nation_tax_8809,
+  _ovl02_notice_text_ids,
+  _ovl02_panel_mode,
+  _ovl02_player_control_543f,
+  _ovl02_profession_fmt_8ea4,
+  _ovl02_profession_name_8ea2,
+  _ovl02_purchase_item_name_9cd2,
+  _ovl02_season_text_ids,
+  _ovl02_selected_colony_offset,
+  _ovl02_sprite_table_0260,
+  _ovl02_str_0bba,
+  _ovl02_str_0bc7,
+  _ovl02_str_0bd5,
+  _ovl02_str_0bdf,
+  _ovl02_str_0be9,
+  _ovl02_str_0bee,
+  _ovl02_str_0bf6,
+  _ovl02_str_0bf8,
+  _ovl02_str_0c01,
+  _ovl02_str_0c09,
+  _ovl02_str_0c11,
+  _ovl02_str_0c1a,
+  _ovl02_str_0c20,
+  _ovl02_str_0c29,
+  _ovl02_str_0c31,
+  _ovl02_str_0c3b,
+  _ovl02_str_0c47,
+  _ovl02_str_0c56,
+  _ovl02_str_0c5f,
+  _ovl02_str_0c68,
+  _ovl02_str_0c74,
+  _ovl02_str_0c7c,
+  _ovl02_str_0cc0,
+  _ovl02_str_0cc2,
   _ovl02_str_buyme0_0d29,
-  _ovl02_ds_0b9c_byte,
+  _ovl02_str_buyme1_0d22,
+  _ovl02_str_colonyunit_0ced,
+  _ovl02_str_colonyunit_0d06,
+  _ovl02_str_custom_0cb9,
+  _ovl02_str_game_087c,
+  _ovl02_str_howmuch1_0cc4,
+  _ovl02_str_howmuch2_0ccd,
+  _ovl02_str_howmuch3_0ce4,
+  _ovl02_str_indianland_0c82,
+  _ovl02_str_lobotomize_0cae,
+  _ovl02_str_pipe_0ca3,
+  _ovl02_str_plus_0ca8,
   _ovl02_str_renamecolony_0d30,
-  _ovl02_data_9820,
-  _ovl02_byte_5384,
-  _current_colony_flag_id,
-  _ovl02_ds_5383_byte,
-  _ovl02_action_treasury_bytes,
-  _ovl02_ds_034a_word,
-  _ovl02_ds_5386_byte,
+  _ovl02_str_separator_0d1d,
+  _ovl02_str_shipoptions_0cf8,
+  _ovl02_str_slash_0cac,
+  _ovl02_str_unitoptions_0d11,
+  _ovl02_table_0224,
+  _ovl02_table_022a,
+  _ovl02_table_0230,
+  _ovl02_table_0236,
+  _ovl02_table_023c,
+  _ovl02_table_0242,
+  _ovl02_table_0248,
+  _ovl02_table_8d62,
+  _ovl02_table_8dc8,
+  _ovl02_table_8e32,
+  _ovl02_table_8e5a,
+  _ovl02_table_8ea6,
+  _ovl02_table_8f82,
+  _ovl02_table_8f87,
+  _ovl02_table_8f88,
   _ovl02_terrain_owner_2f7b,
-  _ovl02_data_0d3d,
-  _ovl02_data_0d47,
-  _ovl02_ds_53c2_word,
-  _ovl02_ds_0348_word,
-  _census_unit_type_counts,
-  _census_owned_colonies,
-  _Player,
-  _Nation,
-  _UnitTypeProps,
-  _cargo_price_bytes,
-  _Colony,
-  _resource_work_tally,
-  _debug_reveal,
-  _royal_force_counts,
-  _ovl03_independence_pending,
-  _census_colony_population_clamped,
-  _independence_ally,
-  _census_colonist_count,
+  _ovl02_tile_grid_8d9e,
+  _ovl02_tile_grid_8df0,
+  _ovl02_timer_8d5a,
+  _ovl02_timer_8d5e,
+  _ovl02_unit_order_314c,
+  _ovl02_unit_owner_flags_3147,
+  _ovl02_unit_tools_3159,
+  _ovl02_unit_type_names,
+  _ovl02_unit_type_text_ids,
+  _ovl02_warehouse_type_names,
+  _ovl02_word_033e,
+  _ovl02_word_083a,
+  _ovl02_word_083c,
+  _ovl02_word_089e,
+  _ovl02_word_08a0,
+  _ovl02_word_2da8,
+  _ovl02_word_2daa,
+  _ovl02_word_2dac,
+  _ovl02_word_2dae,
+  _ovl02_word_2db4,
+  _ovl02_word_2db6,
+  _ovl02_word_2dd0,
+  _ovl02_word_2de8,
+  _ovl02_word_2df8,
+  _ovl02_word_2e0a,
+  _ovl02_word_2e10,
+  _ovl02_word_2e12,
+  _ovl02_word_2e2e,
+  _ovl02_word_2e38,
+  _ovl02_word_2e60,
+  _ovl02_word_2eae,
+  _ovl02_word_2eb0,
+  _ovl02_word_2eb8,
+  _ovl02_word_2f5e,
+  _ovl02_word_839e,
+  _ovl02_word_83a0,
+  _ovl02_word_83a2,
+  _ovl02_word_83a4,
+  _ovl02_word_939a,
+  _ovl02_word_93a0,
+  _ovl02_word_93a2,
+  _ovl02_word_93a4,
+  _ovl02_word_93a6,
+  _ovl02_word_93a8,
+  _ovl02_word_93aa,
+  _ovl02_word_93ae,
+  _ovl02_word_97dc,
+  _ovl02_word_97e0,
+  _ovl02_wt_table_5236,
   _ovl03_endgame_active,
-  _current_nation,
-  _nation_display_words,
-  _census_total_attack_words,
-  _census_active_attack_strength,
-  _nation_peace_timer,
-  _rebel_percent_global,
-  _ovl05_report_bg_prefix,
-  _report_surface_offset,
-  _report_surface_segment,
-  _palette_mode,
-  _ovl05_str_close_button,
-  _ovl05_str_indian_title,
-  _ovl05_sprite_table_offset,
-  _ovl05_sprite_table_segment,
-  _ovl05_nation_colors,
-  _ovl05_str_tribe_defeated,
-  _native_flags_by_offset,
-  _tribe_title_ids,
-  _native_tech_level_by_offset,
-  _tribe_count,
-  _ovl05_village_owner_by_offset,
-  _ovl05_village_row_ptr,
-  _ovl05_unit_owner_by_offset,
-  _ovl05_unit_type_by_offset,
-  _tribe_singular_ids,
-  _tribe_plural_ids,
-  _ovl05_str_mission_singular,
-  _ovl05_str_mission_plural,
-  _ovl05_str_braves_label,
-  _ovl05_str_alarm_label,
-  _ovl05_str_religious_title,
-  _ovl05_nation_stats,
-  _ovl05_game_flags_hi,
-  _report_population_count_format,
-  _ovl05_str_congress_title,
-  _ovl05_game_flags_lo,
-  _ovl05_str_currently_electing,
-  _father_names_by_offset,
+  _ovl03_independence_pending,
+  _ovl05_bar_color_bg,
+  _ovl05_cargo_name_ids,
+  _ovl05_colony_bells_production,
   _ovl05_congress_nation,
-  _ovl05_str_rebellion_header,
-  _ovl05_str_of_2dee,
-  _ovl05_nation_colonist_count,
-  _ovl05_rebel_pct_global,
-  _display_lookup_b_primary,
-  _ovl05_str_sentiment_label,
-  _display_lookup_b_secondary,
-  _ovl05_ref_forces,
-  _ovl05_continental_forces,
-  _ovl05_str_ref_title,
-  _ovl05_sprite_ref_regular,
-  _ovl05_sprite_ref_cavalry,
-  _ovl05_sprite_artillery,
-  _ovl05_sprite_man_o_war,
-  _ovl05_scrollbar_flag_0070,
-  _ovl05_str_continental_title,
-  _ovl05_sprite_cont_army,
-  _ovl05_sprite_cont_cavalry,
-  _ovl05_str_fathers_title,
-  _ovl05_input_cancel_flag,
   _ovl05_congress_skip_flag,
-  _ovl05_unit_x_by_offset,
-  _ovl05_unit_y_by_offset,
-  _ovl05_str_labor_title,
-  _profession_names_by_offset,
-  _ovl05_labor_summary_ids,
-  _ovl05_str_labor_subtitle,
+  _ovl05_continental_forces,
+  _ovl05_currency_suffix,
+  _ovl05_debug_reveal,
+  _ovl05_difficulty_name_ids,
+  _ovl05_exploits_section,
   _ovl05_font_89e_offset,
   _ovl05_font_89e_segment,
-  _ovl05_str_trade_title,
-  _ovl05_str_trade_stock_subtitle,
-  _ovl05_str_thousands_suffix,
-  _ovl05_str_trade_prices_subtitle,
-  _ovl05_str_trade_col_tons,
-  _ovl05_str_trade_col_gold,
-  _ovl05_str_trade_col_buy,
-  _ovl05_str_trade_col_sell,
-  _ovl05_cargo_name_ids,
-  _trade_tons_by_nation,
-  _trade_gold_by_nation,
-  _ovl05_currency_suffix,
-  _ovl05_str_colony_title,
-  _ovl05_str_colony_rebel_subtitle,
-  _ovl05_str_newspaper,
-  _ovl05_str_printing_press,
-  _ovl05_colony_bells_production,
-  _ovl05_str_colony_garrison_subtitle,
-  _unit_attack_base_by_offset,
-  _ovl05_str_naval_title,
-  _ovl05_str_naval_col_ship,
-  _ovl05_str_naval_col_cargo,
-  _ovl05_str_naval_col_location,
-  _ovl05_str_naval_col_dest,
-  _ovl05_nation_name_ids,
-  _ovl05_unit_type_entry,
-  _ovl05_unit_order_by_offset,
-  _ovl05_unit_goto_x_by_offset,
-  _ovl05_unit_goto_y_by_offset,
-  _ovl05_str_foreign_title,
-  _player_array,
-  _ovl05_str_comma_of,
-  _nation_flags_by_offset,
-  _ovl05_str_independent_prefix,
-  _ovl05_debug_reveal,
-  _ovl05_str_colonies_label,
-  _ovl05_str_avg_size_label,
-  _nation_avg_colony_pop_by_offset,
-  _ovl05_str_population_label,
-  _ovl05_str_military_label,
-  _nation_attack_total_by_offset,
-  _ovl05_str_merchant_label,
-  _fleet_count_a_by_offset,
-  _fleet_count_b_by_offset,
-  _ovl05_str_naval_label,
-  _ovl05_nation_ship_capacity,
-  _ovl05_nation_name_raw_8d42,
-  _ovl05_string_table_2dba,
-  _nation_rebel_pct_by_offset,
-  _display_lookup_a_primary,
-  _display_lookup_a_secondary,
-  _ovl05_str_eliminated,
-  _wood_panel_resource,
-  _report_sprite_x,
-  _report_sprite_y,
-  _sprite_x_low_byte,
-  _ovl05_indep_century,
-  _ovl05_indep_year_mod100,
-  _ovl05_str_score_title,
-  _ovl05_text_color_highlight,
-  _ovl05_str_cheat_no_score,
-  _ovl05_text_color_normal,
-  _ovl05_difficulty_name_ids,
-  _nation_names_2ba2,
-  _ovl05_str_of_2de0,
-  _ovl05_season_name_ids,
-  _ovl05_str_citizens_label,
-  _ovl05_str_fathers_score_label,
-  _ovl05_str_villages_burned,
-  _ovl05_str_rebel_label,
-  _ovl05_str_early_indep_label,
-  _ovl05_str_liberty_bonus_label,
-  _ovl05_str_independence_word,
-  _ovl05_str_bonus_word,
-  _ovl05_str_other_indep_label,
-  _ovl05_str_total_score_label,
-  _ovl05_bar_color_bg,
-  _ovl05_score_prefix,
-  _ovl05_zero_digit_str,
-  _ovl05_woodpan2_name,
-  _active_palette_offset,
-  _active_palette_segment,
+  _ovl05_game_flags_hi,
+  _ovl05_game_flags_lo,
   _ovl05_game_section_name,
-  _ovl05_exploits_section,
-  _report_data_0000,
-  _ovl05_text_scratch,
-  _ovl05_score_section,
   _ovl05_hof_filename,
-  _ovl05_hof_read_mode,
-  _ovl05_woodpanl_name,
-  _ovl05_str_hof_title,
-  _ovl05_text_color_shadow,
-  _ovl05_str_hof_rebel_word,
-  _ovl05_str_hof_viceroy_word,
-  _ovl05_str_hof_president_word,
-  _ovl05_names_file,
-  _ovl05_independent_section,
-  _ovl05_str_hof_in_word,
-  _ovl05_str_hof_year_word,
-  _ovl05_str_hof_score_word,
   _ovl05_hof_pct_prefix,
-  _ovl05_str_hof_rating_word,
   _ovl05_hof_pct_suffix,
+  _ovl05_hof_read_mode,
   _ovl05_hof_write_filename,
   _ovl05_hof_write_mode,
-  _score_difficulty_byte,
-  _founding_fathers,
-  _father_first_nation,
-  _session_flags,
-  _census_ship_count,
-  _foreign_force_counts,
-  _mercenary_nation,
-  _mercenary_force_counts,
-  _colony_array,
-  _census_royal_credit,
-  _rebel_sentiment_decade,
-  _current_tribe,
-  _census_armed_ship_count,
-  _census_ship_capacity,
-  _panel_surface,
-  _panel_label_formats,
-  _panel_cursor_mode,
-  _panel_footer_format,
-  _panel_footer_y,
-  _panel_cargo_weights,
-  _panel_sprite_offset,
-  _panel_sprite_segment,
-  _panel_unknown_location_format,
-  _panel_colony_name_bytes,
-  _panel_nation_location_formats,
-  _panel_profession_formats,
-  _panel_unit_profession_bytes,
-  _panel_unit_type_bytes,
-  _unknown_profession_format,
-  _alternate_profession_format,
-  _panel_view_nation,
-  _panel_reveal_mode,
-  _panel_season_formats,
-  _panel_gold_format,
-  _panel_nation_treasury_lo_bytes,
-  _panel_nation_treasury_hi_bytes,
-  _panel_header_suffix,
-  _panel_nation_header_bytes,
-  _panel_unit_selection_mode,
-  _panel_strength_format,
-  _panel_fraction_suffix,
-  _panel_location_format,
-  _panel_debug_flags,
-  _panel_aux_mode,
-  _panel_nation_formats,
-  _panel_unit_owner_bytes,
-  _panel_unit_display_name_bytes,
-  _panel_dim_color,
-  _panel_unit_cargo4_bytes,
-  _panel_tools_format,
-  _panel_unit_order_bytes,
-  _panel_order_formats,
-  _panel_unit_goto_x_bytes,
-  _panel_unit_goto_y_bytes,
-  _panel_unclaimed_format,
-  _panel_native_name_bytes,
-  _panel_native_land_format,
-  _panel_tile_flag_a_format,
-  _panel_tile_flag_b_format,
-  _panel_resource_formats,
-  _panel_rumor_format,
-  _panel_unit_cargo_cap_bytes,
-  _panel_unit_holds_bytes,
-  _panel_cargo_format,
-  _panel_stock_format,
-  _panel_colony_special_format,
-  _panel_village_tribe_bytes,
-  _panel_village_mission_bytes,
-  _panel_native_records,
-  _panel_village_state_bytes,
-  _panel_tribe_names,
-  _panel_village_kinds,
-  _Tribe,
-  _panel_native_relation_format,
-  _panel_native_other_format,
-  _panel_overflow_format,
-  _panel_show_native_stats,
-  _panel_current_native,
-  _panel_show_footer,
-  _ovl10_screen_surface,
-  _ovl10_bar_background,
-  _ovl10_bar_pattern_color,
-  _ovl10_bar_normal,
-  _ovl10_bar_solid,
+  _ovl05_indep_century,
+  _ovl05_indep_year_mod100,
+  _ovl05_independent_section,
+  _ovl05_input_cancel_flag,
+  _ovl05_labor_summary_ids,
+  _ovl05_names_file,
+  _ovl05_nation_colonist_count,
+  _ovl05_nation_colors,
+  _ovl05_nation_name_ids,
+  _ovl05_nation_name_raw_8d42,
+  _ovl05_nation_ship_capacity,
+  _ovl05_rebel_pct_global,
+  _ovl05_ref_forces,
+  _ovl05_report_bg_prefix,
+  _ovl05_score_prefix,
+  _ovl05_score_section,
+  _ovl05_scrollbar_flag_0070,
+  _ovl05_season_name_ids,
+  _ovl05_sprite_artillery,
+  _ovl05_sprite_cont_army,
+  _ovl05_sprite_cont_cavalry,
+  _ovl05_sprite_man_o_war,
+  _ovl05_sprite_ref_cavalry,
+  _ovl05_sprite_ref_regular,
+  _ovl05_sprite_table_offset,
+  _ovl05_sprite_table_segment,
+  _ovl05_str_alarm_label,
+  _ovl05_str_avg_size_label,
+  _ovl05_str_bonus_word,
+  _ovl05_str_braves_label,
+  _ovl05_str_cheat_no_score,
+  _ovl05_str_citizens_label,
+  _ovl05_str_close_button,
+  _ovl05_str_colonies_label,
+  _ovl05_str_colony_garrison_subtitle,
+  _ovl05_str_colony_rebel_subtitle,
+  _ovl05_str_colony_title,
+  _ovl05_str_comma_of,
+  _ovl05_str_congress_title,
+  _ovl05_str_continental_title,
+  _ovl05_str_currently_electing,
+  _ovl05_str_early_indep_label,
+  _ovl05_str_eliminated,
+  _ovl05_str_fathers_score_label,
+  _ovl05_str_fathers_title,
+  _ovl05_str_foreign_title,
+  _ovl05_str_hof_in_word,
+  _ovl05_str_hof_president_word,
+  _ovl05_str_hof_rating_word,
+  _ovl05_str_hof_rebel_word,
+  _ovl05_str_hof_score_word,
+  _ovl05_str_hof_title,
+  _ovl05_str_hof_viceroy_word,
+  _ovl05_str_hof_year_word,
+  _ovl05_str_independence_word,
+  _ovl05_str_independent_prefix,
+  _ovl05_str_indian_title,
+  _ovl05_str_labor_subtitle,
+  _ovl05_str_labor_title,
+  _ovl05_str_liberty_bonus_label,
+  _ovl05_str_merchant_label,
+  _ovl05_str_military_label,
+  _ovl05_str_mission_plural,
+  _ovl05_str_mission_singular,
+  _ovl05_str_naval_col_cargo,
+  _ovl05_str_naval_col_dest,
+  _ovl05_str_naval_col_location,
+  _ovl05_str_naval_col_ship,
+  _ovl05_str_naval_label,
+  _ovl05_str_naval_title,
+  _ovl05_str_newspaper,
+  _ovl05_str_of_2de0,
+  _ovl05_str_of_2dee,
+  _ovl05_str_other_indep_label,
+  _ovl05_str_population_label,
+  _ovl05_str_printing_press,
+  _ovl05_str_rebel_label,
+  _ovl05_str_rebellion_header,
+  _ovl05_str_ref_title,
+  _ovl05_str_religious_title,
+  _ovl05_str_score_title,
+  _ovl05_str_sentiment_label,
+  _ovl05_str_thousands_suffix,
+  _ovl05_str_total_score_label,
+  _ovl05_str_trade_col_buy,
+  _ovl05_str_trade_col_gold,
+  _ovl05_str_trade_col_sell,
+  _ovl05_str_trade_col_tons,
+  _ovl05_str_trade_prices_subtitle,
+  _ovl05_str_trade_stock_subtitle,
+  _ovl05_str_trade_title,
+  _ovl05_str_tribe_defeated,
+  _ovl05_str_villages_burned,
+  _ovl05_string_table_2dba,
+  _ovl05_text_color_highlight,
+  _ovl05_text_color_normal,
+  _ovl05_text_color_shadow,
+  _ovl05_text_scratch,
+  _ovl05_unit_goto_x_by_offset,
+  _ovl05_unit_goto_y_by_offset,
+  _ovl05_unit_order_by_offset,
+  _ovl05_unit_owner_by_offset,
+  _ovl05_unit_type_by_offset,
+  _ovl05_unit_type_entry,
+  _ovl05_unit_x_by_offset,
+  _ovl05_unit_y_by_offset,
+  _ovl05_village_owner_by_offset,
+  _ovl05_woodpan2_name,
+  _ovl05_woodpanl_name,
+  _ovl05_zero_digit_str,
   _ovl10_bar_accent,
+  _ovl10_bar_background,
+  _ovl10_bar_normal,
+  _ovl10_bar_pattern_color,
+  _ovl10_bar_solid,
+  _ovl10_char_class,
   _ovl10_group_highlight,
   _ovl10_group_highlight_pattern,
-  _ovl10_panel_background,
-  _ovl10_panel_pattern_color,
+  _ovl10_item_accent,
   _ovl10_item_highlight,
   _ovl10_item_highlight_pattern,
-  _ovl10_panel_border,
   _ovl10_item_normal,
   _ovl10_item_solid,
-  _ovl10_item_accent,
-  _ovl10_char_class,
   _ovl10_palette_resource_name,
+  _ovl10_panel_background,
+  _ovl10_panel_border,
+  _ovl10_panel_pattern_color,
+  _ovl10_screen_surface,
   _ovl11_indianburn_key,
-  _mission_notification_descriptor,
-  _NativeNation,
-  _current_native_nation,
-  _order_active_nation,
-  _colony_ship_type,
-  _adjacent_owner,
-  _visit_unit_type_by_offset,
-  _visit_unit_type_attack_by_offset,
-  _tile_bonus_cache_valid,
-  _tile_bonus_cache,
-  _worker_assignment_best_score,
-  _hint_flags,
-  _comparison_foreground,
-  _combat_analysis_title,
-  _combat_flags_bytes,
-  _combat_extra_flags_bytes,
-  _ovl17_unit_name_table,
-  _base_firepower_by_side,
-  _comparison_value_color,
-  _comparison_surface,
-  _sprite_data_offset,
-  _sprite_data_segment,
-  _muskets_label,
-  _ovl17_unit_type_by_offset,
-  _veteran_label,
-  _cargo_label,
-  _ovl17_unit_holds_by_offset,
-  _fatigue_label,
-  _attack_bonus_label,
-  _bombard_sprite,
-  _alternate_bombard_sprite,
-  _bombard_label,
-  _tory_unrest_label,
-  _rebel_unrest_label,
-  _defender_modifier_low,
-  _ovl17_terrain_bonus_by_offset,
-  _viewport_tile_y_adjust,
-  _tile_pixel_height,
-  _viewport_tile_x_adjust,
-  _tile_pixel_width,
-  _comparison_surface_offset,
-  _comparison_surface_segment,
-  _terrain_source_height,
-  _terrain_source_stride,
-  _terrain_source_offset,
-  _terrain_source_segment,
-  _ambush_label,
-  _terrain_label,
-  _colony_label,
   _ovl17_building_name_table,
-  _capital_label,
+  _ovl17_terrain_bonus_by_offset,
   _ovl17_tribe_name_table,
-  _artillery_open_label,
-  _artillery_raid_label,
-  _fortified_label,
-  _spain_bonus_label,
-  _drake_label,
-  _combat_analysis_options,
-  _local_scores,
-  _coarse_scores,
-  _coarse_sea_edges,
-  _coarse_land_edges,
-  _resource_seed,
-  _terrain_resource_table,
-  _sprite_sheet_offset,
-  _sprite_sheet_segment,
-  _tile_sheet_offset,
-  _tile_sheet_segment,
-  _minimap_colors,
-  _minimap_palette_bank2,
-  _minimap_palette_bank1,
-  _cursor_tile_y,
-  _minimap_top,
-  _cursor_tile_x,
-  _minimap_left,
-  _minimap_surface,
-  _nation_colors,
-  _reveal_all,
-  _unit_type_bytes,
-  _grid_offset_x,
-  _grid_offset_y,
-  _map_surface,
-  _map_pixel_height,
-  _map_pixel_width,
-  _map_animation_y,
-  _map_animation_x,
-  _scroll_x,
-  _scroll_y,
-  _map_scale,
-  _view_nation_word,
-  _map_zoom,
-  _colony_render_mode,
-  _unit_tile_x_bytes,
-  _unit_tile_y_bytes,
-  _unit_artwork_bytes,
-  _active_unit_render_state,
-  _cursor_game_mode,
-  _render_busy,
-  _render_suppressed,
-  _nation_status_byte,
-  _render_units,
-  _active_nation_word,
-  _nation_view_records,
-  _map_zoom_byte,
-  _map_dirty_flag,
-  _viewport_x,
-  _viewport_y,
-  _local_map_layers,
-  _map_buffer_width,
-  _map_buffer_height,
-  _map_margin,
-  _land_neighbor_mask,
-  _land_neighbor_count,
-  _coast_quadrants,
-  _terrain_cursor_offset,
-  _neighbor_dx8,
-  _neighbor_dy8,
-  _terrain_cursor_segment,
-  _current_terrain,
-  _normalized_terrain,
-  _neighbor_max,
-  _neighbor_min,
-  _feature_cursor_offset,
-  _feature_cursor_segment,
-  _sprite_offset_x,
-  _tile_pixel_x,
-  _sprite_offset_y,
-  _tile_pixel_y,
-  _tile_checker_phase,
-  _current_tile_x,
-  _neighbor_dx4,
-  _current_tile_y,
-  _neighbor_dy4,
-  _visibility_cursor_segment,
-  _visibility_cursor_offset,
-  _view_mask,
-  _current_features,
-  _current_visibility,
-  _hide_resources,
-  _terrain_layer_offset,
-  _terrain_layer_segment,
-  _visibility_layer_segment,
-  _visibility_layer_offset,
-  _feature_layer_offset,
-  _feature_layer_segment,
-  _tile_checker_phase_byte,
-  _pedia_entry_subtypes_offset,
-  _pedia_entry_subtypes_segment,
-  _pedia_entry_kinds_offset,
-  _pedia_entry_kinds_segment,
-  _pedia_string_ids_offset,
-  _pedia_string_ids_segment,
-  _pedia_string_ids_address,
-  _pedia_entry_kinds_address,
-  _pedia_entry_subtypes_address,
-  _pedia_entry_count,
-  _pedia_first_column,
-  _pedia_mouse_x,
-  _pedia_mouse_y,
-  _pedia_extra_kind_label,
-  _pedia_file_name,
-  _pedia_section_name,
-  _pedia_loaded_text,
+  _ovl17_unit_holds_by_offset,
+  _ovl17_unit_name_table,
+  _ovl17_unit_type_by_offset,
+  _ovl23_game_year,
+  _ovl24_line_buffer,
+  _ovl24_record_extension,
+  _ovl24_record_open_mode,
+  _ovl24_token_buffer,
+  _ovl28_chunk_size,
+  _ovl28_codec_decode_a_fn,
+  _ovl28_codec_decode_a_high,
+  _ovl28_codec_decode_a_low,
+  _ovl28_codec_decode_b_fn,
+  _ovl28_codec_decode_b_high,
+  _ovl28_codec_decode_b_low,
+  _ovl28_codec_encode_a_fn,
+  _ovl28_codec_encode_a_high,
+  _ovl28_codec_encode_a_low,
+  _ovl28_codec_encode_b_fn,
+  _ovl28_codec_encode_b_high,
+  _ovl28_codec_encode_b_low,
+  _ovl28_codec_encode_direct_fn,
+  _ovl28_codec_encode_direct_high,
+  _ovl28_codec_encode_direct_low,
+  _ovl28_codec_encode_memory_fn,
+  _ovl28_codec_encode_memory_high,
+  _ovl28_codec_encode_memory_low,
+  _ovl28_codec_kind,
+  _ovl28_codec_state,
+  _ovl28_external_workspace,
+  _ovl28_external_workspace_high,
+  _ovl28_external_workspace_low,
+  _ovl28_filename,
+  _ovl28_header_signature,
+  _ovl28_input_buffer,
+  _ovl28_input_callback,
+  _ovl28_input_callback_fn,
+  _ovl28_input_callback_high,
+  _ovl28_input_callback_low,
+  _ovl28_input_handle,
+  _ovl28_new_header_signature,
+  _ovl28_open_count,
+  _ovl28_output_buffer,
+  _ovl28_output_callback,
+  _ovl28_output_callback_fn,
+  _ovl28_output_callback_high,
+  _ovl28_output_callback_low,
+  _ovl28_output_handle,
+  _ovl28_read_count,
+  _ovl28_read_count_high,
+  _ovl28_read_count_low,
+  _ovl28_read_remaining,
+  _ovl28_read_remaining_high,
+  _ovl28_read_remaining_low,
+  _ovl28_workspace,
+  _ovl28_workspace_high,
+  _ovl28_workspace_low,
+  _ovl28_workspace_name,
+  _ovl28_workspace_release_callback,
+  _ovl28_workspace_release_callback_high,
+  _ovl28_workspace_release_callback_low,
+  _ovl28_workspace_release_proc,
+  _ovl28_write_remaining,
+  _ovl28_write_remaining_high,
+  _ovl28_write_remaining_low,
+  _ovl28_written,
+  _ovl28_written_high,
+  _ovl28_written_low,
+  _ovl29_additional_error_text,
+  _ovl29_alloc_free_hi,
+  _ovl29_alloc_free_lo,
+  _ovl29_alloc_requested_hi,
+  _ovl29_alloc_requested_lo,
+  _ovl29_blank_report_line,
+  _ovl29_blank_warning_line,
+  _ovl29_bytes_were_free_suffix,
+  _ovl29_bytes_when_only_infix,
+  _ovl29_data_prefix,
+  _ovl29_error_prefix,
+  _ovl29_errors_db,
+  _ovl29_has_alloc_failure,
+  _ovl29_last_dos_error,
+  _ovl29_line_delimiter,
+  _ovl29_lookup_mode,
+  _ovl29_min_report_severity,
+  _ovl29_module_prefix,
+  _ovl29_modules_db,
+  _ovl29_recent_dos_error_prefix,
+  _ovl29_recent_memory_check_prefix,
+  _ovl29_report_mode,
+  _ovl29_separator,
+  _ovl29_stack_use_indicator_prefix,
+  _ovl29_tried_to_allocate_prefix,
+  _ovl29_warn_general,
+  _ovl29_warn_special,
+  _ovl30_cycle_filename,
+  _ovl30_cycle_mode,
+  _ovl30_cycle_table,
+  _ovl30_cycle_table_header,
+  _ovl30_debug_file,
+  _ovl30_debug_section,
+  _ovl30_debug_value_x,
+  _ovl30_debug_value_y,
+  _ovl30_debug_value_z,
+  _ovl30_font_offset,
+  _ovl30_font_segment,
+  _ovl30_label_surface_descriptor,
+  _ovl30_label_surface_words,
+  _ovl30_loaded_segment,
+  _ovl30_log_append_filename,
+  _ovl30_log_append_mode,
+  _ovl30_log_create_filename,
+  _ovl30_log_create_mode,
+  _ovl30_log_format,
+  _ovl30_log_written,
+  _ovl30_palette_mode,
+  _ovl30_palette_update_active,
+  _ovl30_tile_height,
+  _ovl30_tile_shift,
+  _ovl30_tile_width,
+  _ovl30_use_fast_ports,
+  _ovl30_use_literal_path,
+  _ovl30_word_0184,
+  _ovl30_word_0800,
+  _ovl30_word_0802,
+  _ovl30_word_0804,
+  _ovl30_word_0806,
+  _ovl30_word_832a,
+  _ovl30_word_832c,
+  _owner_format_bytes,
+  _palette_mode,
+  _palette_update_active,
+  _panel_aux_mode,
+  _panel_cargo_format,
+  _panel_cargo_weights,
+  _panel_colony_name_bytes,
+  _panel_colony_special_format,
+  _panel_current_native,
+  _panel_cursor_mode,
+  _panel_debug_flags,
+  _panel_dim_color,
+  _panel_footer_format,
+  _panel_footer_y,
+  _panel_fraction_suffix,
+  _panel_gold_format,
+  _panel_header_suffix,
+  _panel_label_formats,
+  _panel_location_format,
+  _panel_nation_formats,
+  _panel_nation_header_bytes,
+  _panel_nation_location_formats,
+  _panel_nation_treasury_hi_bytes,
+  _panel_nation_treasury_lo_bytes,
+  _panel_native_land_format,
+  _panel_native_name_bytes,
+  _panel_native_other_format,
+  _panel_native_records,
+  _panel_native_relation_format,
+  _panel_order_formats,
+  _panel_overflow_format,
+  _panel_profession_formats,
+  _panel_resource_formats,
+  _panel_reveal_mode,
+  _panel_rumor_format,
+  _panel_season_formats,
+  _panel_show_footer,
+  _panel_show_native_stats,
+  _panel_sprite_offset,
+  _panel_sprite_segment,
+  _panel_stock_format,
+  _panel_strength_format,
+  _panel_surface,
+  _panel_tile_flag_a_format,
+  _panel_tile_flag_b_format,
+  _panel_tools_format,
+  _panel_tribe_names,
+  _panel_unclaimed_format,
+  _panel_unit_cargo4_bytes,
+  _panel_unit_cargo_cap_bytes,
+  _panel_unit_display_name_bytes,
+  _panel_unit_goto_x_bytes,
+  _panel_unit_goto_y_bytes,
+  _panel_unit_holds_bytes,
+  _panel_unit_order_bytes,
+  _panel_unit_owner_bytes,
+  _panel_unit_profession_bytes,
+  _panel_unit_selection_mode,
+  _panel_unit_type_bytes,
+  _panel_unknown_location_format,
+  _panel_view_nation,
+  _panel_village_kinds,
+  _panel_village_mission_bytes,
+  _panel_village_state_bytes,
+  _panel_village_tribe_bytes,
+  _pedia_article_font_offset,
+  _pedia_article_font_segment,
   _pedia_back_buffer,
   _pedia_back_offset,
   _pedia_back_segment,
+  _pedia_base_yield_label,
+  _pedia_bonus_name_ids,
+  _pedia_bonus_separator,
+  _pedia_border_inner,
+  _pedia_border_outer,
+  _pedia_building_prefix,
+  _pedia_building_records,
+  _pedia_building_sprites_offset,
+  _pedia_building_sprites_segment,
+  _pedia_cargo_names,
+  _pedia_cargo_prefix,
+  _pedia_defense_label,
+  _pedia_description_y,
+  _pedia_draw_flags,
+  _pedia_entry_count,
+  _pedia_entry_kinds_address,
+  _pedia_entry_kinds_offset,
+  _pedia_entry_kinds_segment,
+  _pedia_entry_subtypes_address,
+  _pedia_entry_subtypes_offset,
+  _pedia_entry_subtypes_segment,
+  _pedia_exit_id,
+  _pedia_expert_label,
+  _pedia_extra_kind_label,
+  _pedia_father_prefix,
+  _pedia_father_records,
+  _pedia_fg,
+  _pedia_file_name,
+  _pedia_first_column,
+  _pedia_font_offset,
+  _pedia_font_segment,
+  _pedia_icons_offset,
+  _pedia_icons_segment,
+  _pedia_land_yield_label,
+  _pedia_loaded_text,
+  _pedia_misc_count,
+  _pedia_misc_name_ids,
+  _pedia_misc_names,
+  _pedia_misc_prefix,
+  _pedia_mouse_active,
+  _pedia_mouse_clicked,
+  _pedia_mouse_x,
+  _pedia_mouse_y,
+  _pedia_movement_label,
+  _pedia_next_page_id,
+  _pedia_prerequisite_label,
+  _pedia_preview_context,
+  _pedia_profession_prefix,
+  _pedia_profession_records,
   _pedia_screen,
   _pedia_screen_offset,
   _pedia_screen_segment,
-  _pedia_font_offset,
-  _pedia_text_font_offset,
-  _pedia_font_segment,
-  _pedia_text_font_segment,
-  _pedia_draw_flags,
-  _pedia_topic_name,
-  _pedia_article_font_offset,
-  _pedia_article_font_segment,
-  _pedia_wood_panel_name,
-  _pedia_unknown_cargo_label,
-  _pedia_cargo_names,
-  _pedia_icons_offset,
-  _pedia_icons_segment,
-  _pedia_expert_label,
-  _pedia_profession_records,
-  _pedia_fg,
-  _pedia_title_id,
+  _pedia_sea_yield_label,
+  _pedia_section_name,
   _pedia_selected_fg,
-  _pedia_cargo_prefix,
-  _pedia_description_y,
-  _pedia_preview_context,
-  _pedia_unit_types,
-  _pedia_unit_orders,
-  _pedia_unit_variants,
-  _pedia_unit_type_records,
-  _pedia_unit_flags,
-  _pedia_unit_status_label,
-  _pedia_unit_status_detail,
-  _pedia_unit_stats_heading,
-  _pedia_unit_stat2_label,
-  _pedia_unit_stat3_label,
-  _pedia_unit_stat4_label,
-  _pedia_unit_cargo_cap,
-  _pedia_unit_stat5_label,
-  _pedia_unit_prefix,
-  _pedia_unit_count,
-  _pedia_terrain_records,
+  _pedia_selection_bg,
+  _pedia_special_bonus_name,
+  _pedia_string_ids_address,
+  _pedia_string_ids_offset,
+  _pedia_string_ids_segment,
   _pedia_terrain_bonus_index,
-  _pedia_border_outer,
-  _pedia_border_inner,
+  _pedia_terrain_move,
   _pedia_terrain_pattern,
-  _pedia_tile_graphics_offset,
-  _pedia_tile_graphics_segment,
+  _pedia_terrain_prefix,
+  _pedia_terrain_records,
+  _pedia_terrain_separator,
   _pedia_terrain_sprites_offset,
   _pedia_terrain_sprites_segment,
   _pedia_terrain_yields,
-  _pedia_bonus_name_ids,
-  _pedia_sea_yield_label,
-  _pedia_land_yield_label,
-  _pedia_base_yield_label,
-  _pedia_terrain_separator,
+  _pedia_text_font_offset,
+  _pedia_text_font_segment,
+  _pedia_tile_graphics_offset,
+  _pedia_tile_graphics_segment,
+  _pedia_title_id,
+  _pedia_topic_name,
+  _pedia_unit_cargo_cap,
+  _pedia_unit_count,
+  _pedia_unit_flags,
+  _pedia_unit_orders,
+  _pedia_unit_prefix,
+  _pedia_unit_stat2_label,
+  _pedia_unit_stat3_label,
+  _pedia_unit_stat4_label,
+  _pedia_unit_stat5_label,
+  _pedia_unit_stats_heading,
+  _pedia_unit_status_detail,
+  _pedia_unit_status_label,
+  _pedia_unit_type_records,
+  _pedia_unit_types,
+  _pedia_unit_variants,
+  _pedia_unknown_cargo_label,
+  _pedia_wood_panel_name,
   _pedia_yield_detail_label,
-  _pedia_special_bonus_name,
-  _pedia_bonus_separator,
   _pedia_yield_suffix_label,
-  _pedia_movement_label,
-  _pedia_terrain_move,
-  _pedia_defense_label,
-  _pedia_terrain_prefix,
-  _pedia_building_sprites_offset,
-  _pedia_building_sprites_segment,
-  _pedia_building_records,
-  _pedia_profession_prefix,
-  _pedia_prerequisite_label,
-  _pedia_building_prefix,
-  _pedia_father_records,
-  _pedia_father_prefix,
-  _pedia_misc_name_ids,
-  _pedia_misc_prefix,
-  _pedia_selection_bg,
-  _pedia_next_page_id,
-  _pedia_exit_id,
-  _pedia_misc_count,
-  _pedia_mouse_active,
-  _pedia_mouse_clicked,
-  _woodcut_file_prefix,
-  _woodcut_extension,
-  _woodcut_font_name,
-  _woodcut_frame_name,
-  _woodcut_nameplate_name,
-  _woodcut_palette_offset,
-  _woodcut_palette_segment,
-  _woodcut_display_flag,
-  _woodcut_text_file,
-  _woodcut_text_section,
-  _woodcut_year,
-  _woodcut_title_separator,
-  _woodcut_option_byte,
-  _dialog_primary_context,
-  _king_portrait_key,
-  _dialog_king_frame,
-  _dialog_king_animation,
-  _dialog_king_deadline,
-  _native_portrait_key,
-  _dialog_primary_context_low,
-  _mission_portrait_key,
-  _dialog_secondary_context,
-  _mayor_portrait_key,
-  _dialog_tertiary_context,
-  _dialog_palette_mode,
-  _dialog_palette_redirect_segment,
-  _dialog_palette_redirect_offset,
-  _dialog_buffer_mode,
-  _dialog_portrait_animation_suffix,
-  _dialog_special_mode,
-  _dialog_saved_surface,
-  _dialog_string_slots,
-  _dialog_number_values,
-  _dialog_markup_chars,
-  _dialog_render_mode,
-  _dialog_surface_height,
-  _dialog_character_class,
-  _dialog_display_flags_word,
-  _dialog_default_x,
-  _dialog_default_y__ds_1F5A,
-  _dialog_default_colors,
-  _dialog_default_font_geometry,
-  _dialog_background_available,
-  _dialog_choice_prefix,
-  _dialog_input_suffix,
-  _dialog_input_width_sample,
-  _dialog_word_separator,
-  _dialog_active_portrait,
-  _dialog_surface_handle_high,
-  _dialog_surface_handle_low,
-  _dialog_restore_suppressed,
-  _dialog_footer_type,
-  _dialog_footer_color,
-  _dialog_surface_segment,
-  _dialog_surface_offset,
-  _dialog_surface_stride,
-  _dialog_input_cursor_suffix,
-  _dialog_frame_border_color,
-  _dialog_frame_light_color,
-  _dialog_frame_shadow_color,
-  _dialog_default_background_alt_color_low,
-  _dialog_default_background_color_low,
-  _dialog_help_requested,
-  _dialog_choice_mask,
-  _dialog_palette_pending,
-  _dialog_mouse_visible,
-  _dialog_mouse_x,
-  _dialog_mouse_y,
-  _dialog_mouse_enabled,
-  _dialog_unit_hint_pending,
-  _dialog_mouse_clicked,
-  _dialog_mouse_right_button,
-  _dialog_mouse_button_held,
-  _dialog_timed_exit,
-  _dialog_numeric_default_text,
-  _dialog_source_kind,
-  _dialog_source,
-  _dialog_placeholder_string,
-  _dialog_placeholder_number,
-  _dialog_placeholder_hex,
-  _dialog_hex_padding,
-  _dialog_placeholder_country,
-  _dialog_placeholder_year,
-  _ovl23_game_year,
-  _dialog_literal_percent,
-  _dialog_text_filename,
-  _dialog_key_override_active,
-  _dialog_key_override_value,
-  _dialog_directive_choices_a,
-  _dialog_directive_choices_b,
-  _dialog_directive_text,
-  _dialog_directive_surface,
-  _dialog_surface_handle,
-  _dialog_directive_y,
-  _dialog_directive_x,
-  _dialog_directive_layout,
-  _dialog_directive_limit,
-  _dialog_key_override_extra,
-  _dialog_directive_disable_choices,
-  _dialog_directive_default,
-  _dialog_game_section,
-  _dialog_display_flags,
-  _dialog_numeric_widget,
-  _dialog_color_resource_name,
-  _ovl24_record_extension,
-  _ovl24_record_open_mode,
-  _ovl24_line_buffer,
-  _ovl24_text_cursor,
-  _ovl24_token_buffer,
-  _ov25_screen,
-  _ov25_artwork,
-  _ov25_custom_choices,
-  _ov25_menu_cursor,
-  _ov25_custom_title_ids,
-  _ov25_colon_customization,
-  _ov25_custom_choice_ids,
-  _ov25_customize_heading,
-  _ov25_prompt_id,
-  _ov25_customize_asset,
-  _ov25_difficulty_title_ids,
-  _ov25_colon_difficulty,
-  _ov25_difficulty_description_ids,
-  _ov25_difficulty_heading_ids,
-  _ov25_difficulty_asset,
-  _ov25_game_dialog,
-  _ov25_difficulty_dialog,
-  _ov25_nation_colors,
-  _ov25_nation_title_ids,
-  _ov25_colon_nation,
-  _ov25_nation_description_ids,
-  _ov25_nation_heading_ids,
-  _ov25_nations_asset,
-  _ov25_nation_count_setting,
-  _ov25_nation_dialog,
-  _ov25_multi_nations,
-  _ov25_ctype,
-  _ov25_path_buffer,
-  _ov25_option_m,
-  _ov25_runtime_slot_char,
-  _ov25_option_d_word,
-  _ov25_option_d_byte,
-  _ov25_option_l,
-  _ov25_option_o,
-  _ov25_locale_path,
-  _ov25_option_v,
-  _ov25_option_z,
-  _ov25_option_p,
-  _ov25_config_filename,
-  _ov25_config_read_mode,
-  _ov25_config_words,
-  _ov25_startup_pending,
-  _ov25_startup_flag,
-  _ov25_env_name,
-  _ov25_env_multi,
-  _ov25_option_prefixes,
-  _ov25_default_exe,
-  _ov25_exit_value,
-  _ov25_exit_format,
-  _ov25_map_layers,
-  _ov25_layer_handle_words,
-  _ov25_large_map,
-  _ov25_allocation_low,
-  _ov25_dimensions,
-  _ov25_allocation_high,
-  _ov25_layer_height,
-  _ov25_layer_width,
-  _ov25_area,
-  _ov25_map_error,
-  _ov25_map_filename,
-  _ov25_map_read_mode,
-  _ov25_map_version,
-  _ov25_area_low,
-  _ov25_area_high,
-  _ov25_map_write_mode,
-  _ov25_map_skip_file,
-  _ov25_map_probe_mode,
-  _menu_font_offset,
-  _menu_font_segment,
-  _startup_key_menu,
-  _startup_key_game,
-  _menu_separator_a2,
-  _menu_separator_a3,
-  _startup_key_view,
-  _startup_key_orders_20af,
-  _startup_key_reports,
-  _startup_key_trade,
-  _startup_key_cheat,
-  _cheat_options_byte,
-  _startup_key_pedia_20d3,
-  _startup_error_code,
-  _startup_terrain_key,
-  _terrain_sprite_sheet_offset,
-  _terrain_sprite_sheet_segment,
-  _startup_colony_prefix,
-  _startup_save_extension,
-  _dialog_font_kind,
-  _startup_game_section,
-  _save_slot_occupied,
-  _difficulty_format_bytes,
-  _save_summary_format_id,
-  _owner_format_bytes,
-  _season_format_bytes,
-  _startup_empty_slot_label,
-  _startup_ds_1f9e_word,
-  _startup_ds_1fa0_word,
-  _startup_backbuffer_offset_word,
-  _startup_backbuffer_segment_word,
-  _startup_savegame_key,
-  _last_save_filename,
-  _save_memory_key,
-  _save_player_control_at_offset,
-  _game_year,
-  _save_good_key,
-  _save_error_key,
-  _startup_loadgame_key,
-  _load_error_key,
-  _dialog_default_y__ds_0833,
-  _intro_text_y,
-  _startup_dialog_default_bottom_byte,
-  _intro_text_bottom,
-  _startup_dialog_default_left_byte,
-  _intro_text_x,
-  _startup_dialog_default_right_byte,
-  _intro_text_right,
-  _startup_dialog_default_width_byte,
-  _intro_text_width,
-  _startup_dialog_default_primary_byte,
-  _intro_style_secondary,
-  _intro_style_primary,
-  _startup_dialog_default_accent_byte,
-  _intro_style_accent,
-  _startup_dialog_default_border_byte,
-  _intro_style_border,
-  _startup_dialog_default_background_byte,
-  _intro_style_background,
-  _intro_display_restore,
-  _dialog_font_offset__ds_1F6C,
-  _save_format_selector,
-  _save_write_mode,
-  _startup_save_signature_text,
-  _save_format_version,
-  _save_map_dimensions,
-  _head_base,
-  _save_block_948e,
+  _pickmusic_key,
+  _planning_best_cargo,
+  _planning_best_cargo_score,
+  _planning_bonus_accumulator,
+  _planning_food_baseline,
+  _player_array,
+  _player_is_ai_by_offset,
+  _player_start_word_at_offset,
+  _player_status_table,
+  _player_status_table2,
+  _pop_score_table,
+  _preserve_allocation_name,
+  _preserved_rectangle,
+  _preserved_rectangle_address_high,
+  _preserved_rectangle_address_low,
+  _preserved_rectangle_record,
+  _prev_mouse_x,
+  _prev_mouse_y,
+  _prod_delta_table,
+  _production_cache_scratch_a,
+  _production_cache_scratch_b,
+  _production_query_colonist_slot,
+  _profession_cargo_map,
+  _profession_field_04_at_offset,
+  _profession_field_06_at_offset,
+  _profession_name_a_at_offset,
+  _profession_name_b_at_offset,
+  _profession_names_by_offset,
+  _raw_byte_0383,
+  _raw_byte_0584,
+  _raw_timer_tick_hi,
+  _raw_timer_tick_lo,
+  _rebel_percent_global,
+  _rebel_sentiment_decade,
+  _rebel_sentiment_pct_word,
+  _rebel_unrest_label,
+  _render_busy,
+  _render_suppressed,
+  _render_units,
+  _report_data_0000,
+  _report_population_count_format,
+  _report_sprite_x,
+  _report_sprite_y,
+  _report_surface_offset,
+  _report_surface_segment,
+  _resource_allocation_prefix,
+  _resource_arena_base,
+  _resource_arena_base_low,
+  _resource_arena_cursor,
+  _resource_arena_cursor_high,
+  _resource_arena_cursor_low,
+  _resource_arena_load_count,
+  _resource_arena_offer,
+  _resource_arena_offer_high,
+  _resource_arena_offer_low,
+  _resource_arena_offer_size,
+  _resource_arena_offer_size_high,
+  _resource_arena_offer_size_low,
+  _resource_arena_remaining,
+  _resource_arena_remaining_high,
+  _resource_arena_remaining_low,
+  _resource_blob_extension,
+  _resource_blob_mode,
+  _resource_building_address,
+  _resource_building_address_low,
+  _resource_building_name,
+  _resource_context_code,
+  _resource_default_extension,
+  _resource_icons_address,
+  _resource_icons_address_low,
+  _resource_icons_name,
+  _resource_load_status,
+  _resource_palette_destination,
+  _resource_palette_extension,
+  _resource_palette_mode,
+  _resource_phys0_address,
+  _resource_phys0_address_low,
+  _resource_phys0_default,
+  _resource_phys0_default_high,
+  _resource_phys0_default_low,
+  _resource_phys0_name,
+  _resource_read_mode,
+  _resource_requested_bytes,
+  _resource_requested_bytes_high,
+  _resource_requested_bytes_low,
+  _resource_seed,
+  _resource_table_extension,
+  _resource_table_mode,
+  _resource_weights,
+  _resource_work_tally,
+  _retain_preserved_rectangle,
+  _reveal_all,
+  _route_resource_names,
+  _royal_background_surface,
+  _royal_font_key,
+  _royal_force_counts,
+  _rule_link_category_at_offset,
+  _rule_link_extra_at_offset,
+  _rule_link_flags_at_offset,
+  _rule_link_kind_at_offset,
+  _rule_link_successor_at_offset,
+  _save_block_0336,
   _save_block_5ad6,
-  _nation_personality_at_offset,
   _save_block_8cfc,
+  _save_block_9180,
+  _save_block_9184,
+  _save_block_918c,
+  _save_block_91cc,
+  _save_block_924c,
   _save_block_9408,
   _save_block_940c,
   _save_block_9410,
-  _save_block_9180,
   _save_block_9414,
   _save_block_9418,
   _save_block_941c,
   _save_block_9424,
   _save_block_9428,
   _save_block_942c,
-  _save_block_924c,
+  _save_block_944e,
   _save_block_947e,
-  _save_block_95f2,
+  _save_block_948e,
   _save_block_94a6,
   _save_block_94e6,
-  _save_block_95b2,
   _save_block_9526,
-  _save_block_918c,
   _save_block_9572,
-  _save_block_944e,
-  _save_block_0336,
-  _save_block_9184,
+  _save_block_95b2,
+  _save_block_95f2,
   _save_block_9622,
   _save_block_962a,
-  _save_block_91cc,
-  _startup_visible_rows_buffer,
-  _startup_visible_cols_buffer,
-  _startup_map_overlay_count_buffer,
-  _startup_map_scroll_rows_word,
-  _startup_map_scroll_cols_word,
-  _map_layer_bytes_low,
-  _map_layer_bytes_high,
-  _map_terrain_layer_offset,
-  _map_terrain_layer_segment,
-  _map_mask_layer_offset,
-  _map_mask_layer_segment,
-  _map_visitor_layer_offset,
-  _map_visitor_layer_segment,
+  _save_error_key,
+  _save_format_selector,
+  _save_format_version,
+  _save_good_key,
+  _save_inspect_mode,
+  _save_map_dimensions,
+  _save_mem_key,
+  _save_memory_key,
+  _save_player_control_at_offset,
+  _save_read_mode,
+  _save_slot_occupied,
+  _save_summary_format_id,
+  _save_write_mode,
+  _saved_conventional_low_water,
+  _saved_extended_low_water,
+  _saved_video_mode,
+  _scaled_cursor_x,
+  _scaled_cursor_y,
+  _score_difficulty_byte,
+  _scored_unit_count,
+  _screen_height,
+  _screen_width,
+  _scroll_x,
+  _scroll_y,
+  _season_format_bytes,
+  _seg000_anim_save_surface,
+  _seg000_animation_render_scale,
+  _seg000_back_buffer_offset,
+  _seg000_back_buffer_segment,
+  _seg000_back_surface,
+  _seg000_colonies,
+  _seg000_cursor_grid_offset_x,
+  _seg000_cursor_grid_offset_y,
+  _seg000_default_font_resource,
+  _seg000_default_text_background,
+  _seg000_default_text_foreground,
+  _seg000_dialog_append_suffix,
+  _seg000_dialog_font_offset,
+  _seg000_dialog_font_segment,
+  _seg000_dialog_input_flag,
+  _seg000_dialog_text_buffer,
+  _seg000_dispatch_suffix_50,
+  _seg000_dispatch_suffix_52,
+  _seg000_dispatch_suffix_55,
+  _seg000_dispatch_suffix_58,
+  _seg000_dispatch_suffix_5c,
+  _seg000_dispatch_suffix_5e,
+  _seg000_dispatch_suffix_60,
+  _seg000_dispatch_suffix_62,
+  _seg000_dispatch_suffix_64,
+  _seg000_dispatch_suffix_66,
+  _seg000_dispatch_suffix_68,
+  _seg000_dispatch_suffix_6a,
+  _seg000_display_list_counts,
+  _seg000_display_list_entries,
+  _seg000_display_list_secondary,
+  _seg000_event_flag_bytes,
+  _seg000_font_secondary_resource,
+  _seg000_font_table,
+  _seg000_format_render_text_suffix,
+  _seg000_game_options_high,
+  _seg000_game_options_low,
+  _seg000_intro_caption_buffer,
+  _seg000_intro_dialog_prefix,
+  _seg000_intro_difficulty_resources,
+  _seg000_intro_display_enabled,
+  _seg000_intro_display_restore,
+  _seg000_intro_done,
+  _seg000_intro_filename_prefix,
+  _seg000_intro_last_tick_high,
+  _seg000_intro_last_tick_low,
+  _seg000_intro_nation_resources,
+  _seg000_intro_record_name,
+  _seg000_intro_slide_count,
+  _seg000_intro_style_flags,
+  _seg000_intro_surface,
+  _seg000_intro_text_filename,
+  _seg000_intro_text_x,
+  _seg000_intro_text_y,
+  _seg000_intro_zero_digit,
+  _seg000_midi_enabled,
+  _seg000_mouse_present_display,
+  _seg000_music_phase_seed,
+  _seg000_music_requested_track,
+  _seg000_music_saved_era,
+  _seg000_music_tempo_seed,
+  _seg000_nation_colors,
+  _seg000_normal_font_offset,
+  _seg000_normal_font_segment,
+  _seg000_scrollbar_list_count,
+  _seg000_scrollbar_number_indicators,
+  _seg000_sprite_table_offset,
+  _seg000_sprite_table_segment,
+  _seg000_text_buffer_descriptor,
+  _seg000_text_buffer_entry_count,
+  _seg000_tile_height,
+  _seg000_tile_width,
+  _seg000_timed_input_deadline_high,
+  _seg000_timed_input_deadline_low,
+  _seg000_timer_animation_enabled,
+  _seg000_timer_previous_buttons_low,
+  _seg000_tribe_colors,
+  _seg000_tribe_nations,
+  _seg000_tribes,
+  _seg000_turn_attack_pending,
+  _seg000_turn_exit_flag,
+  _seg000_unit_order_badge_chars,
+  _seg000_unit_render_display_flags,
+  _seg000_unit_render_show_all,
+  _seg000_unit_type_info,
+  _seg000_view_nation_word,
+  _seg000_wrapped_text_prompt,
+  _seg000_zero_pad_char,
+  _seg000_zoom_shift,
+  _seg003_active_timer_offset,
+  _seg003_active_timer_segment,
+  _seg003_animation_tile_height,
+  _seg003_animation_tile_width,
+  _seg003_back_buffer_offset,
+  _seg003_back_buffer_segment,
+  _seg003_back_surface,
+  _seg003_crt_transfer_mode_word,
+  _seg003_cursor_buffer_start,
+  _seg003_cursor_cached_x,
+  _seg003_cursor_cached_y,
+  _seg003_cursor_custom_disabled,
+  _seg003_cursor_grid_offset_x,
+  _seg003_cursor_grid_offset_y,
+  _seg003_cursor_save_buffer_offset,
+  _seg003_cursor_save_buffer_segment,
+  _seg003_cursor_saved_dimensions,
+  _seg003_cursor_saved_offset,
+  _seg003_cursor_saved_screen_offset,
+  _seg003_cursor_saved_segment,
+  _seg003_cursor_saved_sprite_offset,
+  _seg003_cursor_saved_x,
+  _seg003_cursor_scanline_stride,
+  _seg003_cursor_shape_mask,
+  _seg003_cursor_skip_x,
+  _seg003_cursor_skip_y,
+  _seg003_cursor_sprite_offset,
+  _seg003_cursor_surface,
+  _seg003_cursor_visible_height,
+  _seg003_cursor_visible_width,
+  _seg003_cursor_visible_x,
+  _seg003_cursor_visible_y,
+  _seg003_custom_cursor_mode,
+  _seg003_dispatch_table_words,
+  _seg003_display_screen_arg0,
+  _seg003_display_screen_arg1,
+  _seg003_draw_origin_linear_offset,
+  _seg003_draw_rect_video_column,
+  _seg003_draw_rect_video_offset,
+  _seg003_file_extension_separator,
+  _seg003_font_palette,
+  _seg003_format_directory,
+  _seg003_format_locale_mode,
+  _seg003_front_surface,
+  _seg003_mouse_coord_x_shift,
+  _seg003_mouse_coord_y_shift,
+  _seg003_mouse_deferred_raw_x,
+  _seg003_mouse_deferred_raw_y,
+  _seg003_mouse_event_lock,
+  _seg003_mouse_init_byte_05ab,
+  _seg003_mouse_present_word,
+  _seg003_mouse_video_mode_word,
+  _seg003_num_active_timer_slots,
+  _seg003_numeric_prefix_char_class,
+  _seg003_palette_anim_offset,
+  _seg003_palette_anim_segment,
+  _seg003_palette_rotate_scratch,
+  _seg003_path_backslash_a,
+  _seg003_path_backslash_b,
+  _seg003_primary_clip_height,
+  _seg003_primary_clip_offset,
+  _seg003_primary_clip_segment,
+  _seg003_primary_clip_stride,
+  _seg003_save_filename_template,
+  _seg003_save_read_mode,
+  _seg003_save_slot_cursor,
+  _seg003_save_slot_in_use,
+  _seg003_save_write_mode,
+  _seg003_sprite_table_offset,
+  _seg003_sprite_table_segment,
+  _seg003_timer_animation_enabled,
+  _seg003_timer_animation_mode,
+  _seg003_timer_byte_0378,
+  _seg003_timer_callback_enabled,
+  _seg003_timer_callback_offset,
+  _seg003_timer_callback_segment,
+  _seg003_timer_divider_0376,
+  _seg003_timer_divider_0377,
+  _seg003_timer_frame_skip_counter,
+  _seg003_timer_install_flag,
+  _seg003_timer_palette_entry_count,
+  _seg003_timer_saved_callback_sp,
+  _seg003_timer_saved_callback_ss,
+  _seg003_timer_saved_interrupt_sp,
+  _seg003_timer_saved_interrupt_ss,
+  _seg003_timer_slot_timestamps,
+  _seg003_timer_slots,
+  _seg003_turn_display_word,
+  _seg003_turn_viewport_cache_x,
+  _seg003_turn_viewport_cache_y,
+  _seg003_unit_info_nation_index_word,
+  _seg003_unit_info_nation_text_ids,
+  _seg003_unit_render_show_all,
+  _seg003_unit_render_view_nation,
+  _seg003_unit_type_name_table,
+  _seg003_vga_palette_burst_limit,
+  _seg003_viewport_cursor_game_mode,
+  _seg003_viewport_cursor_visibility,
+  _seg003_viewport_cursor_zoom,
+  _seg004_c_file_info_prefix,
+  _seg004_ctrl_break_irq,
+  _seg004_ctrl_break_saved,
+  _seg004_device_name_table,
+  _seg004_dos_errno_map,
+  _seg004_ds_memory,
+  _seg004_near_heap,
+  _seg004_null_string,
+  _seg004_null_string_len,
+  _seg004_printf_state_table,
+  _seg004_tmp_dir_prefix,
+  _seg004_tmp_separator,
+  _seg005_atexit_table,
+  _seg005_audio_device_table,
+  _seg005_audio_read_remaining,
+  _seg005_audio_read_total,
+  _seg005_audio_write_remaining,
+  _seg005_audio_written,
+  _seg005_cmd_switch_prefix,
+  _seg005_comspec_env_name,
+  _seg005_crt_dos_errno,
+  _seg005_crt_dos_handle_limit,
+  _seg005_crt_env_file_info_prefix,
+  _seg005_crt_errno,
+  _seg005_crt_fmode_flags,
+  _seg005_crt_handle_flags,
+  _seg005_crt_inherit_handles,
+  _seg005_crt_psp_segment,
+  _seg005_crt_stack_limit,
+  _seg005_crt_umask,
+  _seg005_ctrlc_vector_off,
+  _seg005_ctrlc_vector_seg,
+  _seg005_dos_version_major,
+  _seg005_dos_version_minor,
+  _seg005_driver_vector_table,
+  _seg005_exec_child_segment,
+  _seg005_exec_env_size,
+  _seg005_exec_saved_mcb,
+  _seg005_file_extensions,
+  _seg005_heap_min_block_size,
+  _seg005_overlay_exec_load_seg,
+  _seg005_overlay_exec_reloc_seg,
+  _seg005_overlay_mcb_owner,
+  _seg005_path_env_name,
+  _seg005_path_separator,
+  _seg005_sound_music_entry_seg,
+  _seg005_sound_sfx_entry_seg,
+  _seg005_sound_status_entry_seg,
+  _seg005_xms_available,
+  _seg005_xms_entry_offset,
+  _seg005_xms_entry_segment,
+  _seg005_xms_handle_count,
+  _seg005_xms_handle_table,
+  _seg005_xms_init_done,
+  _seg005_xms_slot_a,
+  _seg005_xms_slot_b,
+  _seg005_xms_slot_mode,
+  _seg005_xms_umb_base,
+  _seg005_xms_version,
+  _selected_colony_offset,
+  _session_active,
+  _session_flags,
+  _signed_lookup_02ca,
+  _skip_intro_video,
+  _sound_channel_mask,
+  _sound_driver_active,
+  _sound_effect_id,
+  _sound_effect_timer,
+  _sound_mode,
+  _sound_music_entry_offset,
+  _sound_playing,
+  _sound_sfx_entry_offset,
+  _sound_status_entry_offset,
+  _sound_tick_flag,
+  _spain_bonus_label,
+  _sprite_data_offset,
+  _sprite_data_segment,
+  _sprite_offset_x,
+  _sprite_offset_y,
+  _sprite_sheet_offset,
+  _sprite_sheet_segment,
+  _sprite_x_low_byte,
+  _startup_america_234f,
+  _startup_artillery_count_total_word,
+  _startup_autoplay_flag_byte,
+  _startup_backbuffer_offset_word,
+  _startup_backbuffer_segment_word,
+  _startup_beginmenu_2345,
+  _startup_colony_flag_state_word,
+  _startup_colony_prefix,
+  _startup_country_names_table,
+  _startup_cursor_key,
+  _startup_cursor_segment,
+  _startup_dialog_default_accent_byte,
+  _startup_dialog_default_background_byte,
+  _startup_dialog_default_border_byte,
+  _startup_dialog_default_bottom_byte,
+  _startup_dialog_default_left_byte,
+  _startup_dialog_default_primary_byte,
+  _startup_dialog_default_right_byte,
+  _startup_dialog_default_width_byte,
+  _startup_display_ptr_hi_word,
+  _startup_display_ptr_lo_word,
+  _startup_ds_0104_word,
+  _startup_ds_018c_word,
+  _startup_ds_082e_word,
+  _startup_ds_083a_word,
+  _startup_ds_14a4_word,
+  _startup_ds_14a8_word,
+  _startup_ds_14ae_word,
+  _startup_ds_14b0_word,
+  _startup_ds_14b2_word,
+  _startup_ds_14b4_word,
+  _startup_ds_14b6_word,
+  _startup_ds_14b8_word,
+  _startup_ds_14ba_word,
+  _startup_ds_1f56_byte,
+  _startup_ds_1f9e_word,
+  _startup_ds_1fa0_word,
+  _startup_ds_260a_word,
+  _startup_ds_53de_word,
+  _startup_ds_8334_word,
+  _startup_ds_8336_word,
+  _startup_ds_83a8_word,
+  _startup_ds_8d80_word,
+  _startup_ds_917a_word,
+  _startup_ds_9400_word,
+  _startup_ds_9402_word,
+  _startup_ds_9404_word,
+  _startup_ds_9406_word,
+  _startup_empty_slot_label,
+  _startup_end_turn_flag_byte,
+  _startup_error_code,
+  _startup_european_power_count_byte,
+  _startup_expedition_man_o_war_word,
+  _startup_expeditionary_force_2_table,
+  _startup_expeditionary_force_table,
+  _startup_font_intro,
+  _startup_font_tiny,
+  _startup_forced_view_nation_word,
+  _startup_forested_21bf,
+  _startup_game_section,
+  _startup_gfx_rect_a,
+  _startup_gfx_rect_a_flags_word,
+  _startup_gfx_rect_a_ptr_word,
+  _startup_gfx_rect_b,
+  _startup_gfx_state_ptrs_word,
+  _startup_head_flags_hi_byte,
+  _startup_head_flags_lo_word,
+  _startup_head_save_slot_word,
+  _startup_indian_nation_count_byte,
+  _startup_key_actions,
+  _startup_key_amer2_mp,
+  _startup_key_attitude,
+  _startup_key_attitudinal,
+  _startup_key_building,
+  _startup_key_cargo,
+  _startup_key_cheat,
+  _startup_key_class,
+  _startup_key_cmessage,
+  _startup_key_cmisc,
+  _startup_key_colonyname,
+  _startup_key_colors,
+  _startup_key_country,
+  _startup_key_ctitle,
+  _startup_key_difficulty,
+  _startup_key_eurolabel,
+  _startup_key_fathers,
+  _startup_key_founding,
+  _startup_key_game,
+  _startup_key_homeport,
+  _startup_key_info,
+  _startup_key_kinglss,
+  _startup_key_labels,
+  _startup_key_leadername_2218,
+  _startup_key_levels,
+  _startup_key_menu,
+  _startup_key_misc,
+  _startup_key_miscellaneous,
+  _startup_key_mission,
+  _startup_key_names,
+  _startup_key_nationabbrev,
+  _startup_key_nationality,
+  _startup_key_orders_20af,
+  _startup_key_orders_225d,
+  _startup_key_other_names,
+  _startup_key_pedia_20d3,
+  _startup_key_pedia_22ec,
+  _startup_key_professions,
+  _startup_key_reports,
+  _startup_key_resource,
+  _startup_key_route,
+  _startup_key_scenario,
+  _startup_key_seasons,
+  _startup_key_trade,
+  _startup_key_tribes,
+  _startup_key_unforested,
+  _startup_key_unit,
+  _startup_key_values,
+  _startup_key_viceroy,
+  _startup_key_view,
+  _startup_last_colony_viewed_word,
+  _startup_last_tribe_viewed_word,
+  _startup_last_unit_viewed_word,
+  _startup_loadgame_key,
+  _startup_map_cursor_layer_word,
+  _startup_map_cursor_offset_word,
+  _startup_map_filename_8554,
   _startup_map_fourth_layer_offset,
   _startup_map_fourth_layer_segment,
-  _game_random_seed,
-  _save_inspect_mode,
-  _save_read_mode,
-  _startup_sound_options_byte,
-  _startup_resource_counter_c_word,
-  _game_options_low_byte,
-  _startup_autoplay_flag_byte,
-  _background_height,
-  _background_stride,
-  _background_offset,
-  _background_segment,
-  _opening_display_rows,
-  _opening_display_stride,
-  _startup_display_ptr_lo_word,
-  _startup_display_ptr_hi_word,
-  _nation_leader_key,
-  _default_nation_name,
-  _nation_intro_key,
-  _nation_multi_key,
-  _nation_multi_select_mask,
-  _startup_head_flags_hi_byte,
-  _terrain_name_at_offset,
-  _terrain_movement_at_offset,
-  _terrain_defense_at_offset,
-  _terrain_rule_04_at_offset,
-  _terrain_rule_05_at_offset,
-  _terrain_cost_by_offset,
-  _buildingrecord_unclassified_code_02_at_offset,
-  _buildingrecord_prerequisite_flag_at_offset,
-  _buildingrecord_next_flag_at_offset,
-  _buildingrecord_cargo_map_index_at_offset,
-  _startup_table_8f87_byte,
-  _building_category_slots,
-  _rule_link_flags_at_offset,
-  _rule_link_kind_at_offset,
-  _rule_link_successor_at_offset,
-  _rule_link_extra_at_offset,
-  _rule_link_category_at_offset,
-  _startup_key_names,
-  _startup_key_seasons,
-  _startup_season_names_table,
-  _startup_key_unforested,
-  _startup_forested_21bf,
+  _startup_map_overlay_count_buffer,
+  _startup_map_scroll_cols_word,
+  _startup_map_scroll_rows_word,
+  _startup_map_surface_offset,
+  _startup_map_surface_rows,
+  _startup_map_surface_segment,
+  _startup_map_surface_stride,
+  _startup_nation_relations_table,
+  _startup_opentile_key,
   _startup_other_21c8,
-  _startup_key_other_names,
   _startup_other_terrain_names_table,
-  _startup_key_resource,
+  _startup_palette_key,
+  _startup_parch_key,
+  _startup_price_accumulators_table,
+  _startup_resource_counter_c_word,
   _startup_resource_names_table,
-  _resource_weights,
-  _startup_key_country,
-  _startup_country_names_table,
-  _country_flags,
-  _startup_key_nationality,
-  _startup_key_nationabbrev,
-  _nation_abbreviation_names,
-  _startup_key_homeport,
-  _home_port_names,
-  _startup_key_colonyname,
-  _startup_key_leadername_2218,
-  _nation_personality_second_at_offset,
-  _nation_personality_third_at_offset,
-  _startup_key_mission,
-  _mission_names,
-  _startup_key_difficulty,
-  _difficulty_names,
-  _startup_key_class,
-  _class_name_id_at_offset,
-  _class_value_at_offset,
-  _startup_key_building,
-  _building_name_id_at_offset,
-  _building_hammer_cost_at_offset,
-  _buildingrecord_tool_cost_base_at_offset,
-  _buildingrecord_minimum_population_at_offset,
-  _startup_table_8f8b_byte,
-  _startup_key_scenario,
+  _startup_save_extension,
+  _startup_save_signature_text,
+  _startup_savegame_key,
+  _startup_season_names_table,
+  _startup_show_all_nations_word,
+  _startup_sound_key,
+  _startup_sound_mode,
+  _startup_sound_options_byte,
+  _startup_sound_options_word,
+  _startup_sound_word_260c,
+  _startup_sound_word_260e,
+  _startup_sound_word_2610,
+  _startup_sound_word_2612,
+  _startup_sound_word_2614,
+  _startup_sound_word_2616,
+  _startup_surface_8330,
+  _startup_table_2f7a_byte,
+  _startup_table_5232_byte,
+  _startup_table_5238_byte,
+  _startup_table_523b_byte,
+  _startup_table_523c_byte,
+  _startup_table_523d_byte,
   _startup_table_883a_byte,
   _startup_table_883b_byte,
-  _startup_key_professions,
-  _profession_name_a_at_offset,
-  _profession_name_b_at_offset,
-  _profession_field_04_at_offset,
-  _profession_field_06_at_offset,
-  _startup_key_cargo,
-  _cargo_resource_names,
+  _startup_table_883c_byte,
+  _startup_table_8f87_byte,
+  _startup_table_8f8b_byte,
+  _startup_table_9654_byte,
+  _startup_table_9655_byte,
+  _startup_table_9656_byte,
+  _startup_table_9657_byte,
   _startup_table_96fc_byte,
   _startup_table_96fd_byte,
   _startup_table_96fe_byte,
@@ -9851,695 +10394,152 @@ var _free,
   _startup_table_9702_byte,
   _startup_table_9703_byte,
   _startup_table_9704_byte,
-  _startup_table_2f7a_byte,
-  _startup_key_unit,
-  _unit_type_name_id_at_offset,
-  _startup_table_5232_byte,
-  _unittypeprops_move_budget_at_offset,
-  _unittypeprops_combat_attack_base_at_offset,
-  _unittypeprops_combat_defense_base_at_offset,
-  _startup_table_5238_byte,
-  _unittypeprops_construction_hammer_base_at_offset,
-  _unittypeprops_construction_tool_base_at_offset,
-  _startup_table_523b_byte,
-  _startup_table_523c_byte,
-  _startup_table_523d_byte,
-  _startup_key_orders_225d,
-  _order_names,
-  _order_hotkeys,
-  _startup_key_actions,
-  _action_names,
-  _startup_key_values,
-  _value_names,
-  _startup_key_attitude,
-  _attitude_names,
-  _startup_key_attitudinal,
-  _attitudinal_names,
-  _startup_key_levels,
-  _level_name_a_at_offset,
-  _level_name_b_at_offset,
-  _level_name_c_at_offset,
-  _startup_key_tribes,
+  _startup_terrain_key,
+  _startup_timer_high,
+  _startup_visible_cols_buffer,
+  _startup_visible_rows_buffer,
+  _startup_woodtile_key,
+  _startup_word_table_1e7e,
+  _status_message_index,
+  _system_allocation_name,
+  _terrain_cost_by_offset,
+  _terrain_cursor_offset,
+  _terrain_cursor_segment,
+  _terrain_defense_at_offset,
+  _terrain_display_mode,
+  _terrain_has_yield_by_offset,
+  _terrain_label,
+  _terrain_layer_offset,
+  _terrain_layer_segment,
+  _terrain_movement_at_offset,
+  _terrain_name_at_offset,
+  _terrain_resource_table,
+  _terrain_rule_04_at_offset,
+  _terrain_rule_05_at_offset,
+  _terrain_source_height,
+  _terrain_source_offset,
+  _terrain_source_segment,
+  _terrain_source_stride,
+  _terrain_sprite_sheet_offset,
+  _terrain_sprite_sheet_segment,
+  _tile_bonus_cache,
+  _tile_bonus_cache_valid,
+  _tile_checker_phase,
+  _tile_checker_phase_byte,
+  _tile_owner_grid_a,
+  _tile_owner_grid_b,
+  _tile_pixel_height,
+  _tile_pixel_width,
+  _tile_pixel_x,
+  _tile_pixel_y,
+  _tile_sheet_offset,
+  _tile_sheet_segment,
+  _timer_callback_pending,
+  _timer_callback_reentrant_count,
+  _timer_callback_running,
+  _timer_tick_hi,
+  _timer_tick_lo,
+  _tory_unrest_label,
+  _trade_gold_by_nation,
+  _trade_route_count,
+  _trade_tons_by_nation,
+  _tribe_colors,
+  _tribe_count,
+  _tribe_flags_by_offset,
   _tribe_name_a_at_offset,
   _tribe_name_b_at_offset,
   _tribe_name_c_at_offset,
-  _tribe_colors,
-  _startup_key_founding,
-  _father_category_names,
-  _startup_key_fathers,
-  _father_name_id_at_offset,
-  _startup_table_9654_byte,
-  _startup_table_9655_byte,
-  _startup_table_9656_byte,
-  _startup_table_9657_byte,
-  _startup_key_colors,
-  _startup_key_labels,
-  _startup_key_info,
-  _info_resource_names,
-  _startup_key_misc,
-  _misc_resource_names,
-  _startup_key_route,
-  _route_resource_names,
-  _startup_key_cmisc,
-  _colony_misc_names,
-  _startup_key_ctitle,
-  _colony_title_names,
-  _startup_key_cmessage,
-  _colony_message_names,
-  _startup_key_eurolabel,
-  _europe_label_names,
-  _startup_key_pedia_22ec,
-  _startup_key_miscellaneous,
-  _pedia_misc_names,
-  _startup_colony_flag_state_word,
-  _startup_key_kinglss,
-  _royal_background_surface,
-  _royal_font_key,
-  _startup_ds_1f56_byte,
-  _startup_key_viceroy,
-  _startup_map_filename_8554,
-  _startup_key_amer2_mp,
-  _startup_head_save_slot_word,
-  _startup_sound_options_word,
-  _startup_forced_view_nation_word,
-  _startup_last_colony_viewed_word,
-  _startup_last_unit_viewed_word,
-  _startup_nation_relations_table,
-  _startup_show_all_nations_word,
-  _startup_head_flags_lo_word,
-  _rebel_sentiment_pct_word,
-  _startup_last_tribe_viewed_word,
-  _startup_price_accumulators_table,
-  _startup_expeditionary_force_2_table,
-  _startup_expeditionary_force_table,
-  _extra_game_flags,
-  _startup_expedition_man_o_war_word,
-  _startup_artillery_count_total_word,
-  _startup_ds_53de_word,
-  _startup_ds_018c_word,
-  _startup_map_cursor_offset_word,
-  _startup_map_cursor_layer_word,
-  _map_generation_error_code,
-  _startup_map_surface_rows,
-  _startup_map_surface_stride,
-  _startup_map_surface_offset,
-  _startup_map_surface_segment,
-  _father_owners,
-  _startup_indian_nation_count_byte,
-  _startup_european_power_count_byte,
-  _startup_table_883c_byte,
-  _unit_order_at_offset,
+  _tribe_plural_ids,
+  _tribe_policy_bytes,
+  _tribe_singular_ids,
+  _tribe_title_ids,
+  _turn,
+  _turn_processing,
+  _unit_artwork_bytes,
+  _unit_attack_base_by_offset,
+  _unit_cargo_at_offset,
+  _unit_colony_by_offset,
+  _unit_count,
+  _unit_cycle_by_offset,
   _unit_goto_x_at_offset,
   _unit_goto_y_at_offset,
+  _unit_order_at_offset,
+  _unit_order_by_offset,
+  _unit_prod_table,
+  _unit_profession_by_offset,
+  _unit_selection_mode,
+  _unit_target_x_by_offset,
+  _unit_target_y_by_offset,
+  _unit_tile_x_bytes,
+  _unit_tile_y_bytes,
   _unit_type_at_offset,
-  _unit_cargo_at_offset,
-  _player_start_word_at_offset,
-  _mouse_enabled,
-  _startup_ds_0104_word,
-  _startup_end_turn_flag_byte,
-  _skip_intro_video,
-  _startup_beginmenu_2345,
-  _startup_word_table_1e7e,
-  _startup_america_234f,
-  _custom_map_flag,
-  _startup_ds_917a_word,
-  _startup_ds_83a8_word,
-  _startup_ds_8d80_word,
-  _startup_timer_high,
-  _saved_video_mode,
-  _startup_palette_key,
-  _startup_surface_8330,
-  _startup_ds_8334_word,
-  _startup_ds_8336_word,
-  _startup_font_intro,
-  _startup_font_tiny,
-  _startup_ds_14a8_word,
-  _startup_ds_14a4_word,
-  _startup_ds_14b4_word,
-  _startup_ds_14ae_word,
-  _startup_ds_14b6_word,
-  _startup_ds_14b0_word,
-  _startup_ds_14b8_word,
-  _startup_ds_14b2_word,
-  _startup_cursor_key,
-  _startup_ds_083a_word,
-  _startup_cursor_segment,
-  _startup_gfx_rect_a,
-  _startup_gfx_rect_a_flags_word,
-  _startup_gfx_rect_a_ptr_word,
-  _startup_gfx_rect_b,
-  _startup_woodtile_key,
-  _startup_parch_key,
-  _startup_opentile_key,
-  _startup_ds_9400_word,
-  _startup_ds_9402_word,
-  _startup_ds_9404_word,
-  _startup_ds_9406_word,
-  _startup_ds_14ba_word,
-  _startup_gfx_state_ptrs_word,
-  _startup_ds_082e_word,
-  _startup_sound_key,
-  _startup_sound_mode,
-  _startup_ds_260a_word,
-  _startup_sound_word_2616,
-  _startup_sound_word_2614,
-  _startup_sound_word_2612,
-  _startup_sound_word_2610,
-  _startup_sound_word_260e,
-  _startup_sound_word_260c,
-  _game_active_word,
-  _load_good_key,
-  _load_not_key,
-  _load_old_key,
-  _load_size_key,
-  _save_mem_key,
-  _resource_arena_remaining_low,
-  _resource_arena_remaining_high,
-  _resource_arena_base,
-  _resource_arena_cursor,
-  _resource_arena_load_count,
-  _resource_arena_base_low,
-  _resource_arena_cursor_low,
-  _resource_arena_offer_low,
-  _resource_arena_cursor_high,
-  _resource_arena_offer_high,
-  _resource_arena_offer_size_low,
-  _resource_arena_offer_size_high,
-  _resource_requested_bytes,
-  _resource_arena_remaining,
-  _resource_requested_bytes_low,
-  _resource_requested_bytes_high,
-  _resource_phys0_name,
-  _resource_phys0_address,
-  _resource_phys0_address_low,
-  _resource_phys0_default,
-  _resource_phys0_default_high,
-  _resource_phys0_default_low,
-  _resource_icons_name,
-  _resource_icons_address,
-  _resource_icons_address_low,
-  _resource_building_name,
-  _resource_building_address,
-  _resource_building_address_low,
-  _resource_context_code,
-  _resource_default_extension,
-  _resource_allocation_prefix,
-  _resource_read_mode,
-  _resource_load_status,
-  _resource_arena_offer,
-  _resource_arena_offer_size,
-  _resource_palette_destination,
-  _resource_table_extension,
-  _resource_table_mode,
-  _resource_palette_extension,
-  _resource_palette_mode,
-  _resource_blob_extension,
-  _resource_blob_mode,
-  _ovl28_filename,
-  _ovl28_header_signature,
-  _ovl28_new_header_signature,
-  _ovl28_open_count,
-  _ovl28_codec_kind,
-  _ovl28_workspace_release_callback_low,
-  _ovl28_workspace_release_callback_high,
-  _ovl28_workspace_release_proc,
-  __indirect_function_table,
-  _ovl28_workspace_release_callback,
-  _ovl28_external_workspace,
-  _ovl28_input_callback_high,
-  _ovl28_input_callback_low,
-  _ovl28_input_buffer,
-  _ovl28_input_handle,
-  _ovl28_output_callback_high,
-  _ovl28_output_callback_low,
-  _ovl28_output_buffer,
-  _ovl28_output_handle,
-  _ovl28_written_low,
-  _ovl28_written_high,
-  _ovl28_read_count_high,
-  _ovl28_read_count_low,
-  _ovl28_read_remaining,
-  _ovl28_chunk_size,
-  _ovl28_write_remaining,
-  _ovl28_written,
-  _ovl28_codec_decode_a_low,
-  _ovl28_codec_decode_a_high,
-  _ovl28_codec_decode_b_low,
-  _ovl28_codec_decode_b_high,
-  _ovl28_write_remaining_low,
-  _ovl28_write_remaining_high,
-  _ovl28_read_count,
-  _ovl28_read_remaining_high,
-  _ovl28_read_remaining_low,
-  _ovl28_codec_encode_b_high,
-  _ovl28_codec_encode_b_low,
-  _ovl28_codec_encode_direct_low,
-  _ovl28_codec_encode_direct_high,
-  _ovl28_codec_encode_memory_high,
-  _ovl28_codec_encode_a_high,
-  _ovl28_codec_encode_memory_low,
-  _ovl28_codec_encode_a_low,
-  _ovl28_workspace_low,
-  _ovl28_workspace_high,
-  _ovl28_external_workspace_low,
-  _ovl28_external_workspace_high,
-  _ovl28_workspace_name,
-  _ovl28_workspace,
-  _ovl28_input_callback_fn,
-  _ovl28_output_callback_fn,
-  _ovl28_input_callback,
-  _ovl28_output_callback,
-  _ovl28_codec_state,
-  _ovl28_codec_decode_a_fn,
-  _ovl28_codec_decode_b_fn,
-  _ovl28_codec_encode_a_fn,
-  _ovl28_codec_encode_memory_fn,
-  _ovl28_codec_encode_direct_fn,
-  _ovl28_codec_encode_b_fn,
-  _ovl29_lookup_mode,
-  _ovl29_report_mode,
-  _ovl29_line_delimiter,
-  _ovl29_warn_special,
-  _ovl29_error_prefix,
-  _ovl29_module_prefix,
-  _ovl29_data_prefix,
-  _ovl29_separator,
-  _ovl29_additional_error_text,
-  _ovl29_has_alloc_failure,
-  _ovl29_alloc_requested_lo,
-  _ovl29_alloc_requested_hi,
-  _ovl29_alloc_free_lo,
-  _ovl29_alloc_free_hi,
-  _ovl29_tried_to_allocate_prefix,
-  _ovl29_bytes_when_only_infix,
-  _ovl29_bytes_were_free_suffix,
-  _ovl29_blank_report_line,
-  _ovl29_recent_memory_check_prefix,
-  _ovl29_recent_dos_error_prefix,
-  _ovl29_last_dos_error,
-  _ovl29_stack_use_indicator_prefix,
-  _ovl29_blank_warning_line,
-  _ovl29_warn_general,
-  _ovl29_min_report_severity,
-  _ovl29_errors_db,
-  _ovl29_modules_db,
-  _ovl30_use_fast_ports,
-  _ovl30_word_0802,
-  _ovl30_word_0800,
-  _ovl30_word_0804,
-  _ovl30_word_0806,
-  _ovl30_tile_height,
-  _ovl30_word_832c,
-  _ovl30_tile_width,
-  _ovl30_word_832a,
-  _ovl30_font_offset,
-  _ovl30_font_segment,
-  _ovl30_tile_shift,
-  _ovl30_word_0184,
-  _ovl30_label_surface_words,
-  _ovl30_label_surface_descriptor,
-  _ovl30_debug_value_y,
-  _ovl30_debug_value_x,
-  _ovl30_debug_value_z,
-  _ovl30_debug_section,
-  _ovl30_debug_file,
-  _ovl30_log_written,
-  _ovl30_log_create_filename,
-  _ovl30_log_create_mode,
-  _ovl30_log_append_filename,
-  _ovl30_log_append_mode,
-  _ovl30_log_format,
-  _ovl30_palette_mode,
-  _raw_timer_tick_lo,
-  _raw_timer_tick_hi,
-  _ovl30_cycle_table_header,
-  _ovl30_cycle_mode,
-  _ovl30_cycle_filename,
-  _ovl30_cycle_table,
-  _ovl30_loaded_segment,
-  _ovl30_use_literal_path,
-  _ovl30_palette_update_active,
-  _preserved_rectangle_record,
-  _preserve_allocation_name,
-  _preserved_rectangle_address_low,
-  _preserved_rectangle_address_high,
-  _preserved_rectangle,
-  _retain_preserved_rectangle,
-  _allocation_callback_active,
-  _conventional_free_bytes_low,
-  _conventional_free_bytes_high,
-  _extended_free_bytes_low,
-  _memory_request_bytes,
-  _extended_free_bytes_high,
-  _conventional_initialized,
-  _conventional_initial_free_high,
-  _conventional_initial_free_low,
-  _conventional_low_water_low,
-  _conventional_low_water_high,
-  _extended_initialized,
-  _extended_initial_free_high,
-  _extended_initial_free_low,
-  _extended_low_water_low,
-  _extended_low_water_high,
-  _extended_low_water,
-  _conventional_low_water,
-  _allocation_failed,
-  _system_allocation_name,
-  _allocation_callback_address,
-  _saved_conventional_low_water,
-  _saved_extended_low_water,
-  _seg000_text_buffer_descriptor,
-  _seg000_text_buffer_entry_count,
-  _sound_playing,
-  _seg000_timed_input_deadline_high,
-  _seg000_timed_input_deadline_low,
-  _gfx_clip_left,
-  _gfx_clip_top,
-  _gfx_clip_right,
-  _gfx_clip_bottom,
-  _seg000_back_buffer_offset,
-  _seg000_back_buffer_segment,
-  _seg000_dialog_input_flag,
-  _sound_mode,
-  _seg000_dialog_text_buffer,
-  _seg000_dialog_append_suffix,
-  _seg000_timer_previous_buttons_low,
-  _seg000_normal_font_offset,
-  _seg000_normal_font_segment,
-  _seg000_dispatch_suffix_62,
-  _seg000_dispatch_suffix_64,
-  _seg000_zero_pad_char,
-  _seg000_format_render_text_suffix,
-  _seg000_dialog_font_offset,
-  _seg000_dialog_font_segment,
-  _seg000_default_text_foreground,
-  _seg000_default_text_background,
-  _seg000_font_table,
-  _seg000_default_font_resource,
-  _seg000_dispatch_suffix_50,
-  _seg000_font_secondary_resource,
-  _seg000_sprite_table_segment,
-  _seg000_sprite_table_offset,
-  _seg000_scrollbar_number_indicators,
-  _seg000_scrollbar_list_count,
-  _seg000_display_list_counts,
-  _seg000_display_list_entries,
-  _seg000_display_list_secondary,
-  _seg000_back_surface,
-  _seg000_unit_type_info,
-  _seg000_unit_order_badge_chars,
-  _seg000_view_nation_word,
-  _seg000_unit_render_show_all,
-  _seg000_game_options_high,
-  _seg000_unit_render_display_flags,
-  _seg000_nation_colors,
-  _seg000_tribe_nations,
-  _seg000_tribes,
-  _seg000_zoom_shift,
-  _seg000_tile_width,
-  _seg000_tribe_colors,
-  _seg000_colonies,
-  _seg000_game_options_low,
-  _seg000_tile_height,
-  _seg000_cursor_grid_offset_x,
-  _seg000_animation_render_scale,
-  _seg000_cursor_grid_offset_y,
-  _seg000_anim_save_surface,
-  _music_change_pending,
-  _seg000_music_requested_track,
-  _seg000_music_phase_seed,
-  _seg000_turn_exit_flag,
-  _music_tempo,
-  _seg000_music_tempo_seed,
-  _seg000_music_saved_era,
-  _music_next_era,
-  _seg000_midi_enabled,
-  _seg000_turn_attack_pending,
-  _seg000_intro_filename_prefix,
-  _seg000_intro_zero_digit,
-  _seg000_intro_surface,
-  _seg000_intro_difficulty_resources,
-  _seg000_intro_nation_resources,
-  _seg000_intro_text_filename,
-  _seg000_intro_record_name,
-  _seg000_intro_caption_buffer,
-  _seg000_intro_display_enabled,
-  _seg000_intro_style_flags,
-  _seg000_intro_display_restore,
-  _seg000_intro_dialog_prefix,
-  _seg000_intro_text_x,
-  _seg000_intro_text_y,
-  _seg000_mouse_present_display,
-  _seg000_intro_last_tick_low,
-  _seg000_intro_last_tick_high,
-  _seg000_intro_slide_count,
-  _seg000_intro_done,
-  _seg000_event_flag_bytes,
-  _seg000_timer_animation_enabled,
-  _seg000_wrapped_text_prompt,
-  _seg000_dispatch_suffix_52,
-  _seg000_dispatch_suffix_55,
-  _seg000_dispatch_suffix_58,
-  _seg000_dispatch_suffix_5c,
-  _seg000_dispatch_suffix_5e,
-  _seg000_dispatch_suffix_60,
-  _seg000_dispatch_suffix_66,
-  _seg000_dispatch_suffix_68,
-  _seg000_dispatch_suffix_6a,
-  _ocean_event_flag,
-  _census_flag_b,
-  _player_status_table2,
-  _occupation_building_chain_slot,
-  _building_type_table,
-  _player_status_table,
-  _signed_lookup_02ca,
+  _unit_type_by_offset,
+  _unit_type_bytes,
+  _unit_type_name_id_at_offset,
+  _unit_x_by_offset,
+  _unit_y_by_offset,
+  _unittypeprops_combat_attack_base_at_offset,
+  _unittypeprops_combat_defense_base_at_offset,
+  _unittypeprops_construction_hammer_base_at_offset,
+  _unittypeprops_construction_tool_base_at_offset,
+  _unittypeprops_move_budget_at_offset,
+  _unknown_profession_format,
+  _value_names,
+  _veteran_label,
+  _view_mask,
+  _view_nation_word,
+  _viewport_bottom,
+  _viewport_left,
+  _viewport_right,
+  _viewport_target_x,
+  _viewport_target_y,
+  _viewport_tile_x_adjust,
+  _viewport_tile_y_adjust,
+  _viewport_top,
+  _viewport_x,
+  _viewport_y,
+  _visibility_cursor_offset,
+  _visibility_cursor_segment,
+  _visibility_layer_offset,
+  _visibility_layer_segment,
+  _visit_unit_type_attack_by_offset,
+  _visit_unit_type_by_offset,
+  _wagon_train_limit_by_nation,
+  _wood_panel_resource,
+  _woodcut_display_flag,
+  _woodcut_extension,
+  _woodcut_file_prefix,
+  _woodcut_font_name,
+  _woodcut_frame_name,
+  _woodcut_nameplate_name,
+  _woodcut_option_byte,
+  _woodcut_palette_offset,
+  _woodcut_palette_segment,
+  _woodcut_text_file,
+  _woodcut_text_section,
+  _woodcut_title_separator,
+  _woodcut_year,
+  _worker_assignment_best_score,
+  _worker_assignment_best_yield,
+  _x_offsets,
+  _y_offsets,
+  _year,
   _sprite_resource,
-  _tile_owner_grid_b,
-  _seg003_viewport_cursor_visibility,
-  _seg003_viewport_cursor_game_mode,
-  _seg003_turn_display_word,
-  _seg003_unit_render_view_nation,
-  _seg003_unit_render_show_all,
-  _seg003_cursor_grid_offset_x,
-  _seg003_animation_tile_width,
-  _seg003_cursor_grid_offset_y,
-  _seg003_animation_tile_height,
-  _seg003_back_surface,
-  _seg003_front_surface,
-  _seg003_viewport_cursor_zoom,
-  _seg003_sprite_table_offset,
-  _seg003_sprite_table_segment,
-  _seg003_turn_viewport_cache_y,
-  _seg003_turn_viewport_cache_x,
-  _seg003_back_buffer_segment,
-  _seg003_back_buffer_offset,
-  _seg003_display_screen_arg0,
-  _seg003_display_screen_arg1,
-  _seg003_unit_type_name_table,
-  _seg003_dispatch_table_words,
-  _seg003_unit_info_nation_index_word,
-  _seg003_unit_info_nation_text_ids,
-  _decimal_zero_padding,
-  _seg003_format_locale_mode,
-  _seg003_format_directory,
-  _seg003_path_backslash_b,
-  _seg003_timer_animation_enabled,
-  _seg003_timer_frame_skip_counter,
-  _seg003_timer_animation_mode,
-  _palette_update_active,
-  _seg003_num_active_timer_slots,
-  _seg003_timer_slot_timestamps,
-  _seg003_timer_slots,
-  _seg003_palette_anim_segment,
-  _seg003_palette_anim_offset,
-  _seg003_palette_rotate_scratch,
-  _seg003_timer_palette_entry_count,
-  _seg003_vga_palette_burst_limit,
-  _sound_tick_flag,
-  _seg003_timer_divider_0376,
-  _timer_callback_pending,
-  _seg003_timer_divider_0377,
-  _music_tick_flag,
-  _timer_tick_hi,
-  _timer_tick_lo,
-  _seg003_timer_callback_enabled,
-  _timer_callback_running,
-  _timer_callback_reentrant_count,
-  _seg003_timer_saved_interrupt_ss,
-  _seg003_timer_saved_callback_ss,
-  _seg003_timer_saved_interrupt_sp,
-  _seg003_timer_saved_callback_sp,
-  _seg003_timer_byte_0378,
-  _seg003_active_timer_offset,
-  _seg003_active_timer_segment,
-  _seg003_timer_install_flag,
-  _seg003_timer_callback_segment,
-  _seg003_timer_callback_offset,
-  _seg003_custom_cursor_mode,
-  _mouse_capture_busy,
-  _seg003_mouse_present_word,
-  _scaled_cursor_x,
-  _cursor_nibble_0590,
-  _seg003_cursor_skip_x,
-  _seg003_cursor_visible_x,
-  _scaled_cursor_y,
-  _cursor_nibble_0592,
-  _seg003_cursor_skip_y,
-  _seg003_cursor_visible_y,
-  _seg003_cursor_visible_height,
-  _seg003_cursor_visible_width,
-  _seg003_cursor_saved_segment,
-  _seg003_cursor_saved_offset,
-  _seg003_cursor_sprite_offset,
-  _seg003_cursor_saved_x,
-  _seg003_cursor_shape_mask,
-  _seg003_cursor_surface,
-  _seg003_mouse_video_mode_word,
-  _seg003_mouse_init_byte_05ab,
-  _mouse_deferred_mode,
-  _cursor_button_mask,
-  _seg003_mouse_coord_x_shift,
-  _seg003_mouse_coord_y_shift,
-  _seg003_cursor_custom_disabled,
-  _cursor_show_entry_offset,
-  _cursor_hide_entry_offset,
-  _cursor_save_entry_offset,
-  _cursor_restore_entry_offset,
-  _cursor_update_entry_offset,
-  _seg003_mouse_event_lock,
-  _seg003_mouse_deferred_raw_x,
-  _mouse_deferred_dirty,
-  _seg003_mouse_deferred_raw_y,
-  _seg003_cursor_save_buffer_segment,
-  _seg003_cursor_save_buffer_offset,
-  _seg003_cursor_scanline_stride,
-  _draw_rect_left,
-  _draw_rect_top,
-  _draw_rect_right,
-  _draw_rect_bottom,
-  _seg003_draw_rect_video_offset,
-  _seg003_draw_rect_video_column,
-  _draw_origin_x,
-  _draw_origin_y,
-  _seg003_draw_origin_linear_offset,
-  _seg003_cursor_buffer_start,
-  _seg003_cursor_saved_screen_offset,
-  _seg003_cursor_saved_sprite_offset,
-  _seg003_cursor_saved_dimensions,
-  _prev_mouse_y,
-  _prev_mouse_x,
-  _mouse_button_state,
-  _mouse_pressed_latch,
-  _mouse_sample_tick,
-  _seg003_stack_bottom_ptr,
-  _seg003_crt_transfer_mode_word,
-  _seg003_path_backslash_a,
-  _seg003_cursor_cached_x,
-  _seg003_cursor_cached_y,
-  _seg003_save_slot_cursor,
-  _seg003_save_filename_template,
-  _seg003_save_slot_in_use,
-  _seg003_save_write_mode,
-  _seg003_save_read_mode,
-  _seg003_numeric_prefix_char_class,
-  _seg003_font_palette,
-  _seg003_primary_clip_height,
-  _seg003_primary_clip_stride,
-  _seg003_primary_clip_offset,
-  _seg003_primary_clip_segment,
-  _raw_byte_0383,
-  _raw_byte_0584,
-  _seg003_file_extension_separator,
-  _seg004_ds_memory,
-  _seg004_vga_framebuffer,
-  _crt_device_hook_signature,
-  _seg004_ctrl_break_saved,
-  _seg004_ctrl_break_irq,
-  _crt_buffer_info,
-  _crt_streams,
-  _crt_dos_handle_limit,
-  _crt_dos_error_byte,
-  _crt_handle_flags,
-  _crt_dos_major_version,
-  _seg004_dos_errno_map,
-  _seg004_tmp_dir_prefix,
-  _seg004_tmp_separator,
-  _crt_errno_word,
-  _crt_stream_counter,
-  _seg004_printf_state_table,
-  _seg004_null_string_len,
-  _seg004_null_string,
-  _crt_environment_vector,
-  _seg004_near_heap,
-  _crt_random_state_lo,
-  _crt_random_state_hi,
-  _seg004_device_name_table,
-  _seg004_c_file_info_prefix,
-  _bios_video_mode,
-  _numeric_prefix_char_class,
-  _crt_environment_vector_offset,
   _seg005_heap_limit,
-  _seg005_heap_min_block_size,
-  _seg005_crt_stack_limit,
-  _seg005_dos_version_major,
-  _seg005_crt_fmode_flags,
-  _seg005_crt_umask,
-  _seg005_crt_dos_errno,
-  _seg005_crt_dos_handle_limit,
-  _seg005_crt_handle_flags,
-  _seg005_crt_errno,
-  _seg005_path_env_name,
-  _seg005_path_separator,
-  _seg005_file_extensions,
-  _seg005_comspec_env_name,
-  _seg005_crt_environ,
-  _seg005_crt_inherit_handles,
-  _seg005_crt_env_file_info_prefix,
-  _seg005_cmd_switch_prefix,
-  _seg005_crt_psp_segment,
-  _seg005_exec_saved_mcb,
-  _seg005_exec_env_size,
-  _seg005_ctrlc_vector_seg,
-  _seg005_ctrlc_vector_off,
-  _seg005_dos_version_minor,
+  _crt_environment_vector,
+  _seg003_stack_bottom_ptr,
   _seg005_exec_env_copy,
-  _seg005_exec_child_segment,
-  _seg005_overlay_mcb_owner,
-  _seg005_overlay_exec_load_seg,
-  _seg005_overlay_exec_reloc_seg,
-  _driver_setup_flag,
-  _seg005_driver_vector_table,
-  _atexit_pending_flag,
-  _atexit_handler_count,
-  _seg005_atexit_table,
-  _seg005_audio_device_table,
-  _seg005_audio_read_remaining,
-  _seg005_audio_read_total,
-  _seg005_audio_read_ptr,
-  _seg005_audio_write_remaining,
-  _seg005_audio_written,
+  _seg005_crt_environ,
+  _current_nation,
+  _ovl05_nation_stats,
+  _current_colony,
+  _current_tribe,
+  _ovl05_village_row_ptr,
+  _current_native_nation,
+  _dialog_key_override_value,
+  _ovl24_text_cursor,
   _seg005_audio_write_ptr,
-  _sound_channel_mask,
-  _sound_driver_active,
-  _sound_music_entry_offset,
-  _seg005_sound_music_entry_seg,
-  _sound_sfx_entry_offset,
-  _seg005_sound_sfx_entry_seg,
-  _seg005_sound_status_entry_seg,
-  _sound_effect_timer,
-  _sound_effect_id,
-  _sound_status_entry_offset,
-  _seg005_xms_available,
-  _seg005_xms_init_done,
-  _seg005_xms_entry_offset,
-  _seg005_xms_entry_segment,
-  _seg005_xms_version,
-  _seg005_xms_slot_b,
-  _seg005_xms_slot_a,
-  _seg005_xms_slot_mode,
-  _seg005_xms_handle_count,
-  _seg005_xms_handle_table,
-  _seg005_xms_umb_base,
+  _seg005_audio_read_ptr,
   wasmMemory;
 
 
@@ -10591,1352 +10591,1895 @@ function assignWasmExports(wasmExports) {
   _asyncify_start_rewind = wasmExports['asyncify_start_rewind'];
   _asyncify_stop_rewind = wasmExports['asyncify_stop_rewind'];
   memory = wasmMemory = wasmExports['memory'];
-  _build_version_text = Module['_build_version_text'] = wasmExports['build_version_text'].value;
-  _build_date_text = Module['_build_date_text'] = wasmExports['build_date_text'].value;
-  _status_message_index = Module['_status_message_index'] = wasmExports['status_message_index'].value;
-  _ovl01_key_landho = Module['_ovl01_key_landho'] = wasmExports['ovl01_key_landho'].value;
-  _ovl01_active_nation_word = Module['_ovl01_active_nation_word'] = wasmExports['ovl01_active_nation_word'].value;
-  _city_search_section = Module['_city_search_section'] = wasmExports['city_search_section'].value;
-  _ovl01_dialog_input_buf = Module['_ovl01_dialog_input_buf'] = wasmExports['ovl01_dialog_input_buf'].value;
-  _ovl01_options_lo = Module['_ovl01_options_lo'] = wasmExports['ovl01_options_lo'].value;
-  _unit_order_by_offset = Module['_unit_order_by_offset'] = wasmExports['unit_order_by_offset'].value;
-  _active_unit = Module['_active_unit'] = wasmExports['active_unit'].value;
-  _unit_count = Module['_unit_count'] = wasmExports['unit_count'].value;
-  _display_lookup_primary_index = Module['_display_lookup_primary_index'] = wasmExports['display_lookup_primary_index'].value;
-  _Unit = Module['_Unit'] = wasmExports['Unit'].value;
-  _unit_x_by_offset = Module['_unit_x_by_offset'] = wasmExports['unit_x_by_offset'].value;
-  _unit_y_by_offset = Module['_unit_y_by_offset'] = wasmExports['unit_y_by_offset'].value;
-  _turn = Module['_turn'] = wasmExports['turn'].value;
-  _difficulty = Module['_difficulty'] = wasmExports['difficulty'].value;
-  _ovl01_tutorial_flags_6 = Module['_ovl01_tutorial_flags_6'] = wasmExports['ovl01_tutorial_flags_6'].value;
-  _unit_type_by_offset = Module['_unit_type_by_offset'] = wasmExports['unit_type_by_offset'].value;
-  _Ovl01UnitTypeDesc = Module['_Ovl01UnitTypeDesc'] = wasmExports['Ovl01UnitTypeDesc'].value;
-  _ovl01_tutorial_flags_7 = Module['_ovl01_tutorial_flags_7'] = wasmExports['ovl01_tutorial_flags_7'].value;
+  _g_dos_ds = Module['_g_dos_ds'] = wasmExports['g_dos_ds'].value;
+  __indirect_function_table = wasmExports['__indirect_function_table'];
+  _crt_streams = Module['_crt_streams'] = wasmExports['crt_streams'].value;
+  _crt_buffer_info = Module['_crt_buffer_info'] = wasmExports['crt_buffer_info'].value;
+  _crt_dos_handle_limit = Module['_crt_dos_handle_limit'] = wasmExports['crt_dos_handle_limit'].value;
+  _crt_handle_flags = Module['_crt_handle_flags'] = wasmExports['crt_handle_flags'].value;
+  _view_nation = Module['_view_nation'] = wasmExports['view_nation'].value;
+  _seg004_vga_framebuffer = Module['_seg004_vga_framebuffer'] = wasmExports['seg004_vga_framebuffer'].value;
+  _Colony = Module['_Colony'] = wasmExports['Colony'].value;
+  _Nation = Module['_Nation'] = wasmExports['Nation'].value;
+  _NativeNation = Module['_NativeNation'] = wasmExports['NativeNation'].value;
+  _Ovl01ProfessionName = Module['_Ovl01ProfessionName'] = wasmExports['Ovl01ProfessionName'].value;
   _Ovl01UnitRow = Module['_Ovl01UnitRow'] = wasmExports['Ovl01UnitRow'].value;
-  _nation_name_ids = Module['_nation_name_ids'] = wasmExports['nation_name_ids'].value;
-  _ovl01_tutorial_flags_0 = Module['_ovl01_tutorial_flags_0'] = wasmExports['ovl01_tutorial_flags_0'].value;
-  _wagon_train_limit_by_nation = Module['_wagon_train_limit_by_nation'] = wasmExports['wagon_train_limit_by_nation'].value;
-  _nearest_colony_distance = Module['_nearest_colony_distance'] = wasmExports['nearest_colony_distance'].value;
+  _Ovl01UnitTypeDesc = Module['_Ovl01UnitTypeDesc'] = wasmExports['Ovl01UnitTypeDesc'].value;
+  _Player = Module['_Player'] = wasmExports['Player'].value;
+  _Tribe = Module['_Tribe'] = wasmExports['Tribe'].value;
+  _Unit = Module['_Unit'] = wasmExports['Unit'].value;
+  _UnitTypeProps = Module['_UnitTypeProps'] = wasmExports['UnitTypeProps'].value;
+  _action_names = Module['_action_names'] = wasmExports['action_names'].value;
+  _active_nation = Module['_active_nation'] = wasmExports['active_nation'].value;
+  _active_nation_word = Module['_active_nation_word'] = wasmExports['active_nation_word'].value;
+  _active_palette_offset = Module['_active_palette_offset'] = wasmExports['active_palette_offset'].value;
+  _active_palette_segment = Module['_active_palette_segment'] = wasmExports['active_palette_segment'].value;
+  _active_unit = Module['_active_unit'] = wasmExports['active_unit'].value;
+  _active_unit_render_state = Module['_active_unit_render_state'] = wasmExports['active_unit_render_state'].value;
+  _adjacent_owner = Module['_adjacent_owner'] = wasmExports['adjacent_owner'].value;
+  _allocation_callback_active = Module['_allocation_callback_active'] = wasmExports['allocation_callback_active'].value;
+  _allocation_callback_address = Module['_allocation_callback_address'] = wasmExports['allocation_callback_address'].value;
+  _allocation_failed = Module['_allocation_failed'] = wasmExports['allocation_failed'].value;
+  _alternate_bombard_sprite = Module['_alternate_bombard_sprite'] = wasmExports['alternate_bombard_sprite'].value;
+  _alternate_profession_format = Module['_alternate_profession_format'] = wasmExports['alternate_profession_format'].value;
+  _ambush_label = Module['_ambush_label'] = wasmExports['ambush_label'].value;
+  _artillery_open_label = Module['_artillery_open_label'] = wasmExports['artillery_open_label'].value;
+  _artillery_raid_label = Module['_artillery_raid_label'] = wasmExports['artillery_raid_label'].value;
+  _atexit_handler_count = Module['_atexit_handler_count'] = wasmExports['atexit_handler_count'].value;
+  _atexit_pending_flag = Module['_atexit_pending_flag'] = wasmExports['atexit_pending_flag'].value;
+  _attack_bonus_label = Module['_attack_bonus_label'] = wasmExports['attack_bonus_label'].value;
+  _attitude_names = Module['_attitude_names'] = wasmExports['attitude_names'].value;
+  _attitudinal_names = Module['_attitudinal_names'] = wasmExports['attitudinal_names'].value;
+  _audio_enabled = Module['_audio_enabled'] = wasmExports['audio_enabled'].value;
+  _audio_paused = Module['_audio_paused'] = wasmExports['audio_paused'].value;
+  _autumn = Module['_autumn'] = wasmExports['autumn'].value;
+  _background_height = Module['_background_height'] = wasmExports['background_height'].value;
+  _background_offset = Module['_background_offset'] = wasmExports['background_offset'].value;
+  _background_segment = Module['_background_segment'] = wasmExports['background_segment'].value;
+  _background_stride = Module['_background_stride'] = wasmExports['background_stride'].value;
+  _base_firepower_by_side = Module['_base_firepower_by_side'] = wasmExports['base_firepower_by_side'].value;
   _best_adjacent_x = Module['_best_adjacent_x'] = wasmExports['best_adjacent_x'].value;
   _best_adjacent_y = Module['_best_adjacent_y'] = wasmExports['best_adjacent_y'].value;
-  _terrain_has_yield_by_offset = Module['_terrain_has_yield_by_offset'] = wasmExports['terrain_has_yield_by_offset'].value;
-  _x_offsets = Module['_x_offsets'] = wasmExports['x_offsets'].value;
-  _y_offsets = Module['_y_offsets'] = wasmExports['y_offsets'].value;
-  _ovl01_region_tile_counts = Module['_ovl01_region_tile_counts'] = wasmExports['ovl01_region_tile_counts'].value;
+  _bios_video_mode = Module['_bios_video_mode'] = wasmExports['bios_video_mode'].value;
+  _bombard_label = Module['_bombard_label'] = wasmExports['bombard_label'].value;
+  _bombard_sprite = Module['_bombard_sprite'] = wasmExports['bombard_sprite'].value;
+  _build_date_text = Module['_build_date_text'] = wasmExports['build_date_text'].value;
+  _build_version_text = Module['_build_version_text'] = wasmExports['build_version_text'].value;
+  _building_cargo_map = Module['_building_cargo_map'] = wasmExports['building_cargo_map'].value;
+  _building_category_slots = Module['_building_category_slots'] = wasmExports['building_category_slots'].value;
+  _building_hammer_cost_at_offset = Module['_building_hammer_cost_at_offset'] = wasmExports['building_hammer_cost_at_offset'].value;
+  _building_name_id_at_offset = Module['_building_name_id_at_offset'] = wasmExports['building_name_id_at_offset'].value;
+  _building_type_table = Module['_building_type_table'] = wasmExports['building_type_table'].value;
+  _buildingrecord_cargo_map_index_at_offset = Module['_buildingrecord_cargo_map_index_at_offset'] = wasmExports['buildingrecord_cargo_map_index_at_offset'].value;
+  _buildingrecord_minimum_population_at_offset = Module['_buildingrecord_minimum_population_at_offset'] = wasmExports['buildingrecord_minimum_population_at_offset'].value;
+  _buildingrecord_next_flag_at_offset = Module['_buildingrecord_next_flag_at_offset'] = wasmExports['buildingrecord_next_flag_at_offset'].value;
+  _buildingrecord_prerequisite_flag_at_offset = Module['_buildingrecord_prerequisite_flag_at_offset'] = wasmExports['buildingrecord_prerequisite_flag_at_offset'].value;
+  _buildingrecord_tool_cost_base_at_offset = Module['_buildingrecord_tool_cost_base_at_offset'] = wasmExports['buildingrecord_tool_cost_base_at_offset'].value;
+  _buildingrecord_unclassified_code_02_at_offset = Module['_buildingrecord_unclassified_code_02_at_offset'] = wasmExports['buildingrecord_unclassified_code_02_at_offset'].value;
+  _cap_table = Module['_cap_table'] = wasmExports['cap_table'].value;
+  _capital_label = Module['_capital_label'] = wasmExports['capital_label'].value;
+  _cargo_building_map = Module['_cargo_building_map'] = wasmExports['cargo_building_map'].value;
+  _cargo_label = Module['_cargo_label'] = wasmExports['cargo_label'].value;
   _cargo_name_table = Module['_cargo_name_table'] = wasmExports['cargo_name_table'].value;
-  _unit_profession_by_offset = Module['_unit_profession_by_offset'] = wasmExports['unit_profession_by_offset'].value;
-  _Ovl01ProfessionName = Module['_Ovl01ProfessionName'] = wasmExports['Ovl01ProfessionName'].value;
-  _viewport_right = Module['_viewport_right'] = wasmExports['viewport_right'].value;
-  _viewport_left = Module['_viewport_left'] = wasmExports['viewport_left'].value;
-  _viewport_top = Module['_viewport_top'] = wasmExports['viewport_top'].value;
-  _viewport_bottom = Module['_viewport_bottom'] = wasmExports['viewport_bottom'].value;
-  _ovl01_view_nation_word = Module['_ovl01_view_nation_word'] = wasmExports['ovl01_view_nation_word'].value;
-  _ovl01_debug_marker_color = Module['_ovl01_debug_marker_color'] = wasmExports['ovl01_debug_marker_color'].value;
-  _ovl01_debug_marker_x = Module['_ovl01_debug_marker_x'] = wasmExports['ovl01_debug_marker_x'].value;
-  _ovl01_debug_marker_y = Module['_ovl01_debug_marker_y'] = wasmExports['ovl01_debug_marker_y'].value;
-  _ovl01_debug_marker_value = Module['_ovl01_debug_marker_value'] = wasmExports['ovl01_debug_marker_value'].value;
-  _ovl01_nation_region_table = Module['_ovl01_nation_region_table'] = wasmExports['ovl01_nation_region_table'].value;
-  _ovl01_region_flags = Module['_ovl01_region_flags'] = wasmExports['ovl01_region_flags'].value;
+  _cargo_price_bytes = Module['_cargo_price_bytes'] = wasmExports['cargo_price_bytes'].value;
+  _cargo_resource_names = Module['_cargo_resource_names'] = wasmExports['cargo_resource_names'].value;
+  _census_active_attack_strength = Module['_census_active_attack_strength'] = wasmExports['census_active_attack_strength'].value;
+  _census_alive_count = Module['_census_alive_count'] = wasmExports['census_alive_count'].value;
+  _census_armed_ship_count = Module['_census_armed_ship_count'] = wasmExports['census_armed_ship_count'].value;
+  _census_colonist_count = Module['_census_colonist_count'] = wasmExports['census_colonist_count'].value;
+  _census_colony_population_clamped = Module['_census_colony_population_clamped'] = wasmExports['census_colony_population_clamped'].value;
+  _census_flag_b = Module['_census_flag_b'] = wasmExports['census_flag_b'].value;
+  _census_flag_c = Module['_census_flag_c'] = wasmExports['census_flag_c'].value;
+  _census_owned_colonies = Module['_census_owned_colonies'] = wasmExports['census_owned_colonies'].value;
+  _census_royal_credit = Module['_census_royal_credit'] = wasmExports['census_royal_credit'].value;
+  _census_ship_capacity = Module['_census_ship_capacity'] = wasmExports['census_ship_capacity'].value;
+  _census_ship_count = Module['_census_ship_count'] = wasmExports['census_ship_count'].value;
+  _census_threshold = Module['_census_threshold'] = wasmExports['census_threshold'].value;
+  _census_total_attack_words = Module['_census_total_attack_words'] = wasmExports['census_total_attack_words'].value;
+  _census_unit_type_counts = Module['_census_unit_type_counts'] = wasmExports['census_unit_type_counts'].value;
+  _cheat_options_byte = Module['_cheat_options_byte'] = wasmExports['cheat_options_byte'].value;
+  _city_search_key = Module['_city_search_key'] = wasmExports['city_search_key'].value;
+  _city_search_section = Module['_city_search_section'] = wasmExports['city_search_section'].value;
+  _city_search_text = Module['_city_search_text'] = wasmExports['city_search_text'].value;
+  _class_name_id_at_offset = Module['_class_name_id_at_offset'] = wasmExports['class_name_id_at_offset'].value;
+  _class_value_at_offset = Module['_class_value_at_offset'] = wasmExports['class_value_at_offset'].value;
+  _coarse_land_edges = Module['_coarse_land_edges'] = wasmExports['coarse_land_edges'].value;
+  _coarse_scores = Module['_coarse_scores'] = wasmExports['coarse_scores'].value;
+  _coarse_sea_edges = Module['_coarse_sea_edges'] = wasmExports['coarse_sea_edges'].value;
+  _coast_quadrants = Module['_coast_quadrants'] = wasmExports['coast_quadrants'].value;
+  _colony_array = Module['_colony_array'] = wasmExports['colony_array'].value;
   _colony_count = Module['_colony_count'] = wasmExports['colony_count'].value;
-  _debug_section_922 = Module['_debug_section_922'] = wasmExports['debug_section_922'].value;
-  _debug_file_91d = Module['_debug_file_91d'] = wasmExports['debug_file_91d'].value;
-  _unit_selection_mode = Module['_unit_selection_mode'] = wasmExports['unit_selection_mode'].value;
-  _menu_dialog_offset = Module['_menu_dialog_offset'] = wasmExports['menu_dialog_offset'].value;
-  _menu_dialog_segment = Module['_menu_dialog_segment'] = wasmExports['menu_dialog_segment'].value;
-  _pop_score_table = Module['_pop_score_table'] = wasmExports['pop_score_table'].value;
-  _ovl01_unit_flash_enabled = Module['_ovl01_unit_flash_enabled'] = wasmExports['ovl01_unit_flash_enabled'].value;
-  _ovl01_end_of_turn_flag = Module['_ovl01_end_of_turn_flag'] = wasmExports['ovl01_end_of_turn_flag'].value;
-  _viewport_target_x = Module['_viewport_target_x'] = wasmExports['viewport_target_x'].value;
-  _viewport_target_y = Module['_viewport_target_y'] = wasmExports['viewport_target_y'].value;
-  _ovl01_had_active_unit_this_turn = Module['_ovl01_had_active_unit_this_turn'] = wasmExports['ovl01_had_active_unit_this_turn'].value;
-  _ovl01_options_hi = Module['_ovl01_options_hi'] = wasmExports['ovl01_options_hi'].value;
-  _turn_processing = Module['_turn_processing'] = wasmExports['turn_processing'].value;
-  _ovl01_zoom_level = Module['_ovl01_zoom_level'] = wasmExports['ovl01_zoom_level'].value;
-  _overboard_key = Module['_overboard_key'] = wasmExports['overboard_key'].value;
-  _ovl01_str_id_cancel = Module['_ovl01_str_id_cancel'] = wasmExports['ovl01_str_id_cancel'].value;
-  _tribe_policy_bytes = Module['_tribe_policy_bytes'] = wasmExports['tribe_policy_bytes'].value;
-  _unit_cycle_by_offset = Module['_unit_cycle_by_offset'] = wasmExports['unit_cycle_by_offset'].value;
+  _colony_iteration_cursor = Module['_colony_iteration_cursor'] = wasmExports['colony_iteration_cursor'].value;
+  _colony_label = Module['_colony_label'] = wasmExports['colony_label'].value;
+  _colony_message_names = Module['_colony_message_names'] = wasmExports['colony_message_names'].value;
+  _colony_misc_names = Module['_colony_misc_names'] = wasmExports['colony_misc_names'].value;
+  _colony_nation_by_offset = Module['_colony_nation_by_offset'] = wasmExports['colony_nation_by_offset'].value;
+  _colony_render_mode = Module['_colony_render_mode'] = wasmExports['colony_render_mode'].value;
+  _colony_ship_type = Module['_colony_ship_type'] = wasmExports['colony_ship_type'].value;
+  _colony_title_names = Module['_colony_title_names'] = wasmExports['colony_title_names'].value;
+  _colony_work_slot_count_by_tier = Module['_colony_work_slot_count_by_tier'] = wasmExports['colony_work_slot_count_by_tier'].value;
+  _colony_x_coords = Module['_colony_x_coords'] = wasmExports['colony_x_coords'].value;
+  _colony_y_coords = Module['_colony_y_coords'] = wasmExports['colony_y_coords'].value;
+  _combat_analysis_options = Module['_combat_analysis_options'] = wasmExports['combat_analysis_options'].value;
+  _combat_analysis_title = Module['_combat_analysis_title'] = wasmExports['combat_analysis_title'].value;
+  _combat_extra_flags_bytes = Module['_combat_extra_flags_bytes'] = wasmExports['combat_extra_flags_bytes'].value;
+  _combat_flags_bytes = Module['_combat_flags_bytes'] = wasmExports['combat_flags_bytes'].value;
+  _comparison_foreground = Module['_comparison_foreground'] = wasmExports['comparison_foreground'].value;
+  _comparison_surface = Module['_comparison_surface'] = wasmExports['comparison_surface'].value;
+  _comparison_surface_offset = Module['_comparison_surface_offset'] = wasmExports['comparison_surface_offset'].value;
+  _comparison_surface_segment = Module['_comparison_surface_segment'] = wasmExports['comparison_surface_segment'].value;
+  _comparison_value_color = Module['_comparison_value_color'] = wasmExports['comparison_value_color'].value;
+  _conventional_free_bytes_high = Module['_conventional_free_bytes_high'] = wasmExports['conventional_free_bytes_high'].value;
+  _conventional_free_bytes_low = Module['_conventional_free_bytes_low'] = wasmExports['conventional_free_bytes_low'].value;
+  _conventional_initial_free_high = Module['_conventional_initial_free_high'] = wasmExports['conventional_initial_free_high'].value;
+  _conventional_initial_free_low = Module['_conventional_initial_free_low'] = wasmExports['conventional_initial_free_low'].value;
+  _conventional_initialized = Module['_conventional_initialized'] = wasmExports['conventional_initialized'].value;
+  _conventional_low_water = Module['_conventional_low_water'] = wasmExports['conventional_low_water'].value;
+  _conventional_low_water_high = Module['_conventional_low_water_high'] = wasmExports['conventional_low_water_high'].value;
+  _conventional_low_water_low = Module['_conventional_low_water_low'] = wasmExports['conventional_low_water_low'].value;
+  _country_flags = Module['_country_flags'] = wasmExports['country_flags'].value;
+  _crt_device_hook_signature = Module['_crt_device_hook_signature'] = wasmExports['crt_device_hook_signature'].value;
+  _crt_dos_error_byte = Module['_crt_dos_error_byte'] = wasmExports['crt_dos_error_byte'].value;
+  _crt_dos_major_version = Module['_crt_dos_major_version'] = wasmExports['crt_dos_major_version'].value;
+  _crt_environment_vector_offset = Module['_crt_environment_vector_offset'] = wasmExports['crt_environment_vector_offset'].value;
+  _crt_errno_word = Module['_crt_errno_word'] = wasmExports['crt_errno_word'].value;
+  _crt_random_state_hi = Module['_crt_random_state_hi'] = wasmExports['crt_random_state_hi'].value;
+  _crt_random_state_lo = Module['_crt_random_state_lo'] = wasmExports['crt_random_state_lo'].value;
+  _crt_stream_counter = Module['_crt_stream_counter'] = wasmExports['crt_stream_counter'].value;
+  _current_colony_flag_id = Module['_current_colony_flag_id'] = wasmExports['current_colony_flag_id'].value;
   _current_colony_id = Module['_current_colony_id'] = wasmExports['current_colony_id'].value;
   _current_colony_id_plus4 = Module['_current_colony_id_plus4'] = wasmExports['current_colony_id_plus4'].value;
-  _ovl01_current_village_index = Module['_ovl01_current_village_index'] = wasmExports['ovl01_current_village_index'].value;
+  _current_colony_row_ptr = Module['_current_colony_row_ptr'] = wasmExports['current_colony_row_ptr'].value;
+  _current_features = Module['_current_features'] = wasmExports['current_features'].value;
+  _current_terrain = Module['_current_terrain'] = wasmExports['current_terrain'].value;
+  _current_tick = Module['_current_tick'] = wasmExports['current_tick'].value;
+  _current_tile_x = Module['_current_tile_x'] = wasmExports['current_tile_x'].value;
+  _current_tile_y = Module['_current_tile_y'] = wasmExports['current_tile_y'].value;
+  _current_visibility = Module['_current_visibility'] = wasmExports['current_visibility'].value;
+  _cursor_blink_deadline = Module['_cursor_blink_deadline'] = wasmExports['cursor_blink_deadline'].value;
+  _cursor_button_mask = Module['_cursor_button_mask'] = wasmExports['cursor_button_mask'].value;
+  _cursor_game_mode = Module['_cursor_game_mode'] = wasmExports['cursor_game_mode'].value;
+  _cursor_hide_entry_offset = Module['_cursor_hide_entry_offset'] = wasmExports['cursor_hide_entry_offset'].value;
+  _cursor_nibble_0590 = Module['_cursor_nibble_0590'] = wasmExports['cursor_nibble_0590'].value;
+  _cursor_nibble_0592 = Module['_cursor_nibble_0592'] = wasmExports['cursor_nibble_0592'].value;
+  _cursor_restore_entry_offset = Module['_cursor_restore_entry_offset'] = wasmExports['cursor_restore_entry_offset'].value;
+  _cursor_save_entry_offset = Module['_cursor_save_entry_offset'] = wasmExports['cursor_save_entry_offset'].value;
+  _cursor_show_entry_offset = Module['_cursor_show_entry_offset'] = wasmExports['cursor_show_entry_offset'].value;
+  _cursor_tile_x = Module['_cursor_tile_x'] = wasmExports['cursor_tile_x'].value;
+  _cursor_tile_y = Module['_cursor_tile_y'] = wasmExports['cursor_tile_y'].value;
+  _cursor_update_entry_offset = Module['_cursor_update_entry_offset'] = wasmExports['cursor_update_entry_offset'].value;
+  _custom_map_flag = Module['_custom_map_flag'] = wasmExports['custom_map_flag'].value;
+  _debug_file_91d = Module['_debug_file_91d'] = wasmExports['debug_file_91d'].value;
+  _debug_memory_arena = Module['_debug_memory_arena'] = wasmExports['debug_memory_arena'].value;
+  _debug_memory_dialog = Module['_debug_memory_dialog'] = wasmExports['debug_memory_dialog'].value;
+  _debug_memory_file = Module['_debug_memory_file'] = wasmExports['debug_memory_file'].value;
+  _debug_memory_section = Module['_debug_memory_section'] = wasmExports['debug_memory_section'].value;
+  _debug_memory_stack = Module['_debug_memory_stack'] = wasmExports['debug_memory_stack'].value;
+  _debug_options_file = Module['_debug_options_file'] = wasmExports['debug_options_file'].value;
+  _debug_options_section = Module['_debug_options_section'] = wasmExports['debug_options_section'].value;
+  _debug_reveal = Module['_debug_reveal'] = wasmExports['debug_reveal'].value;
+  _debug_section_922 = Module['_debug_section_922'] = wasmExports['debug_section_922'].value;
+  _decimal_zero_padding = Module['_decimal_zero_padding'] = wasmExports['decimal_zero_padding'].value;
+  _default_nation_name = Module['_default_nation_name'] = wasmExports['default_nation_name'].value;
+  _defender_modifier_low = Module['_defender_modifier_low'] = wasmExports['defender_modifier_low'].value;
+  _dialog_active_portrait = Module['_dialog_active_portrait'] = wasmExports['dialog_active_portrait'].value;
+  _dialog_background_available = Module['_dialog_background_available'] = wasmExports['dialog_background_available'].value;
+  _dialog_buffer_mode = Module['_dialog_buffer_mode'] = wasmExports['dialog_buffer_mode'].value;
+  _dialog_character_class = Module['_dialog_character_class'] = wasmExports['dialog_character_class'].value;
+  _dialog_choice_mask = Module['_dialog_choice_mask'] = wasmExports['dialog_choice_mask'].value;
+  _dialog_choice_prefix = Module['_dialog_choice_prefix'] = wasmExports['dialog_choice_prefix'].value;
+  _dialog_color_resource_name = Module['_dialog_color_resource_name'] = wasmExports['dialog_color_resource_name'].value;
+  _dialog_default_background_alt_color_low = Module['_dialog_default_background_alt_color_low'] = wasmExports['dialog_default_background_alt_color_low'].value;
+  _dialog_default_background_color_low = Module['_dialog_default_background_color_low'] = wasmExports['dialog_default_background_color_low'].value;
+  _dialog_default_colors = Module['_dialog_default_colors'] = wasmExports['dialog_default_colors'].value;
+  _dialog_default_font_geometry = Module['_dialog_default_font_geometry'] = wasmExports['dialog_default_font_geometry'].value;
+  _dialog_default_x = Module['_dialog_default_x'] = wasmExports['dialog_default_x'].value;
+  _dialog_default_y__ds_0833 = Module['_dialog_default_y__ds_0833'] = wasmExports['dialog_default_y__ds_0833'].value;
+  _dialog_default_y__ds_1F5A = Module['_dialog_default_y__ds_1F5A'] = wasmExports['dialog_default_y__ds_1F5A'].value;
+  _dialog_directive_choices_a = Module['_dialog_directive_choices_a'] = wasmExports['dialog_directive_choices_a'].value;
+  _dialog_directive_choices_b = Module['_dialog_directive_choices_b'] = wasmExports['dialog_directive_choices_b'].value;
+  _dialog_directive_default = Module['_dialog_directive_default'] = wasmExports['dialog_directive_default'].value;
+  _dialog_directive_disable_choices = Module['_dialog_directive_disable_choices'] = wasmExports['dialog_directive_disable_choices'].value;
+  _dialog_directive_layout = Module['_dialog_directive_layout'] = wasmExports['dialog_directive_layout'].value;
+  _dialog_directive_limit = Module['_dialog_directive_limit'] = wasmExports['dialog_directive_limit'].value;
+  _dialog_directive_surface = Module['_dialog_directive_surface'] = wasmExports['dialog_directive_surface'].value;
+  _dialog_directive_text = Module['_dialog_directive_text'] = wasmExports['dialog_directive_text'].value;
+  _dialog_directive_x = Module['_dialog_directive_x'] = wasmExports['dialog_directive_x'].value;
+  _dialog_directive_y = Module['_dialog_directive_y'] = wasmExports['dialog_directive_y'].value;
+  _dialog_display_flags = Module['_dialog_display_flags'] = wasmExports['dialog_display_flags'].value;
+  _dialog_display_flags_word = Module['_dialog_display_flags_word'] = wasmExports['dialog_display_flags_word'].value;
+  _dialog_font_kind = Module['_dialog_font_kind'] = wasmExports['dialog_font_kind'].value;
+  _dialog_font_offset__ds_1F6C = Module['_dialog_font_offset__ds_1F6C'] = wasmExports['dialog_font_offset__ds_1F6C'].value;
+  _dialog_footer_color = Module['_dialog_footer_color'] = wasmExports['dialog_footer_color'].value;
+  _dialog_footer_type = Module['_dialog_footer_type'] = wasmExports['dialog_footer_type'].value;
+  _dialog_frame_border_color = Module['_dialog_frame_border_color'] = wasmExports['dialog_frame_border_color'].value;
+  _dialog_frame_light_color = Module['_dialog_frame_light_color'] = wasmExports['dialog_frame_light_color'].value;
+  _dialog_frame_shadow_color = Module['_dialog_frame_shadow_color'] = wasmExports['dialog_frame_shadow_color'].value;
+  _dialog_game_section = Module['_dialog_game_section'] = wasmExports['dialog_game_section'].value;
+  _dialog_help_requested = Module['_dialog_help_requested'] = wasmExports['dialog_help_requested'].value;
+  _dialog_hex_padding = Module['_dialog_hex_padding'] = wasmExports['dialog_hex_padding'].value;
+  _dialog_input_cursor_suffix = Module['_dialog_input_cursor_suffix'] = wasmExports['dialog_input_cursor_suffix'].value;
+  _dialog_input_suffix = Module['_dialog_input_suffix'] = wasmExports['dialog_input_suffix'].value;
+  _dialog_input_width_sample = Module['_dialog_input_width_sample'] = wasmExports['dialog_input_width_sample'].value;
+  _dialog_key_colonyoptions_a6d = Module['_dialog_key_colonyoptions_a6d'] = wasmExports['dialog_key_colonyoptions_a6d'].value;
+  _dialog_key_dosyes_b8b = Module['_dialog_key_dosyes_b8b'] = wasmExports['dialog_key_dosyes_b8b'].value;
+  _dialog_key_europenotleave_97b = Module['_dialog_key_europenotleave_97b'] = wasmExports['dialog_key_europenotleave_97b'].value;
+  _dialog_key_europenotleave_a1e = Module['_dialog_key_europenotleave_a1e'] = wasmExports['dialog_key_europenotleave_a1e'].value;
+  _dialog_key_gameoptions_a61 = Module['_dialog_key_gameoptions_a61'] = wasmExports['dialog_key_gameoptions_a61'].value;
+  _dialog_key_nocity_a5a = Module['_dialog_key_nocity_a5a'] = wasmExports['dialog_key_nocity_a5a'].value;
+  _dialog_key_override_active = Module['_dialog_key_override_active'] = wasmExports['dialog_key_override_active'].value;
+  _dialog_key_override_extra = Module['_dialog_key_override_extra'] = wasmExports['dialog_key_override_extra'].value;
+  _dialog_key_soundoptions_a7b = Module['_dialog_key_soundoptions_a7b'] = wasmExports['dialog_key_soundoptions_a7b'].value;
+  _dialog_key_suredisband_a01 = Module['_dialog_key_suredisband_a01'] = wasmExports['dialog_key_suredisband_a01'].value;
+  _dialog_key_suredisband_a0d = Module['_dialog_key_suredisband_a0d'] = wasmExports['dialog_key_suredisband_a0d'].value;
+  _dialog_key_toomanycolonies_9e5 = Module['_dialog_key_toomanycolonies_9e5'] = wasmExports['dialog_key_toomanycolonies_9e5'].value;
+  _dialog_king_animation = Module['_dialog_king_animation'] = wasmExports['dialog_king_animation'].value;
+  _dialog_king_deadline = Module['_dialog_king_deadline'] = wasmExports['dialog_king_deadline'].value;
+  _dialog_king_frame = Module['_dialog_king_frame'] = wasmExports['dialog_king_frame'].value;
+  _dialog_literal_percent = Module['_dialog_literal_percent'] = wasmExports['dialog_literal_percent'].value;
+  _dialog_markup_chars = Module['_dialog_markup_chars'] = wasmExports['dialog_markup_chars'].value;
+  _dialog_mouse_button_held = Module['_dialog_mouse_button_held'] = wasmExports['dialog_mouse_button_held'].value;
+  _dialog_mouse_clicked = Module['_dialog_mouse_clicked'] = wasmExports['dialog_mouse_clicked'].value;
+  _dialog_mouse_enabled = Module['_dialog_mouse_enabled'] = wasmExports['dialog_mouse_enabled'].value;
+  _dialog_mouse_right_button = Module['_dialog_mouse_right_button'] = wasmExports['dialog_mouse_right_button'].value;
+  _dialog_mouse_visible = Module['_dialog_mouse_visible'] = wasmExports['dialog_mouse_visible'].value;
+  _dialog_mouse_x = Module['_dialog_mouse_x'] = wasmExports['dialog_mouse_x'].value;
+  _dialog_mouse_y = Module['_dialog_mouse_y'] = wasmExports['dialog_mouse_y'].value;
+  _dialog_number_values = Module['_dialog_number_values'] = wasmExports['dialog_number_values'].value;
+  _dialog_numeric_default_text = Module['_dialog_numeric_default_text'] = wasmExports['dialog_numeric_default_text'].value;
+  _dialog_numeric_widget = Module['_dialog_numeric_widget'] = wasmExports['dialog_numeric_widget'].value;
+  _dialog_palette_mode = Module['_dialog_palette_mode'] = wasmExports['dialog_palette_mode'].value;
+  _dialog_palette_pending = Module['_dialog_palette_pending'] = wasmExports['dialog_palette_pending'].value;
+  _dialog_palette_redirect_offset = Module['_dialog_palette_redirect_offset'] = wasmExports['dialog_palette_redirect_offset'].value;
+  _dialog_palette_redirect_segment = Module['_dialog_palette_redirect_segment'] = wasmExports['dialog_palette_redirect_segment'].value;
+  _dialog_placeholder_country = Module['_dialog_placeholder_country'] = wasmExports['dialog_placeholder_country'].value;
+  _dialog_placeholder_hex = Module['_dialog_placeholder_hex'] = wasmExports['dialog_placeholder_hex'].value;
+  _dialog_placeholder_number = Module['_dialog_placeholder_number'] = wasmExports['dialog_placeholder_number'].value;
+  _dialog_placeholder_string = Module['_dialog_placeholder_string'] = wasmExports['dialog_placeholder_string'].value;
+  _dialog_placeholder_year = Module['_dialog_placeholder_year'] = wasmExports['dialog_placeholder_year'].value;
+  _dialog_portrait_animation_suffix = Module['_dialog_portrait_animation_suffix'] = wasmExports['dialog_portrait_animation_suffix'].value;
+  _dialog_primary_context = Module['_dialog_primary_context'] = wasmExports['dialog_primary_context'].value;
+  _dialog_primary_context_low = Module['_dialog_primary_context_low'] = wasmExports['dialog_primary_context_low'].value;
+  _dialog_render_mode = Module['_dialog_render_mode'] = wasmExports['dialog_render_mode'].value;
+  _dialog_restore_suppressed = Module['_dialog_restore_suppressed'] = wasmExports['dialog_restore_suppressed'].value;
+  _dialog_saved_surface = Module['_dialog_saved_surface'] = wasmExports['dialog_saved_surface'].value;
+  _dialog_secondary_context = Module['_dialog_secondary_context'] = wasmExports['dialog_secondary_context'].value;
+  _dialog_source = Module['_dialog_source'] = wasmExports['dialog_source'].value;
+  _dialog_source_kind = Module['_dialog_source_kind'] = wasmExports['dialog_source_kind'].value;
+  _dialog_special_mode = Module['_dialog_special_mode'] = wasmExports['dialog_special_mode'].value;
+  _dialog_string_slots = Module['_dialog_string_slots'] = wasmExports['dialog_string_slots'].value;
+  _dialog_surface_handle = Module['_dialog_surface_handle'] = wasmExports['dialog_surface_handle'].value;
+  _dialog_surface_handle_high = Module['_dialog_surface_handle_high'] = wasmExports['dialog_surface_handle_high'].value;
+  _dialog_surface_handle_low = Module['_dialog_surface_handle_low'] = wasmExports['dialog_surface_handle_low'].value;
+  _dialog_surface_height = Module['_dialog_surface_height'] = wasmExports['dialog_surface_height'].value;
+  _dialog_surface_offset = Module['_dialog_surface_offset'] = wasmExports['dialog_surface_offset'].value;
+  _dialog_surface_segment = Module['_dialog_surface_segment'] = wasmExports['dialog_surface_segment'].value;
+  _dialog_surface_stride = Module['_dialog_surface_stride'] = wasmExports['dialog_surface_stride'].value;
+  _dialog_tertiary_context = Module['_dialog_tertiary_context'] = wasmExports['dialog_tertiary_context'].value;
+  _dialog_text_filename = Module['_dialog_text_filename'] = wasmExports['dialog_text_filename'].value;
+  _dialog_timed_exit = Module['_dialog_timed_exit'] = wasmExports['dialog_timed_exit'].value;
+  _dialog_unit_hint_pending = Module['_dialog_unit_hint_pending'] = wasmExports['dialog_unit_hint_pending'].value;
+  _dialog_word_separator = Module['_dialog_word_separator'] = wasmExports['dialog_word_separator'].value;
+  _difficulty = Module['_difficulty'] = wasmExports['difficulty'].value;
+  _difficulty_format_bytes = Module['_difficulty_format_bytes'] = wasmExports['difficulty_format_bytes'].value;
+  _difficulty_names = Module['_difficulty_names'] = wasmExports['difficulty_names'].value;
+  _display_lookup_a_primary = Module['_display_lookup_a_primary'] = wasmExports['display_lookup_a_primary'].value;
+  _display_lookup_a_secondary = Module['_display_lookup_a_secondary'] = wasmExports['display_lookup_a_secondary'].value;
+  _display_lookup_b_primary = Module['_display_lookup_b_primary'] = wasmExports['display_lookup_b_primary'].value;
+  _display_lookup_b_secondary = Module['_display_lookup_b_secondary'] = wasmExports['display_lookup_b_secondary'].value;
+  _display_lookup_primary_index = Module['_display_lookup_primary_index'] = wasmExports['display_lookup_primary_index'].value;
+  _display_lookup_secondary_index = Module['_display_lookup_secondary_index'] = wasmExports['display_lookup_secondary_index'].value;
+  _drake_label = Module['_drake_label'] = wasmExports['drake_label'].value;
+  _draw_origin_x = Module['_draw_origin_x'] = wasmExports['draw_origin_x'].value;
+  _draw_origin_y = Module['_draw_origin_y'] = wasmExports['draw_origin_y'].value;
+  _draw_rect_bottom = Module['_draw_rect_bottom'] = wasmExports['draw_rect_bottom'].value;
+  _draw_rect_left = Module['_draw_rect_left'] = wasmExports['draw_rect_left'].value;
+  _draw_rect_right = Module['_draw_rect_right'] = wasmExports['draw_rect_right'].value;
+  _draw_rect_top = Module['_draw_rect_top'] = wasmExports['draw_rect_top'].value;
+  _driver_setup_flag = Module['_driver_setup_flag'] = wasmExports['driver_setup_flag'].value;
+  _ds_832e_word = Module['_ds_832e_word'] = wasmExports['ds_832e_word'].value;
+  _ds_853e_word = Module['_ds_853e_word'] = wasmExports['ds_853e_word'].value;
+  _ds_8540_word = Module['_ds_8540_word'] = wasmExports['ds_8540_word'].value;
+  _europe_label_names = Module['_europe_label_names'] = wasmExports['europe_label_names'].value;
+  _extended_free_bytes_high = Module['_extended_free_bytes_high'] = wasmExports['extended_free_bytes_high'].value;
+  _extended_free_bytes_low = Module['_extended_free_bytes_low'] = wasmExports['extended_free_bytes_low'].value;
+  _extended_initial_free_high = Module['_extended_initial_free_high'] = wasmExports['extended_initial_free_high'].value;
+  _extended_initial_free_low = Module['_extended_initial_free_low'] = wasmExports['extended_initial_free_low'].value;
+  _extended_initialized = Module['_extended_initialized'] = wasmExports['extended_initialized'].value;
+  _extended_low_water = Module['_extended_low_water'] = wasmExports['extended_low_water'].value;
+  _extended_low_water_high = Module['_extended_low_water_high'] = wasmExports['extended_low_water_high'].value;
+  _extended_low_water_low = Module['_extended_low_water_low'] = wasmExports['extended_low_water_low'].value;
+  _extra_game_flags = Module['_extra_game_flags'] = wasmExports['extra_game_flags'].value;
+  _father_category_names = Module['_father_category_names'] = wasmExports['father_category_names'].value;
+  _father_first_nation = Module['_father_first_nation'] = wasmExports['father_first_nation'].value;
+  _father_name_id_at_offset = Module['_father_name_id_at_offset'] = wasmExports['father_name_id_at_offset'].value;
+  _father_names_by_offset = Module['_father_names_by_offset'] = wasmExports['father_names_by_offset'].value;
+  _father_owners = Module['_father_owners'] = wasmExports['father_owners'].value;
+  _fatigue_label = Module['_fatigue_label'] = wasmExports['fatigue_label'].value;
+  _feature_cursor_offset = Module['_feature_cursor_offset'] = wasmExports['feature_cursor_offset'].value;
+  _feature_cursor_segment = Module['_feature_cursor_segment'] = wasmExports['feature_cursor_segment'].value;
+  _feature_layer_offset = Module['_feature_layer_offset'] = wasmExports['feature_layer_offset'].value;
+  _feature_layer_segment = Module['_feature_layer_segment'] = wasmExports['feature_layer_segment'].value;
+  _field_fishing_yield = Module['_field_fishing_yield'] = wasmExports['field_fishing_yield'].value;
+  _fleet_count_a_by_offset = Module['_fleet_count_a_by_offset'] = wasmExports['fleet_count_a_by_offset'].value;
+  _fleet_count_b_by_offset = Module['_fleet_count_b_by_offset'] = wasmExports['fleet_count_b_by_offset'].value;
+  _foreign_force_counts = Module['_foreign_force_counts'] = wasmExports['foreign_force_counts'].value;
+  _fortified_label = Module['_fortified_label'] = wasmExports['fortified_label'].value;
+  _founding_fathers = Module['_founding_fathers'] = wasmExports['founding_fathers'].value;
+  _game_active_word = Module['_game_active_word'] = wasmExports['game_active_word'].value;
+  _game_options_low_byte = Module['_game_options_low_byte'] = wasmExports['game_options_low_byte'].value;
+  _game_random_seed = Module['_game_random_seed'] = wasmExports['game_random_seed'].value;
+  _game_year = Module['_game_year'] = wasmExports['game_year'].value;
+  _gfx_clip_bottom = Module['_gfx_clip_bottom'] = wasmExports['gfx_clip_bottom'].value;
+  _gfx_clip_left = Module['_gfx_clip_left'] = wasmExports['gfx_clip_left'].value;
+  _gfx_clip_right = Module['_gfx_clip_right'] = wasmExports['gfx_clip_right'].value;
+  _gfx_clip_top = Module['_gfx_clip_top'] = wasmExports['gfx_clip_top'].value;
+  _grid_offset_x = Module['_grid_offset_x'] = wasmExports['grid_offset_x'].value;
+  _grid_offset_y = Module['_grid_offset_y'] = wasmExports['grid_offset_y'].value;
+  _head_base = Module['_head_base'] = wasmExports['head_base'].value;
+  _hide_resources = Module['_hide_resources'] = wasmExports['hide_resources'].value;
+  _hint_flags = Module['_hint_flags'] = wasmExports['hint_flags'].value;
+  _home_port_names = Module['_home_port_names'] = wasmExports['home_port_names'].value;
+  _independence_ally = Module['_independence_ally'] = wasmExports['independence_ally'].value;
   _indianforest_key = Module['_indianforest_key'] = wasmExports['indianforest_key'].value;
-  _ovl01_dialog_tribe_context = Module['_ovl01_dialog_tribe_context'] = wasmExports['ovl01_dialog_tribe_context'].value;
   _indianforest_msg_951 = Module['_indianforest_msg_951'] = wasmExports['indianforest_msg_951'].value;
   _indianroad_key = Module['_indianroad_key'] = wasmExports['indianroad_key'].value;
   _indianroad_msg_96f = Module['_indianroad_msg_96f'] = wasmExports['indianroad_msg_96f'].value;
-  _dialog_key_europenotleave_97b = Module['_dialog_key_europenotleave_97b'] = wasmExports['dialog_key_europenotleave_97b'].value;
-  _selected_colony_offset = Module['_selected_colony_offset'] = wasmExports['selected_colony_offset'].value;
-  _colony_nation_by_offset = Module['_colony_nation_by_offset'] = wasmExports['colony_nation_by_offset'].value;
-  _active_nation = Module['_active_nation'] = wasmExports['active_nation'].value;
-  _dialog_key_toomanycolonies_9e5 = Module['_dialog_key_toomanycolonies_9e5'] = wasmExports['dialog_key_toomanycolonies_9e5'].value;
-  _dialog_key_suredisband_a01 = Module['_dialog_key_suredisband_a01'] = wasmExports['dialog_key_suredisband_a01'].value;
-  _dialog_key_suredisband_a0d = Module['_dialog_key_suredisband_a0d'] = wasmExports['dialog_key_suredisband_a0d'].value;
-  _ovl01_dialog_theme_ptr_lo = Module['_ovl01_dialog_theme_ptr_lo'] = wasmExports['ovl01_dialog_theme_ptr_lo'].value;
-  _ovl01_dialog_theme_ptr_hi = Module['_ovl01_dialog_theme_ptr_hi'] = wasmExports['ovl01_dialog_theme_ptr_hi'].value;
-  _nation_adjective_ids = Module['_nation_adjective_ids'] = wasmExports['nation_adjective_ids'].value;
-  _ovl01_str_open_paren = Module['_ovl01_str_open_paren'] = wasmExports['ovl01_str_open_paren'].value;
-  _ovl01_str_id_specialist = Module['_ovl01_str_id_specialist'] = wasmExports['ovl01_str_id_specialist'].value;
-  _ovl01_str_id_free_colonist = Module['_ovl01_str_id_free_colonist'] = wasmExports['ovl01_str_id_free_colonist'].value;
-  _ovl01_str_close_paren = Module['_ovl01_str_close_paren'] = wasmExports['ovl01_str_close_paren'].value;
-  _ovl01_unit_sprite_sheet_lo = Module['_ovl01_unit_sprite_sheet_lo'] = wasmExports['ovl01_unit_sprite_sheet_lo'].value;
-  _ovl01_unit_sprite_sheet_hi = Module['_ovl01_unit_sprite_sheet_hi'] = wasmExports['ovl01_unit_sprite_sheet_hi'].value;
-  _dialog_key_europenotleave_a1e = Module['_dialog_key_europenotleave_a1e'] = wasmExports['dialog_key_europenotleave_a1e'].value;
-  _unit_target_x_by_offset = Module['_unit_target_x_by_offset'] = wasmExports['unit_target_x_by_offset'].value;
-  _unit_target_y_by_offset = Module['_unit_target_y_by_offset'] = wasmExports['unit_target_y_by_offset'].value;
-  _trade_route_count = Module['_trade_route_count'] = wasmExports['trade_route_count'].value;
-  _ovl01_key_pick_route = Module['_ovl01_key_pick_route'] = wasmExports['ovl01_key_pick_route'].value;
-  _terrain_display_mode = Module['_terrain_display_mode'] = wasmExports['terrain_display_mode'].value;
-  _ovl01_debug_reveal_all = Module['_ovl01_debug_reveal_all'] = wasmExports['ovl01_debug_reveal_all'].value;
-  _ovl01_ctype_flags = Module['_ovl01_ctype_flags'] = wasmExports['ovl01_ctype_flags'].value;
-  _debug_memory_arena = Module['_debug_memory_arena'] = wasmExports['debug_memory_arena'].value;
-  _debug_memory_dialog = Module['_debug_memory_dialog'] = wasmExports['debug_memory_dialog'].value;
-  _ovl01_debug_memory_heap_lo = Module['_ovl01_debug_memory_heap_lo'] = wasmExports['ovl01_debug_memory_heap_lo'].value;
-  _ovl01_debug_memory_heap_hi = Module['_ovl01_debug_memory_heap_hi'] = wasmExports['ovl01_debug_memory_heap_hi'].value;
-  _debug_memory_stack = Module['_debug_memory_stack'] = wasmExports['debug_memory_stack'].value;
-  _ovl01_heap_mark_27b2 = Module['_ovl01_heap_mark_27b2'] = wasmExports['ovl01_heap_mark_27b2'].value;
-  _ovl01_debug_memory_work_lo = Module['_ovl01_debug_memory_work_lo'] = wasmExports['ovl01_debug_memory_work_lo'].value;
-  _ovl01_debug_memory_work_hi = Module['_ovl01_debug_memory_work_hi'] = wasmExports['ovl01_debug_memory_work_hi'].value;
-  _debug_memory_section = Module['_debug_memory_section'] = wasmExports['debug_memory_section'].value;
-  _debug_memory_file = Module['_debug_memory_file'] = wasmExports['debug_memory_file'].value;
-  _city_search_key = Module['_city_search_key'] = wasmExports['city_search_key'].value;
-  _city_search_text = Module['_city_search_text'] = wasmExports['city_search_text'].value;
-  _view_nation = Module['_view_nation'] = wasmExports['view_nation'].value;
-  _dialog_key_nocity_a5a = Module['_dialog_key_nocity_a5a'] = wasmExports['dialog_key_nocity_a5a'].value;
-  _dialog_key_gameoptions_a61 = Module['_dialog_key_gameoptions_a61'] = wasmExports['dialog_key_gameoptions_a61'].value;
-  _g_dos_ds = Module['_g_dos_ds'] = wasmExports['g_dos_ds'].value;
-  _ovl01_palette_cycling_disabled = Module['_ovl01_palette_cycling_disabled'] = wasmExports['ovl01_palette_cycling_disabled'].value;
-  _ovl01_colony_options_lo = Module['_ovl01_colony_options_lo'] = wasmExports['ovl01_colony_options_lo'].value;
-  _ovl01_colony_options_hi = Module['_ovl01_colony_options_hi'] = wasmExports['ovl01_colony_options_hi'].value;
-  _dialog_key_colonyoptions_a6d = Module['_dialog_key_colonyoptions_a6d'] = wasmExports['dialog_key_colonyoptions_a6d'].value;
-  _ovl01_colony_options_word = Module['_ovl01_colony_options_word'] = wasmExports['ovl01_colony_options_word'].value;
-  _audio_paused = Module['_audio_paused'] = wasmExports['audio_paused'].value;
-  _audio_enabled = Module['_audio_enabled'] = wasmExports['audio_enabled'].value;
-  _ovl01_audio_option_3 = Module['_ovl01_audio_option_3'] = wasmExports['ovl01_audio_option_3'].value;
-  _dialog_key_soundoptions_a7b = Module['_dialog_key_soundoptions_a7b'] = wasmExports['dialog_key_soundoptions_a7b'].value;
-  _music_track = Module['_music_track'] = wasmExports['music_track'].value;
-  _pickmusic_key = Module['_pickmusic_key'] = wasmExports['pickmusic_key'].value;
+  _info_resource_names = Module['_info_resource_names'] = wasmExports['info_resource_names'].value;
+  _intro_display_restore = Module['_intro_display_restore'] = wasmExports['intro_display_restore'].value;
+  _intro_style_accent = Module['_intro_style_accent'] = wasmExports['intro_style_accent'].value;
+  _intro_style_background = Module['_intro_style_background'] = wasmExports['intro_style_background'].value;
+  _intro_style_border = Module['_intro_style_border'] = wasmExports['intro_style_border'].value;
+  _intro_style_primary = Module['_intro_style_primary'] = wasmExports['intro_style_primary'].value;
+  _intro_style_secondary = Module['_intro_style_secondary'] = wasmExports['intro_style_secondary'].value;
+  _intro_text_bottom = Module['_intro_text_bottom'] = wasmExports['intro_text_bottom'].value;
+  _intro_text_right = Module['_intro_text_right'] = wasmExports['intro_text_right'].value;
+  _intro_text_width = Module['_intro_text_width'] = wasmExports['intro_text_width'].value;
+  _intro_text_x = Module['_intro_text_x'] = wasmExports['intro_text_x'].value;
+  _intro_text_y = Module['_intro_text_y'] = wasmExports['intro_text_y'].value;
+  _king_portrait_key = Module['_king_portrait_key'] = wasmExports['king_portrait_key'].value;
+  _land_neighbor_count = Module['_land_neighbor_count'] = wasmExports['land_neighbor_count'].value;
+  _land_neighbor_mask = Module['_land_neighbor_mask'] = wasmExports['land_neighbor_mask'].value;
+  _last_save_filename = Module['_last_save_filename'] = wasmExports['last_save_filename'].value;
+  _level_name_a_at_offset = Module['_level_name_a_at_offset'] = wasmExports['level_name_a_at_offset'].value;
+  _level_name_b_at_offset = Module['_level_name_b_at_offset'] = wasmExports['level_name_b_at_offset'].value;
+  _level_name_c_at_offset = Module['_level_name_c_at_offset'] = wasmExports['level_name_c_at_offset'].value;
+  _load_error_key = Module['_load_error_key'] = wasmExports['load_error_key'].value;
+  _load_good_key = Module['_load_good_key'] = wasmExports['load_good_key'].value;
+  _load_not_key = Module['_load_not_key'] = wasmExports['load_not_key'].value;
+  _load_old_key = Module['_load_old_key'] = wasmExports['load_old_key'].value;
+  _load_size_key = Module['_load_size_key'] = wasmExports['load_size_key'].value;
+  _local_map_layers = Module['_local_map_layers'] = wasmExports['local_map_layers'].value;
+  _local_scores = Module['_local_scores'] = wasmExports['local_scores'].value;
+  _map_animation_x = Module['_map_animation_x'] = wasmExports['map_animation_x'].value;
+  _map_animation_y = Module['_map_animation_y'] = wasmExports['map_animation_y'].value;
+  _map_buffer_height = Module['_map_buffer_height'] = wasmExports['map_buffer_height'].value;
+  _map_buffer_width = Module['_map_buffer_width'] = wasmExports['map_buffer_width'].value;
+  _map_dirty_flag = Module['_map_dirty_flag'] = wasmExports['map_dirty_flag'].value;
+  _map_generation_error_code = Module['_map_generation_error_code'] = wasmExports['map_generation_error_code'].value;
+  _map_layer_bytes_high = Module['_map_layer_bytes_high'] = wasmExports['map_layer_bytes_high'].value;
+  _map_layer_bytes_low = Module['_map_layer_bytes_low'] = wasmExports['map_layer_bytes_low'].value;
+  _map_margin = Module['_map_margin'] = wasmExports['map_margin'].value;
+  _map_mask_layer_offset = Module['_map_mask_layer_offset'] = wasmExports['map_mask_layer_offset'].value;
+  _map_mask_layer_segment = Module['_map_mask_layer_segment'] = wasmExports['map_mask_layer_segment'].value;
+  _map_pixel_height = Module['_map_pixel_height'] = wasmExports['map_pixel_height'].value;
+  _map_pixel_width = Module['_map_pixel_width'] = wasmExports['map_pixel_width'].value;
+  _map_scale = Module['_map_scale'] = wasmExports['map_scale'].value;
+  _map_size_x = Module['_map_size_x'] = wasmExports['map_size_x'].value;
+  _map_size_y = Module['_map_size_y'] = wasmExports['map_size_y'].value;
+  _map_surface = Module['_map_surface'] = wasmExports['map_surface'].value;
+  _map_terrain_layer_offset = Module['_map_terrain_layer_offset'] = wasmExports['map_terrain_layer_offset'].value;
+  _map_terrain_layer_segment = Module['_map_terrain_layer_segment'] = wasmExports['map_terrain_layer_segment'].value;
+  _map_visitor_layer_offset = Module['_map_visitor_layer_offset'] = wasmExports['map_visitor_layer_offset'].value;
+  _map_visitor_layer_segment = Module['_map_visitor_layer_segment'] = wasmExports['map_visitor_layer_segment'].value;
+  _map_zoom = Module['_map_zoom'] = wasmExports['map_zoom'].value;
+  _map_zoom_byte = Module['_map_zoom_byte'] = wasmExports['map_zoom_byte'].value;
+  _mayor_portrait_key = Module['_mayor_portrait_key'] = wasmExports['mayor_portrait_key'].value;
+  _memory_request_bytes = Module['_memory_request_bytes'] = wasmExports['memory_request_bytes'].value;
+  _menu_dialog_offset = Module['_menu_dialog_offset'] = wasmExports['menu_dialog_offset'].value;
+  _menu_dialog_segment = Module['_menu_dialog_segment'] = wasmExports['menu_dialog_segment'].value;
+  _menu_font_offset = Module['_menu_font_offset'] = wasmExports['menu_font_offset'].value;
+  _menu_font_segment = Module['_menu_font_segment'] = wasmExports['menu_font_segment'].value;
+  _menu_separator_a2 = Module['_menu_separator_a2'] = wasmExports['menu_separator_a2'].value;
+  _menu_separator_a3 = Module['_menu_separator_a3'] = wasmExports['menu_separator_a3'].value;
+  _mercenary_force_counts = Module['_mercenary_force_counts'] = wasmExports['mercenary_force_counts'].value;
+  _mercenary_nation = Module['_mercenary_nation'] = wasmExports['mercenary_nation'].value;
+  _minimap_colors = Module['_minimap_colors'] = wasmExports['minimap_colors'].value;
+  _minimap_left = Module['_minimap_left'] = wasmExports['minimap_left'].value;
+  _minimap_palette_bank1 = Module['_minimap_palette_bank1'] = wasmExports['minimap_palette_bank1'].value;
+  _minimap_palette_bank2 = Module['_minimap_palette_bank2'] = wasmExports['minimap_palette_bank2'].value;
+  _minimap_surface = Module['_minimap_surface'] = wasmExports['minimap_surface'].value;
+  _minimap_top = Module['_minimap_top'] = wasmExports['minimap_top'].value;
+  _misc_resource_names = Module['_misc_resource_names'] = wasmExports['misc_resource_names'].value;
+  _mission_names = Module['_mission_names'] = wasmExports['mission_names'].value;
+  _mission_notification_descriptor = Module['_mission_notification_descriptor'] = wasmExports['mission_notification_descriptor'].value;
+  _mission_portrait_key = Module['_mission_portrait_key'] = wasmExports['mission_portrait_key'].value;
+  _mouse_any_event = Module['_mouse_any_event'] = wasmExports['mouse_any_event'].value;
+  _mouse_button_selector = Module['_mouse_button_selector'] = wasmExports['mouse_button_selector'].value;
+  _mouse_button_state = Module['_mouse_button_state'] = wasmExports['mouse_button_state'].value;
+  _mouse_capture_busy = Module['_mouse_capture_busy'] = wasmExports['mouse_capture_busy'].value;
+  _mouse_click_event = Module['_mouse_click_event'] = wasmExports['mouse_click_event'].value;
+  _mouse_deferred_dirty = Module['_mouse_deferred_dirty'] = wasmExports['mouse_deferred_dirty'].value;
+  _mouse_deferred_mode = Module['_mouse_deferred_mode'] = wasmExports['mouse_deferred_mode'].value;
+  _mouse_enabled = Module['_mouse_enabled'] = wasmExports['mouse_enabled'].value;
+  _mouse_input_changed = Module['_mouse_input_changed'] = wasmExports['mouse_input_changed'].value;
+  _mouse_new_press = Module['_mouse_new_press'] = wasmExports['mouse_new_press'].value;
+  _mouse_pressed_latch = Module['_mouse_pressed_latch'] = wasmExports['mouse_pressed_latch'].value;
+  _mouse_previous_buttons = Module['_mouse_previous_buttons'] = wasmExports['mouse_previous_buttons'].value;
+  _mouse_sample_tick = Module['_mouse_sample_tick'] = wasmExports['mouse_sample_tick'].value;
+  _mouse_x = Module['_mouse_x'] = wasmExports['mouse_x'].value;
+  _mouse_y = Module['_mouse_y'] = wasmExports['mouse_y'].value;
+  _music_change_pending = Module['_music_change_pending'] = wasmExports['music_change_pending'].value;
   _music_key_a92 = Module['_music_key_a92'] = wasmExports['music_key_a92'].value;
   _music_key_aa3 = Module['_music_key_aa3'] = wasmExports['music_key_aa3'].value;
   _music_key_ab0 = Module['_music_key_ab0'] = wasmExports['music_key_ab0'].value;
-  _ovl01_debug_option_mask = Module['_ovl01_debug_option_mask'] = wasmExports['ovl01_debug_option_mask'].value;
-  _debug_options_section = Module['_debug_options_section'] = wasmExports['debug_options_section'].value;
-  _debug_options_file = Module['_debug_options_file'] = wasmExports['debug_options_file'].value;
-  _ovl01_key_quit_confirm = Module['_ovl01_key_quit_confirm'] = wasmExports['ovl01_key_quit_confirm'].value;
-  _ovl01_key_europe_war_block = Module['_ovl01_key_europe_war_block'] = wasmExports['ovl01_key_europe_war_block'].value;
-  _ovl01_debug_human_section = Module['_ovl01_debug_human_section'] = wasmExports['ovl01_debug_human_section'].value;
-  _ovl01_debug_human_file = Module['_ovl01_debug_human_file'] = wasmExports['ovl01_debug_human_file'].value;
-  _ovl01_rebel_percent_word = Module['_ovl01_rebel_percent_word'] = wasmExports['ovl01_rebel_percent_word'].value;
-  _ovl01_tutorial_flags_1 = Module['_ovl01_tutorial_flags_1'] = wasmExports['ovl01_tutorial_flags_1'].value;
-  _ovl01_debug_sound_section = Module['_ovl01_debug_sound_section'] = wasmExports['ovl01_debug_sound_section'].value;
-  _ovl01_debug_sound_file = Module['_ovl01_debug_sound_file'] = wasmExports['ovl01_debug_sound_file'].value;
-  _ovl01_debug_sound_id = Module['_ovl01_debug_sound_id'] = wasmExports['ovl01_debug_sound_id'].value;
-  _player_is_ai_by_offset = Module['_player_is_ai_by_offset'] = wasmExports['player_is_ai_by_offset'].value;
-  _ovl01_debug_ai_only_section = Module['_ovl01_debug_ai_only_section'] = wasmExports['ovl01_debug_ai_only_section'].value;
+  _music_next_era = Module['_music_next_era'] = wasmExports['music_next_era'].value;
+  _music_tempo = Module['_music_tempo'] = wasmExports['music_tempo'].value;
+  _music_tick_flag = Module['_music_tick_flag'] = wasmExports['music_tick_flag'].value;
+  _music_track = Module['_music_track'] = wasmExports['music_track'].value;
+  _muskets_label = Module['_muskets_label'] = wasmExports['muskets_label'].value;
+  _nation_abbreviation_names = Module['_nation_abbreviation_names'] = wasmExports['nation_abbreviation_names'].value;
+  _nation_adjective_ids = Module['_nation_adjective_ids'] = wasmExports['nation_adjective_ids'].value;
+  _nation_attack_total_by_offset = Module['_nation_attack_total_by_offset'] = wasmExports['nation_attack_total_by_offset'].value;
+  _nation_avg_colony_pop_by_offset = Module['_nation_avg_colony_pop_by_offset'] = wasmExports['nation_avg_colony_pop_by_offset'].value;
+  _nation_colors = Module['_nation_colors'] = wasmExports['nation_colors'].value;
+  _nation_display_words = Module['_nation_display_words'] = wasmExports['nation_display_words'].value;
+  _nation_flags_by_offset = Module['_nation_flags_by_offset'] = wasmExports['nation_flags_by_offset'].value;
+  _nation_intro_key = Module['_nation_intro_key'] = wasmExports['nation_intro_key'].value;
+  _nation_leader_key = Module['_nation_leader_key'] = wasmExports['nation_leader_key'].value;
+  _nation_multi_key = Module['_nation_multi_key'] = wasmExports['nation_multi_key'].value;
+  _nation_multi_select_mask = Module['_nation_multi_select_mask'] = wasmExports['nation_multi_select_mask'].value;
+  _nation_name_ids = Module['_nation_name_ids'] = wasmExports['nation_name_ids'].value;
+  _nation_names_2ba2 = Module['_nation_names_2ba2'] = wasmExports['nation_names_2ba2'].value;
+  _nation_peace_timer = Module['_nation_peace_timer'] = wasmExports['nation_peace_timer'].value;
+  _nation_personality_at_offset = Module['_nation_personality_at_offset'] = wasmExports['nation_personality_at_offset'].value;
+  _nation_personality_second_at_offset = Module['_nation_personality_second_at_offset'] = wasmExports['nation_personality_second_at_offset'].value;
+  _nation_personality_third_at_offset = Module['_nation_personality_third_at_offset'] = wasmExports['nation_personality_third_at_offset'].value;
+  _nation_rebel_pct_by_offset = Module['_nation_rebel_pct_by_offset'] = wasmExports['nation_rebel_pct_by_offset'].value;
+  _nation_status_byte = Module['_nation_status_byte'] = wasmExports['nation_status_byte'].value;
+  _nation_view_records = Module['_nation_view_records'] = wasmExports['nation_view_records'].value;
+  _native_flags_by_offset = Module['_native_flags_by_offset'] = wasmExports['native_flags_by_offset'].value;
+  _native_portrait_key = Module['_native_portrait_key'] = wasmExports['native_portrait_key'].value;
+  _native_tech_level_by_offset = Module['_native_tech_level_by_offset'] = wasmExports['native_tech_level_by_offset'].value;
+  _nearest_colony_distance = Module['_nearest_colony_distance'] = wasmExports['nearest_colony_distance'].value;
+  _neighbor_dx4 = Module['_neighbor_dx4'] = wasmExports['neighbor_dx4'].value;
+  _neighbor_dx8 = Module['_neighbor_dx8'] = wasmExports['neighbor_dx8'].value;
+  _neighbor_dy4 = Module['_neighbor_dy4'] = wasmExports['neighbor_dy4'].value;
+  _neighbor_dy8 = Module['_neighbor_dy8'] = wasmExports['neighbor_dy8'].value;
+  _neighbor_max = Module['_neighbor_max'] = wasmExports['neighbor_max'].value;
+  _neighbor_min = Module['_neighbor_min'] = wasmExports['neighbor_min'].value;
+  _nibble_table_base = Module['_nibble_table_base'] = wasmExports['nibble_table_base'].value;
+  _normalized_terrain = Module['_normalized_terrain'] = wasmExports['normalized_terrain'].value;
+  _numeric_prefix_char_class = Module['_numeric_prefix_char_class'] = wasmExports['numeric_prefix_char_class'].value;
+  _occupation_building_chain_slot = Module['_occupation_building_chain_slot'] = wasmExports['occupation_building_chain_slot'].value;
+  _ocean_event_flag = Module['_ocean_event_flag'] = wasmExports['ocean_event_flag'].value;
+  _opening_display_rows = Module['_opening_display_rows'] = wasmExports['opening_display_rows'].value;
+  _opening_display_stride = Module['_opening_display_stride'] = wasmExports['opening_display_stride'].value;
+  _order_active_nation = Module['_order_active_nation'] = wasmExports['order_active_nation'].value;
+  _order_hotkeys = Module['_order_hotkeys'] = wasmExports['order_hotkeys'].value;
+  _order_names = Module['_order_names'] = wasmExports['order_names'].value;
+  _ov25_allocation_high = Module['_ov25_allocation_high'] = wasmExports['ov25_allocation_high'].value;
+  _ov25_allocation_low = Module['_ov25_allocation_low'] = wasmExports['ov25_allocation_low'].value;
+  _ov25_area = Module['_ov25_area'] = wasmExports['ov25_area'].value;
+  _ov25_area_high = Module['_ov25_area_high'] = wasmExports['ov25_area_high'].value;
+  _ov25_area_low = Module['_ov25_area_low'] = wasmExports['ov25_area_low'].value;
+  _ov25_artwork = Module['_ov25_artwork'] = wasmExports['ov25_artwork'].value;
+  _ov25_colon_customization = Module['_ov25_colon_customization'] = wasmExports['ov25_colon_customization'].value;
+  _ov25_colon_difficulty = Module['_ov25_colon_difficulty'] = wasmExports['ov25_colon_difficulty'].value;
+  _ov25_colon_nation = Module['_ov25_colon_nation'] = wasmExports['ov25_colon_nation'].value;
+  _ov25_config_filename = Module['_ov25_config_filename'] = wasmExports['ov25_config_filename'].value;
+  _ov25_config_read_mode = Module['_ov25_config_read_mode'] = wasmExports['ov25_config_read_mode'].value;
+  _ov25_config_words = Module['_ov25_config_words'] = wasmExports['ov25_config_words'].value;
+  _ov25_ctype = Module['_ov25_ctype'] = wasmExports['ov25_ctype'].value;
+  _ov25_custom_choice_ids = Module['_ov25_custom_choice_ids'] = wasmExports['ov25_custom_choice_ids'].value;
+  _ov25_custom_choices = Module['_ov25_custom_choices'] = wasmExports['ov25_custom_choices'].value;
+  _ov25_custom_title_ids = Module['_ov25_custom_title_ids'] = wasmExports['ov25_custom_title_ids'].value;
+  _ov25_customize_asset = Module['_ov25_customize_asset'] = wasmExports['ov25_customize_asset'].value;
+  _ov25_customize_heading = Module['_ov25_customize_heading'] = wasmExports['ov25_customize_heading'].value;
+  _ov25_default_exe = Module['_ov25_default_exe'] = wasmExports['ov25_default_exe'].value;
+  _ov25_difficulty_asset = Module['_ov25_difficulty_asset'] = wasmExports['ov25_difficulty_asset'].value;
+  _ov25_difficulty_description_ids = Module['_ov25_difficulty_description_ids'] = wasmExports['ov25_difficulty_description_ids'].value;
+  _ov25_difficulty_dialog = Module['_ov25_difficulty_dialog'] = wasmExports['ov25_difficulty_dialog'].value;
+  _ov25_difficulty_heading_ids = Module['_ov25_difficulty_heading_ids'] = wasmExports['ov25_difficulty_heading_ids'].value;
+  _ov25_difficulty_title_ids = Module['_ov25_difficulty_title_ids'] = wasmExports['ov25_difficulty_title_ids'].value;
+  _ov25_dimensions = Module['_ov25_dimensions'] = wasmExports['ov25_dimensions'].value;
+  _ov25_env_multi = Module['_ov25_env_multi'] = wasmExports['ov25_env_multi'].value;
+  _ov25_env_name = Module['_ov25_env_name'] = wasmExports['ov25_env_name'].value;
+  _ov25_exit_format = Module['_ov25_exit_format'] = wasmExports['ov25_exit_format'].value;
+  _ov25_exit_value = Module['_ov25_exit_value'] = wasmExports['ov25_exit_value'].value;
+  _ov25_game_dialog = Module['_ov25_game_dialog'] = wasmExports['ov25_game_dialog'].value;
+  _ov25_large_map = Module['_ov25_large_map'] = wasmExports['ov25_large_map'].value;
+  _ov25_layer_handle_words = Module['_ov25_layer_handle_words'] = wasmExports['ov25_layer_handle_words'].value;
+  _ov25_layer_height = Module['_ov25_layer_height'] = wasmExports['ov25_layer_height'].value;
+  _ov25_layer_width = Module['_ov25_layer_width'] = wasmExports['ov25_layer_width'].value;
+  _ov25_locale_path = Module['_ov25_locale_path'] = wasmExports['ov25_locale_path'].value;
+  _ov25_map_error = Module['_ov25_map_error'] = wasmExports['ov25_map_error'].value;
+  _ov25_map_filename = Module['_ov25_map_filename'] = wasmExports['ov25_map_filename'].value;
+  _ov25_map_layers = Module['_ov25_map_layers'] = wasmExports['ov25_map_layers'].value;
+  _ov25_map_probe_mode = Module['_ov25_map_probe_mode'] = wasmExports['ov25_map_probe_mode'].value;
+  _ov25_map_read_mode = Module['_ov25_map_read_mode'] = wasmExports['ov25_map_read_mode'].value;
+  _ov25_map_skip_file = Module['_ov25_map_skip_file'] = wasmExports['ov25_map_skip_file'].value;
+  _ov25_map_version = Module['_ov25_map_version'] = wasmExports['ov25_map_version'].value;
+  _ov25_map_write_mode = Module['_ov25_map_write_mode'] = wasmExports['ov25_map_write_mode'].value;
+  _ov25_menu_cursor = Module['_ov25_menu_cursor'] = wasmExports['ov25_menu_cursor'].value;
+  _ov25_multi_nations = Module['_ov25_multi_nations'] = wasmExports['ov25_multi_nations'].value;
+  _ov25_nation_colors = Module['_ov25_nation_colors'] = wasmExports['ov25_nation_colors'].value;
+  _ov25_nation_count_setting = Module['_ov25_nation_count_setting'] = wasmExports['ov25_nation_count_setting'].value;
+  _ov25_nation_description_ids = Module['_ov25_nation_description_ids'] = wasmExports['ov25_nation_description_ids'].value;
+  _ov25_nation_dialog = Module['_ov25_nation_dialog'] = wasmExports['ov25_nation_dialog'].value;
+  _ov25_nation_heading_ids = Module['_ov25_nation_heading_ids'] = wasmExports['ov25_nation_heading_ids'].value;
+  _ov25_nation_title_ids = Module['_ov25_nation_title_ids'] = wasmExports['ov25_nation_title_ids'].value;
+  _ov25_nations_asset = Module['_ov25_nations_asset'] = wasmExports['ov25_nations_asset'].value;
+  _ov25_option_d_byte = Module['_ov25_option_d_byte'] = wasmExports['ov25_option_d_byte'].value;
+  _ov25_option_d_word = Module['_ov25_option_d_word'] = wasmExports['ov25_option_d_word'].value;
+  _ov25_option_l = Module['_ov25_option_l'] = wasmExports['ov25_option_l'].value;
+  _ov25_option_m = Module['_ov25_option_m'] = wasmExports['ov25_option_m'].value;
+  _ov25_option_o = Module['_ov25_option_o'] = wasmExports['ov25_option_o'].value;
+  _ov25_option_p = Module['_ov25_option_p'] = wasmExports['ov25_option_p'].value;
+  _ov25_option_prefixes = Module['_ov25_option_prefixes'] = wasmExports['ov25_option_prefixes'].value;
+  _ov25_option_v = Module['_ov25_option_v'] = wasmExports['ov25_option_v'].value;
+  _ov25_option_z = Module['_ov25_option_z'] = wasmExports['ov25_option_z'].value;
+  _ov25_path_buffer = Module['_ov25_path_buffer'] = wasmExports['ov25_path_buffer'].value;
+  _ov25_prompt_id = Module['_ov25_prompt_id'] = wasmExports['ov25_prompt_id'].value;
+  _ov25_runtime_slot_char = Module['_ov25_runtime_slot_char'] = wasmExports['ov25_runtime_slot_char'].value;
+  _ov25_screen = Module['_ov25_screen'] = wasmExports['ov25_screen'].value;
+  _ov25_startup_flag = Module['_ov25_startup_flag'] = wasmExports['ov25_startup_flag'].value;
+  _ov25_startup_pending = Module['_ov25_startup_pending'] = wasmExports['ov25_startup_pending'].value;
+  _overboard_key = Module['_overboard_key'] = wasmExports['overboard_key'].value;
+  _overflow_table = Module['_overflow_table'] = wasmExports['overflow_table'].value;
+  _ovl01_active_nation_word = Module['_ovl01_active_nation_word'] = wasmExports['ovl01_active_nation_word'].value;
+  _ovl01_alt_tap_armed = Module['_ovl01_alt_tap_armed'] = wasmExports['ovl01_alt_tap_armed'].value;
+  _ovl01_audio_option_3 = Module['_ovl01_audio_option_3'] = wasmExports['ovl01_audio_option_3'].value;
+  _ovl01_cheat_key_stage = Module['_ovl01_cheat_key_stage'] = wasmExports['ovl01_cheat_key_stage'].value;
+  _ovl01_colony_options_hi = Module['_ovl01_colony_options_hi'] = wasmExports['ovl01_colony_options_hi'].value;
+  _ovl01_colony_options_lo = Module['_ovl01_colony_options_lo'] = wasmExports['ovl01_colony_options_lo'].value;
+  _ovl01_colony_options_word = Module['_ovl01_colony_options_word'] = wasmExports['ovl01_colony_options_word'].value;
+  _ovl01_ctype_flags = Module['_ovl01_ctype_flags'] = wasmExports['ovl01_ctype_flags'].value;
+  _ovl01_current_colony_plus4 = Module['_ovl01_current_colony_plus4'] = wasmExports['ovl01_current_colony_plus4'].value;
+  _ovl01_current_village_index = Module['_ovl01_current_village_index'] = wasmExports['ovl01_current_village_index'].value;
+  _ovl01_cursor_sprite_hi = Module['_ovl01_cursor_sprite_hi'] = wasmExports['ovl01_cursor_sprite_hi'].value;
+  _ovl01_cursor_sprite_lo = Module['_ovl01_cursor_sprite_lo'] = wasmExports['ovl01_cursor_sprite_lo'].value;
+  _ovl01_cursor_visible = Module['_ovl01_cursor_visible'] = wasmExports['ovl01_cursor_visible'].value;
   _ovl01_debug_ai_only_file = Module['_ovl01_debug_ai_only_file'] = wasmExports['ovl01_debug_ai_only_file'].value;
-  _ovl01_quit_to_title_flag = Module['_ovl01_quit_to_title_flag'] = wasmExports['ovl01_quit_to_title_flag'].value;
-  _ovl01_debug_reveal_section = Module['_ovl01_debug_reveal_section'] = wasmExports['ovl01_debug_reveal_section'].value;
+  _ovl01_debug_ai_only_section = Module['_ovl01_debug_ai_only_section'] = wasmExports['ovl01_debug_ai_only_section'].value;
+  _ovl01_debug_europe_file = Module['_ovl01_debug_europe_file'] = wasmExports['ovl01_debug_europe_file'].value;
+  _ovl01_debug_europe_section = Module['_ovl01_debug_europe_section'] = wasmExports['ovl01_debug_europe_section'].value;
+  _ovl01_debug_human_file = Module['_ovl01_debug_human_file'] = wasmExports['ovl01_debug_human_file'].value;
+  _ovl01_debug_human_section = Module['_ovl01_debug_human_section'] = wasmExports['ovl01_debug_human_section'].value;
+  _ovl01_debug_indep_file = Module['_ovl01_debug_indep_file'] = wasmExports['ovl01_debug_indep_file'].value;
+  _ovl01_debug_indep_section = Module['_ovl01_debug_indep_section'] = wasmExports['ovl01_debug_indep_section'].value;
+  _ovl01_debug_marker_color = Module['_ovl01_debug_marker_color'] = wasmExports['ovl01_debug_marker_color'].value;
+  _ovl01_debug_marker_value = Module['_ovl01_debug_marker_value'] = wasmExports['ovl01_debug_marker_value'].value;
+  _ovl01_debug_marker_x = Module['_ovl01_debug_marker_x'] = wasmExports['ovl01_debug_marker_x'].value;
+  _ovl01_debug_marker_y = Module['_ovl01_debug_marker_y'] = wasmExports['ovl01_debug_marker_y'].value;
+  _ovl01_debug_memory_heap_hi = Module['_ovl01_debug_memory_heap_hi'] = wasmExports['ovl01_debug_memory_heap_hi'].value;
+  _ovl01_debug_memory_heap_lo = Module['_ovl01_debug_memory_heap_lo'] = wasmExports['ovl01_debug_memory_heap_lo'].value;
+  _ovl01_debug_memory_work_hi = Module['_ovl01_debug_memory_work_hi'] = wasmExports['ovl01_debug_memory_work_hi'].value;
+  _ovl01_debug_memory_work_lo = Module['_ovl01_debug_memory_work_lo'] = wasmExports['ovl01_debug_memory_work_lo'].value;
+  _ovl01_debug_option_mask = Module['_ovl01_debug_option_mask'] = wasmExports['ovl01_debug_option_mask'].value;
+  _ovl01_debug_owner_file = Module['_ovl01_debug_owner_file'] = wasmExports['ovl01_debug_owner_file'].value;
+  _ovl01_debug_owner_section = Module['_ovl01_debug_owner_section'] = wasmExports['ovl01_debug_owner_section'].value;
+  _ovl01_debug_owner_war_file = Module['_ovl01_debug_owner_war_file'] = wasmExports['ovl01_debug_owner_war_file'].value;
+  _ovl01_debug_owner_war_section = Module['_ovl01_debug_owner_war_section'] = wasmExports['ovl01_debug_owner_war_section'].value;
+  _ovl01_debug_report_file = Module['_ovl01_debug_report_file'] = wasmExports['ovl01_debug_report_file'].value;
+  _ovl01_debug_report_section = Module['_ovl01_debug_report_section'] = wasmExports['ovl01_debug_report_section'].value;
+  _ovl01_debug_reveal_all = Module['_ovl01_debug_reveal_all'] = wasmExports['ovl01_debug_reveal_all'].value;
   _ovl01_debug_reveal_file = Module['_ovl01_debug_reveal_file'] = wasmExports['ovl01_debug_reveal_file'].value;
   _ovl01_debug_reveal_nation = Module['_ovl01_debug_reveal_nation'] = wasmExports['ovl01_debug_reveal_nation'].value;
-  _tribe_flags_by_offset = Module['_tribe_flags_by_offset'] = wasmExports['tribe_flags_by_offset'].value;
-  _ovl01_unit_count = Module['_ovl01_unit_count'] = wasmExports['ovl01_unit_count'].value;
-  _ovl01_debug_unit_war_section = Module['_ovl01_debug_unit_war_section'] = wasmExports['ovl01_debug_unit_war_section'].value;
+  _ovl01_debug_reveal_section = Module['_ovl01_debug_reveal_section'] = wasmExports['ovl01_debug_reveal_section'].value;
+  _ovl01_debug_ship_file = Module['_ovl01_debug_ship_file'] = wasmExports['ovl01_debug_ship_file'].value;
+  _ovl01_debug_ship_section = Module['_ovl01_debug_ship_section'] = wasmExports['ovl01_debug_ship_section'].value;
+  _ovl01_debug_sound_file = Module['_ovl01_debug_sound_file'] = wasmExports['ovl01_debug_sound_file'].value;
+  _ovl01_debug_sound_id = Module['_ovl01_debug_sound_id'] = wasmExports['ovl01_debug_sound_id'].value;
+  _ovl01_debug_sound_section = Module['_ovl01_debug_sound_section'] = wasmExports['ovl01_debug_sound_section'].value;
+  _ovl01_debug_unit_file = Module['_ovl01_debug_unit_file'] = wasmExports['ovl01_debug_unit_file'].value;
   _ovl01_debug_unit_section = Module['_ovl01_debug_unit_section'] = wasmExports['ovl01_debug_unit_section'].value;
   _ovl01_debug_unit_war_file = Module['_ovl01_debug_unit_war_file'] = wasmExports['ovl01_debug_unit_war_file'].value;
-  _ovl01_debug_unit_file = Module['_ovl01_debug_unit_file'] = wasmExports['ovl01_debug_unit_file'].value;
-  _ovl01_current_colony_plus4 = Module['_ovl01_current_colony_plus4'] = wasmExports['ovl01_current_colony_plus4'].value;
-  _unit_colony_by_offset = Module['_unit_colony_by_offset'] = wasmExports['unit_colony_by_offset'].value;
-  _ovl01_debug_ship_section = Module['_ovl01_debug_ship_section'] = wasmExports['ovl01_debug_ship_section'].value;
-  _ovl01_debug_ship_file = Module['_ovl01_debug_ship_file'] = wasmExports['ovl01_debug_ship_file'].value;
-  _display_lookup_secondary_index = Module['_display_lookup_secondary_index'] = wasmExports['display_lookup_secondary_index'].value;
-  _ovl01_debug_owner_war_section = Module['_ovl01_debug_owner_war_section'] = wasmExports['ovl01_debug_owner_war_section'].value;
-  _ovl01_debug_owner_war_file = Module['_ovl01_debug_owner_war_file'] = wasmExports['ovl01_debug_owner_war_file'].value;
-  _ovl01_debug_owner_section = Module['_ovl01_debug_owner_section'] = wasmExports['ovl01_debug_owner_section'].value;
-  _ovl01_debug_owner_file = Module['_ovl01_debug_owner_file'] = wasmExports['ovl01_debug_owner_file'].value;
-  _ovl01_debug_indep_section = Module['_ovl01_debug_indep_section'] = wasmExports['ovl01_debug_indep_section'].value;
-  _ovl01_debug_indep_file = Module['_ovl01_debug_indep_file'] = wasmExports['ovl01_debug_indep_file'].value;
-  _ovl01_debug_report_section = Module['_ovl01_debug_report_section'] = wasmExports['ovl01_debug_report_section'].value;
-  _ovl01_debug_report_file = Module['_ovl01_debug_report_file'] = wasmExports['ovl01_debug_report_file'].value;
-  _ovl01_debug_europe_section = Module['_ovl01_debug_europe_section'] = wasmExports['ovl01_debug_europe_section'].value;
-  _ovl01_debug_europe_file = Module['_ovl01_debug_europe_file'] = wasmExports['ovl01_debug_europe_file'].value;
+  _ovl01_debug_unit_war_section = Module['_ovl01_debug_unit_war_section'] = wasmExports['ovl01_debug_unit_war_section'].value;
+  _ovl01_dialog_input_buf = Module['_ovl01_dialog_input_buf'] = wasmExports['ovl01_dialog_input_buf'].value;
+  _ovl01_dialog_theme_ptr_hi = Module['_ovl01_dialog_theme_ptr_hi'] = wasmExports['ovl01_dialog_theme_ptr_hi'].value;
+  _ovl01_dialog_theme_ptr_lo = Module['_ovl01_dialog_theme_ptr_lo'] = wasmExports['ovl01_dialog_theme_ptr_lo'].value;
+  _ovl01_dialog_tribe_context = Module['_ovl01_dialog_tribe_context'] = wasmExports['ovl01_dialog_tribe_context'].value;
+  _ovl01_drag_move_active = Module['_ovl01_drag_move_active'] = wasmExports['ovl01_drag_move_active'].value;
+  _ovl01_end_of_turn_flag = Module['_ovl01_end_of_turn_flag'] = wasmExports['ovl01_end_of_turn_flag'].value;
+  _ovl01_had_active_unit_this_turn = Module['_ovl01_had_active_unit_this_turn'] = wasmExports['ovl01_had_active_unit_this_turn'].value;
+  _ovl01_heap_mark_27b2 = Module['_ovl01_heap_mark_27b2'] = wasmExports['ovl01_heap_mark_27b2'].value;
+  _ovl01_key_europe_war_block = Module['_ovl01_key_europe_war_block'] = wasmExports['ovl01_key_europe_war_block'].value;
+  _ovl01_key_handled = Module['_ovl01_key_handled'] = wasmExports['ovl01_key_handled'].value;
+  _ovl01_key_landho = Module['_ovl01_key_landho'] = wasmExports['ovl01_key_landho'].value;
+  _ovl01_key_pick_route = Module['_ovl01_key_pick_route'] = wasmExports['ovl01_key_pick_route'].value;
+  _ovl01_key_quit_confirm = Module['_ovl01_key_quit_confirm'] = wasmExports['ovl01_key_quit_confirm'].value;
   _ovl01_key_retire_confirm = Module['_ovl01_key_retire_confirm'] = wasmExports['ovl01_key_retire_confirm'].value;
-  _session_active = Module['_session_active'] = wasmExports['session_active'].value;
   _ovl01_last_key = Module['_ovl01_last_key'] = wasmExports['ovl01_last_key'].value;
-  _map_size_y = Module['_map_size_y'] = wasmExports['map_size_y'].value;
-  _ovl01_scroll_y_tile = Module['_ovl01_scroll_y_tile'] = wasmExports['ovl01_scroll_y_tile'].value;
-  _ovl01_scroll_x_tile = Module['_ovl01_scroll_x_tile'] = wasmExports['ovl01_scroll_x_tile'].value;
-  _ovl01_scroll_page_step = Module['_ovl01_scroll_page_step'] = wasmExports['ovl01_scroll_page_step'].value;
-  _map_size_x = Module['_map_size_x'] = wasmExports['map_size_x'].value;
-  _dialog_key_dosyes_b8b = Module['_dialog_key_dosyes_b8b'] = wasmExports['dialog_key_dosyes_b8b'].value;
-  _ovl01_cheat_key_stage = Module['_ovl01_cheat_key_stage'] = wasmExports['ovl01_cheat_key_stage'].value;
-  _mouse_x = Module['_mouse_x'] = wasmExports['mouse_x'].value;
-  _mouse_y = Module['_mouse_y'] = wasmExports['mouse_y'].value;
-  _ovl01_map_pixel_width = Module['_ovl01_map_pixel_width'] = wasmExports['ovl01_map_pixel_width'].value;
   _ovl01_map_pixel_height = Module['_ovl01_map_pixel_height'] = wasmExports['ovl01_map_pixel_height'].value;
-  _ovl01_cursor_sprite_lo = Module['_ovl01_cursor_sprite_lo'] = wasmExports['ovl01_cursor_sprite_lo'].value;
-  _ovl01_cursor_sprite_hi = Module['_ovl01_cursor_sprite_hi'] = wasmExports['ovl01_cursor_sprite_hi'].value;
+  _ovl01_map_pixel_width = Module['_ovl01_map_pixel_width'] = wasmExports['ovl01_map_pixel_width'].value;
+  _ovl01_minimap_origin_x = Module['_ovl01_minimap_origin_x'] = wasmExports['ovl01_minimap_origin_x'].value;
+  _ovl01_minimap_origin_y = Module['_ovl01_minimap_origin_y'] = wasmExports['ovl01_minimap_origin_y'].value;
   _ovl01_mouse_hover_region = Module['_ovl01_mouse_hover_region'] = wasmExports['ovl01_mouse_hover_region'].value;
   _ovl01_mouse_press_region = Module['_ovl01_mouse_press_region'] = wasmExports['ovl01_mouse_press_region'].value;
-  _mouse_new_press = Module['_mouse_new_press'] = wasmExports['mouse_new_press'].value;
   _ovl01_mouse_press_tick = Module['_ovl01_mouse_press_tick'] = wasmExports['ovl01_mouse_press_tick'].value;
-  _ovl01_drag_move_active = Module['_ovl01_drag_move_active'] = wasmExports['ovl01_drag_move_active'].value;
-  _mouse_any_event = Module['_mouse_any_event'] = wasmExports['mouse_any_event'].value;
-  _mouse_button_selector = Module['_mouse_button_selector'] = wasmExports['mouse_button_selector'].value;
+  _ovl01_nation_region_table = Module['_ovl01_nation_region_table'] = wasmExports['ovl01_nation_region_table'].value;
+  _ovl01_options_hi = Module['_ovl01_options_hi'] = wasmExports['ovl01_options_hi'].value;
+  _ovl01_options_lo = Module['_ovl01_options_lo'] = wasmExports['ovl01_options_lo'].value;
+  _ovl01_palette_cycling_disabled = Module['_ovl01_palette_cycling_disabled'] = wasmExports['ovl01_palette_cycling_disabled'].value;
+  _ovl01_quit_to_title_flag = Module['_ovl01_quit_to_title_flag'] = wasmExports['ovl01_quit_to_title_flag'].value;
+  _ovl01_rebel_percent_word = Module['_ovl01_rebel_percent_word'] = wasmExports['ovl01_rebel_percent_word'].value;
+  _ovl01_region_flags = Module['_ovl01_region_flags'] = wasmExports['ovl01_region_flags'].value;
+  _ovl01_region_tile_counts = Module['_ovl01_region_tile_counts'] = wasmExports['ovl01_region_tile_counts'].value;
+  _ovl01_scroll_page_step = Module['_ovl01_scroll_page_step'] = wasmExports['ovl01_scroll_page_step'].value;
+  _ovl01_scroll_x_tile = Module['_ovl01_scroll_x_tile'] = wasmExports['ovl01_scroll_x_tile'].value;
+  _ovl01_scroll_y_tile = Module['_ovl01_scroll_y_tile'] = wasmExports['ovl01_scroll_y_tile'].value;
+  _ovl01_str_close_paren = Module['_ovl01_str_close_paren'] = wasmExports['ovl01_str_close_paren'].value;
+  _ovl01_str_id_cancel = Module['_ovl01_str_id_cancel'] = wasmExports['ovl01_str_id_cancel'].value;
+  _ovl01_str_id_free_colonist = Module['_ovl01_str_id_free_colonist'] = wasmExports['ovl01_str_id_free_colonist'].value;
+  _ovl01_str_id_specialist = Module['_ovl01_str_id_specialist'] = wasmExports['ovl01_str_id_specialist'].value;
+  _ovl01_str_open_paren = Module['_ovl01_str_open_paren'] = wasmExports['ovl01_str_open_paren'].value;
   _ovl01_tile_shift = Module['_ovl01_tile_shift'] = wasmExports['ovl01_tile_shift'].value;
-  _ovl01_viewport_origin_y = Module['_ovl01_viewport_origin_y'] = wasmExports['ovl01_viewport_origin_y'].value;
-  _ds_832e_word = Module['_ds_832e_word'] = wasmExports['ds_832e_word'].value;
+  _ovl01_tutorial_flags_0 = Module['_ovl01_tutorial_flags_0'] = wasmExports['ovl01_tutorial_flags_0'].value;
+  _ovl01_tutorial_flags_1 = Module['_ovl01_tutorial_flags_1'] = wasmExports['ovl01_tutorial_flags_1'].value;
+  _ovl01_tutorial_flags_6 = Module['_ovl01_tutorial_flags_6'] = wasmExports['ovl01_tutorial_flags_6'].value;
+  _ovl01_tutorial_flags_7 = Module['_ovl01_tutorial_flags_7'] = wasmExports['ovl01_tutorial_flags_7'].value;
+  _ovl01_unit_count = Module['_ovl01_unit_count'] = wasmExports['ovl01_unit_count'].value;
+  _ovl01_unit_flash_enabled = Module['_ovl01_unit_flash_enabled'] = wasmExports['ovl01_unit_flash_enabled'].value;
+  _ovl01_unit_sprite_sheet_hi = Module['_ovl01_unit_sprite_sheet_hi'] = wasmExports['ovl01_unit_sprite_sheet_hi'].value;
+  _ovl01_unit_sprite_sheet_lo = Module['_ovl01_unit_sprite_sheet_lo'] = wasmExports['ovl01_unit_sprite_sheet_lo'].value;
+  _ovl01_view_nation_word = Module['_ovl01_view_nation_word'] = wasmExports['ovl01_view_nation_word'].value;
   _ovl01_viewport_origin_x = Module['_ovl01_viewport_origin_x'] = wasmExports['ovl01_viewport_origin_x'].value;
-  _ds_8540_word = Module['_ds_8540_word'] = wasmExports['ds_8540_word'].value;
-  _ds_853e_word = Module['_ds_853e_word'] = wasmExports['ds_853e_word'].value;
-  _ovl01_cursor_visible = Module['_ovl01_cursor_visible'] = wasmExports['ovl01_cursor_visible'].value;
-  _mouse_click_event = Module['_mouse_click_event'] = wasmExports['mouse_click_event'].value;
-  _ovl01_minimap_origin_y = Module['_ovl01_minimap_origin_y'] = wasmExports['ovl01_minimap_origin_y'].value;
-  _ovl01_minimap_origin_x = Module['_ovl01_minimap_origin_x'] = wasmExports['ovl01_minimap_origin_x'].value;
-  _cursor_blink_deadline = Module['_cursor_blink_deadline'] = wasmExports['cursor_blink_deadline'].value;
-  _current_tick = Module['_current_tick'] = wasmExports['current_tick'].value;
-  _ovl01_key_handled = Module['_ovl01_key_handled'] = wasmExports['ovl01_key_handled'].value;
-  _ovl01_alt_tap_armed = Module['_ovl01_alt_tap_armed'] = wasmExports['ovl01_alt_tap_armed'].value;
-  _mouse_input_changed = Module['_mouse_input_changed'] = wasmExports['mouse_input_changed'].value;
-  _ovl02_selected_colony_offset = Module['_ovl02_selected_colony_offset'] = wasmExports['ovl02_selected_colony_offset'].value;
-  _ovl02_unit_owner_flags_3147 = Module['_ovl02_unit_owner_flags_3147'] = wasmExports['ovl02_unit_owner_flags_3147'].value;
-  _ovl02_table_8ea6 = Module['_ovl02_table_8ea6'] = wasmExports['ovl02_table_8ea6'].value;
-  _production_query_colonist_slot = Module['_production_query_colonist_slot'] = wasmExports['production_query_colonist_slot'].value;
-  _building_cargo_map = Module['_building_cargo_map'] = wasmExports['building_cargo_map'].value;
-  _cargo_building_map = Module['_cargo_building_map'] = wasmExports['cargo_building_map'].value;
-  _ovl02_table_0224 = Module['_ovl02_table_0224'] = wasmExports['ovl02_table_0224'].value;
-  _ovl02_table_022a = Module['_ovl02_table_022a'] = wasmExports['ovl02_table_022a'].value;
-  _ovl02_table_8d62 = Module['_ovl02_table_8d62'] = wasmExports['ovl02_table_8d62'].value;
-  _ovl02_table_8f88 = Module['_ovl02_table_8f88'] = wasmExports['ovl02_table_8f88'].value;
-  _ovl02_table_8f87 = Module['_ovl02_table_8f87'] = wasmExports['ovl02_table_8f87'].value;
-  _ovl02_word_839e = Module['_ovl02_word_839e'] = wasmExports['ovl02_word_839e'].value;
-  _ovl02_word_83a0 = Module['_ovl02_word_83a0'] = wasmExports['ovl02_word_83a0'].value;
-  _ovl02_word_83a2 = Module['_ovl02_word_83a2'] = wasmExports['ovl02_word_83a2'].value;
-  _ovl02_word_83a4 = Module['_ovl02_word_83a4'] = wasmExports['ovl02_word_83a4'].value;
-  _ovl02_table_0236 = Module['_ovl02_table_0236'] = wasmExports['ovl02_table_0236'].value;
-  _ovl02_table_0230 = Module['_ovl02_table_0230'] = wasmExports['ovl02_table_0230'].value;
-  _ovl02_word_2eae = Module['_ovl02_word_2eae'] = wasmExports['ovl02_word_2eae'].value;
-  _ovl02_table_8f82 = Module['_ovl02_table_8f82'] = wasmExports['ovl02_table_8f82'].value;
-  _ovl02_word_2eb0 = Module['_ovl02_word_2eb0'] = wasmExports['ovl02_word_2eb0'].value;
-  _ovl02_word_089e = Module['_ovl02_word_089e'] = wasmExports['ovl02_word_089e'].value;
-  _ovl02_word_08a0 = Module['_ovl02_word_08a0'] = wasmExports['ovl02_word_08a0'].value;
-  _screen_height = Module['_screen_height'] = wasmExports['screen_height'].value;
-  _screen_width = Module['_screen_width'] = wasmExports['screen_width'].value;
-  _ovl02_word_2dac = Module['_ovl02_word_2dac'] = wasmExports['ovl02_word_2dac'].value;
-  _ovl02_word_2dae = Module['_ovl02_word_2dae'] = wasmExports['ovl02_word_2dae'].value;
-  _ovl02_word_2da8 = Module['_ovl02_word_2da8'] = wasmExports['ovl02_word_2da8'].value;
-  _ovl02_notice_text_ids = Module['_ovl02_notice_text_ids'] = wasmExports['ovl02_notice_text_ids'].value;
-  _ovl02_word_2e2e = Module['_ovl02_word_2e2e'] = wasmExports['ovl02_word_2e2e'].value;
-  _ovl02_word_2daa = Module['_ovl02_word_2daa'] = wasmExports['ovl02_word_2daa'].value;
-  _ovl02_tile_grid_8df0 = Module['_ovl02_tile_grid_8df0'] = wasmExports['ovl02_tile_grid_8df0'].value;
-  _ovl02_word_2e0a = Module['_ovl02_word_2e0a'] = wasmExports['ovl02_word_2e0a'].value;
+  _ovl01_viewport_origin_y = Module['_ovl01_viewport_origin_y'] = wasmExports['ovl01_viewport_origin_y'].value;
+  _ovl01_zoom_level = Module['_ovl01_zoom_level'] = wasmExports['ovl01_zoom_level'].value;
+  _ovl02_action_treasury_bytes = Module['_ovl02_action_treasury_bytes'] = wasmExports['ovl02_action_treasury_bytes'].value;
+  _ovl02_build_refresh = Module['_ovl02_build_refresh'] = wasmExports['ovl02_build_refresh'].value;
+  _ovl02_byte_0337 = Module['_ovl02_byte_0337'] = wasmExports['ovl02_byte_0337'].value;
+  _ovl02_byte_0339 = Module['_ovl02_byte_0339'] = wasmExports['ovl02_byte_0339'].value;
+  _ovl02_byte_5384 = Module['_ovl02_byte_5384'] = wasmExports['ovl02_byte_5384'].value;
+  _ovl02_colony_option = Module['_ovl02_colony_option'] = wasmExports['ovl02_colony_option'].value;
+  _ovl02_colony_rank_table_9870 = Module['_ovl02_colony_rank_table_9870'] = wasmExports['ovl02_colony_rank_table_9870'].value;
   _ovl02_comma_0ba7 = Module['_ovl02_comma_0ba7'] = wasmExports['ovl02_comma_0ba7'].value;
-  _ovl02_word_2db4 = Module['_ovl02_word_2db4'] = wasmExports['ovl02_word_2db4'].value;
-  _ovl02_word_2db6 = Module['_ovl02_word_2db6'] = wasmExports['ovl02_word_2db6'].value;
   _ovl02_comma_0ba9 = Module['_ovl02_comma_0ba9'] = wasmExports['ovl02_comma_0ba9'].value;
-  _ovl02_word_2df8 = Module['_ovl02_word_2df8'] = wasmExports['ovl02_word_2df8'].value;
   _ovl02_comma_0bab = Module['_ovl02_comma_0bab'] = wasmExports['ovl02_comma_0bab'].value;
-  _ovl02_word_2e60 = Module['_ovl02_word_2e60'] = wasmExports['ovl02_word_2e60'].value;
-  _ovl02_ds_017c_word = Module['_ovl02_ds_017c_word'] = wasmExports['ovl02_ds_017c_word'].value;
-  _ovl02_ds_017e_word = Module['_ovl02_ds_017e_word'] = wasmExports['ovl02_ds_017e_word'].value;
-  _colony_work_slot_count_by_tier = Module['_colony_work_slot_count_by_tier'] = wasmExports['colony_work_slot_count_by_tier'].value;
-  _colony_y_coords = Module['_colony_y_coords'] = wasmExports['colony_y_coords'].value;
-  _colony_x_coords = Module['_colony_x_coords'] = wasmExports['colony_x_coords'].value;
+  _ovl02_cra_name_res_2dc0 = Module['_ovl02_cra_name_res_2dc0'] = wasmExports['ovl02_cra_name_res_2dc0'].value;
+  _ovl02_cra_prof_names_8ea2 = Module['_ovl02_cra_prof_names_8ea2'] = wasmExports['ovl02_cra_prof_names_8ea2'].value;
+  _ovl02_cra_village_8d4c = Module['_ovl02_cra_village_8d4c'] = wasmExports['ovl02_cra_village_8d4c'].value;
+  _ovl02_data_0c8d = Module['_ovl02_data_0c8d'] = wasmExports['ovl02_data_0c8d'].value;
+  _ovl02_data_0c99 = Module['_ovl02_data_0c99'] = wasmExports['ovl02_data_0c99'].value;
+  _ovl02_data_0cd6 = Module['_ovl02_data_0cd6'] = wasmExports['ovl02_data_0cd6'].value;
+  _ovl02_data_0d3d = Module['_ovl02_data_0d3d'] = wasmExports['ovl02_data_0d3d'].value;
+  _ovl02_data_0d47 = Module['_ovl02_data_0d47'] = wasmExports['ovl02_data_0d47'].value;
+  _ovl02_data_9820 = Module['_ovl02_data_9820'] = wasmExports['ovl02_data_9820'].value;
+  _ovl02_dialog_key_tutorial16 = Module['_ovl02_dialog_key_tutorial16'] = wasmExports['ovl02_dialog_key_tutorial16'].value;
+  _ovl02_dialog_str_1_9d12 = Module['_ovl02_dialog_str_1_9d12'] = wasmExports['ovl02_dialog_str_1_9d12'].value;
+  _ovl02_ds_0070_word = Module['_ovl02_ds_0070_word'] = wasmExports['ovl02_ds_0070_word'].value;
   _ovl02_ds_0174_word = Module['_ovl02_ds_0174_word'] = wasmExports['ovl02_ds_0174_word'].value;
   _ovl02_ds_0176_word = Module['_ovl02_ds_0176_word'] = wasmExports['ovl02_ds_0176_word'].value;
-  _ovl02_colony_option = Module['_ovl02_colony_option'] = wasmExports['ovl02_colony_option'].value;
-  _ovl02_ds_0070_word = Module['_ovl02_ds_0070_word'] = wasmExports['ovl02_ds_0070_word'].value;
-  _ovl02_ds_0835_byte = Module['_ovl02_ds_0835_byte'] = wasmExports['ovl02_ds_0835_byte'].value;
-  _ovl02_tile_grid_8d9e = Module['_ovl02_tile_grid_8d9e'] = wasmExports['ovl02_tile_grid_8d9e'].value;
-  _ovl02_ds_083e_word = Module['_ovl02_ds_083e_word'] = wasmExports['ovl02_ds_083e_word'].value;
-  _ovl02_ds_0840_word = Module['_ovl02_ds_0840_word'] = wasmExports['ovl02_ds_0840_word'].value;
-  _ovl02_wt_table_5236 = Module['_ovl02_wt_table_5236'] = wasmExports['ovl02_wt_table_5236'].value;
-  _planning_food_baseline = Module['_planning_food_baseline'] = wasmExports['planning_food_baseline'].value;
-  _planning_best_cargo = Module['_planning_best_cargo'] = wasmExports['planning_best_cargo'].value;
-  _planning_best_cargo_score = Module['_planning_best_cargo_score'] = wasmExports['planning_best_cargo_score'].value;
-  _ovl02_ds_0b98_word = Module['_ovl02_ds_0b98_word'] = wasmExports['ovl02_ds_0b98_word'].value;
-  _mouse_previous_buttons = Module['_mouse_previous_buttons'] = wasmExports['mouse_previous_buttons'].value;
-  _ovl02_panel_mode = Module['_ovl02_panel_mode'] = wasmExports['ovl02_panel_mode'].value;
-  _ovl02_ds_0334_word = Module['_ovl02_ds_0334_word'] = wasmExports['ovl02_ds_0334_word'].value;
+  _ovl02_ds_017c_word = Module['_ovl02_ds_017c_word'] = wasmExports['ovl02_ds_017c_word'].value;
+  _ovl02_ds_017e_word = Module['_ovl02_ds_017e_word'] = wasmExports['ovl02_ds_017e_word'].value;
+  _ovl02_ds_024b_byte = Module['_ovl02_ds_024b_byte'] = wasmExports['ovl02_ds_024b_byte'].value;
   _ovl02_ds_032e_word = Module['_ovl02_ds_032e_word'] = wasmExports['ovl02_ds_032e_word'].value;
   _ovl02_ds_0330_word = Module['_ovl02_ds_0330_word'] = wasmExports['ovl02_ds_0330_word'].value;
   _ovl02_ds_0332_word = Module['_ovl02_ds_0332_word'] = wasmExports['ovl02_ds_0332_word'].value;
-  _ovl02_ds_8d7e_byte = Module['_ovl02_ds_8d7e_byte'] = wasmExports['ovl02_ds_8d7e_byte'].value;
-  _ovl02_player_control_543f = Module['_ovl02_player_control_543f'] = wasmExports['ovl02_player_control_543f'].value;
+  _ovl02_ds_0334_word = Module['_ovl02_ds_0334_word'] = wasmExports['ovl02_ds_0334_word'].value;
+  _ovl02_ds_0338_byte = Module['_ovl02_ds_0338_byte'] = wasmExports['ovl02_ds_0338_byte'].value;
+  _ovl02_ds_033a_byte = Module['_ovl02_ds_033a_byte'] = wasmExports['ovl02_ds_033a_byte'].value;
+  _ovl02_ds_0342_word = Module['_ovl02_ds_0342_word'] = wasmExports['ovl02_ds_0342_word'].value;
+  _ovl02_ds_0344_word = Module['_ovl02_ds_0344_word'] = wasmExports['ovl02_ds_0344_word'].value;
+  _ovl02_ds_0348_word = Module['_ovl02_ds_0348_word'] = wasmExports['ovl02_ds_0348_word'].value;
+  _ovl02_ds_034a_word = Module['_ovl02_ds_034a_word'] = wasmExports['ovl02_ds_034a_word'].value;
+  _ovl02_ds_034e_word = Module['_ovl02_ds_034e_word'] = wasmExports['ovl02_ds_034e_word'].value;
+  _ovl02_ds_035c_word = Module['_ovl02_ds_035c_word'] = wasmExports['ovl02_ds_035c_word'].value;
   _ovl02_ds_0828_byte = Module['_ovl02_ds_0828_byte'] = wasmExports['ovl02_ds_0828_byte'].value;
-  _ovl02_word_2e38 = Module['_ovl02_word_2e38'] = wasmExports['ovl02_word_2e38'].value;
-  _ovl02_colony_rank_table_9870 = Module['_ovl02_colony_rank_table_9870'] = wasmExports['ovl02_colony_rank_table_9870'].value;
-  _ovl02_season_text_ids = Module['_ovl02_season_text_ids'] = wasmExports['ovl02_season_text_ids'].value;
-  _autumn = Module['_autumn'] = wasmExports['autumn'].value;
-  _year = Module['_year'] = wasmExports['year'].value;
-  _ovl02_word_93a0 = Module['_ovl02_word_93a0'] = wasmExports['ovl02_word_93a0'].value;
-  _ovl02_ds_024b_byte = Module['_ovl02_ds_024b_byte'] = wasmExports['ovl02_ds_024b_byte'].value;
-  _census_alive_count = Module['_census_alive_count'] = wasmExports['census_alive_count'].value;
-  _ovl02_ds_8d7e_word = Module['_ovl02_ds_8d7e_word'] = wasmExports['ovl02_ds_8d7e_word'].value;
-  _ovl02_table_0248 = Module['_ovl02_table_0248'] = wasmExports['ovl02_table_0248'].value;
-  _planning_bonus_accumulator = Module['_planning_bonus_accumulator'] = wasmExports['planning_bonus_accumulator'].value;
-  _prod_delta_table = Module['_prod_delta_table'] = wasmExports['prod_delta_table'].value;
+  _ovl02_ds_0835_byte = Module['_ovl02_ds_0835_byte'] = wasmExports['ovl02_ds_0835_byte'].value;
+  _ovl02_ds_083e_word = Module['_ovl02_ds_083e_word'] = wasmExports['ovl02_ds_083e_word'].value;
+  _ovl02_ds_0840_word = Module['_ovl02_ds_0840_word'] = wasmExports['ovl02_ds_0840_word'].value;
   _ovl02_ds_0842_word = Module['_ovl02_ds_0842_word'] = wasmExports['ovl02_ds_0842_word'].value;
   _ovl02_ds_0844_word = Module['_ovl02_ds_0844_word'] = wasmExports['ovl02_ds_0844_word'].value;
-  _ovl02_sprite_table_0260 = Module['_ovl02_sprite_table_0260'] = wasmExports['ovl02_sprite_table_0260'].value;
-  _ovl02_ds_a890_byte = Module['_ovl02_ds_a890_byte'] = wasmExports['ovl02_ds_a890_byte'].value;
-  _overflow_table = Module['_overflow_table'] = wasmExports['overflow_table'].value;
-  _cap_table = Module['_cap_table'] = wasmExports['cap_table'].value;
-  _field_fishing_yield = Module['_field_fishing_yield'] = wasmExports['field_fishing_yield'].value;
-  _ovl02_table_8dc8 = Module['_ovl02_table_8dc8'] = wasmExports['ovl02_table_8dc8'].value;
-  _ovl02_table_8e32 = Module['_ovl02_table_8e32'] = wasmExports['ovl02_table_8e32'].value;
-  _profession_cargo_map = Module['_profession_cargo_map'] = wasmExports['profession_cargo_map'].value;
-  _ovl02_table_8e5a = Module['_ovl02_table_8e5a'] = wasmExports['ovl02_table_8e5a'].value;
-  _unit_prod_table = Module['_unit_prod_table'] = wasmExports['unit_prod_table'].value;
-  _ovl02_word_939a = Module['_ovl02_word_939a'] = wasmExports['ovl02_word_939a'].value;
-  _census_threshold = Module['_census_threshold'] = wasmExports['census_threshold'].value;
-  _ovl02_ds_0342_word = Module['_ovl02_ds_0342_word'] = wasmExports['ovl02_ds_0342_word'].value;
-  _ovl02_word_93a2 = Module['_ovl02_word_93a2'] = wasmExports['ovl02_word_93a2'].value;
-  _ovl02_word_93a4 = Module['_ovl02_word_93a4'] = wasmExports['ovl02_word_93a4'].value;
-  _ovl02_word_2e10 = Module['_ovl02_word_2e10'] = wasmExports['ovl02_word_2e10'].value;
-  _ovl02_word_97dc = Module['_ovl02_word_97dc'] = wasmExports['ovl02_word_97dc'].value;
-  _scored_unit_count = Module['_scored_unit_count'] = wasmExports['scored_unit_count'].value;
-  _ovl02_word_2dd0 = Module['_ovl02_word_2dd0'] = wasmExports['ovl02_word_2dd0'].value;
-  _ovl02_word_2de8 = Module['_ovl02_word_2de8'] = wasmExports['ovl02_word_2de8'].value;
-  _production_cache_scratch_a = Module['_production_cache_scratch_a'] = wasmExports['production_cache_scratch_a'].value;
-  _production_cache_scratch_b = Module['_production_cache_scratch_b'] = wasmExports['production_cache_scratch_b'].value;
-  _ovl02_ds_a88b_byte = Module['_ovl02_ds_a88b_byte'] = wasmExports['ovl02_ds_a88b_byte'].value;
-  _ovl02_message_choice = Module['_ovl02_message_choice'] = wasmExports['ovl02_message_choice'].value;
-  _ovl02_ds_033a_byte = Module['_ovl02_ds_033a_byte'] = wasmExports['ovl02_ds_033a_byte'].value;
-  _ovl02_ds_0b9d_byte = Module['_ovl02_ds_0b9d_byte'] = wasmExports['ovl02_ds_0b9d_byte'].value;
-  _ovl02_word_2f5e = Module['_ovl02_word_2f5e'] = wasmExports['ovl02_word_2f5e'].value;
-  _ovl02_byte_0339 = Module['_ovl02_byte_0339'] = wasmExports['ovl02_byte_0339'].value;
-  _ovl02_byte_0337 = Module['_ovl02_byte_0337'] = wasmExports['ovl02_byte_0337'].value;
-  _ovl02_ds_0b9f_byte = Module['_ovl02_ds_0b9f_byte'] = wasmExports['ovl02_ds_0b9f_byte'].value;
-  _ovl02_ds_5382_byte = Module['_ovl02_ds_5382_byte'] = wasmExports['ovl02_ds_5382_byte'].value;
-  _ovl02_ds_5380_byte = Module['_ovl02_ds_5380_byte'] = wasmExports['ovl02_ds_5380_byte'].value;
-  _ovl02_dialog_key_tutorial16 = Module['_ovl02_dialog_key_tutorial16'] = wasmExports['ovl02_dialog_key_tutorial16'].value;
-  _ovl02_timer_8d5a = Module['_ovl02_timer_8d5a'] = wasmExports['ovl02_timer_8d5a'].value;
-  _ovl02_timer_8d5e = Module['_ovl02_timer_8d5e'] = wasmExports['ovl02_timer_8d5e'].value;
-  _ovl02_unit_type_text_ids = Module['_ovl02_unit_type_text_ids'] = wasmExports['ovl02_unit_type_text_ids'].value;
-  _ovl02_message_context_a = Module['_ovl02_message_context_a'] = wasmExports['ovl02_message_context_a'].value;
-  _ovl02_message_context_pending = Module['_ovl02_message_context_pending'] = wasmExports['ovl02_message_context_pending'].value;
-  _ovl02_message_context_b = Module['_ovl02_message_context_b'] = wasmExports['ovl02_message_context_b'].value;
-  _ovl02_purchase_item_name_9cd2 = Module['_ovl02_purchase_item_name_9cd2'] = wasmExports['ovl02_purchase_item_name_9cd2'].value;
-  _ovl02_str_0c01 = Module['_ovl02_str_0c01'] = wasmExports['ovl02_str_0c01'].value;
-  _ovl02_str_0c09 = Module['_ovl02_str_0c09'] = wasmExports['ovl02_str_0c09'].value;
-  _ovl02_str_0c11 = Module['_ovl02_str_0c11'] = wasmExports['ovl02_str_0c11'].value;
-  _ovl02_str_0bdf = Module['_ovl02_str_0bdf'] = wasmExports['ovl02_str_0bdf'].value;
-  _ovl02_str_0bd5 = Module['_ovl02_str_0bd5'] = wasmExports['ovl02_str_0bd5'].value;
-  _ovl02_str_0bee = Module['_ovl02_str_0bee'] = wasmExports['ovl02_str_0bee'].value;
-  _ovl02_str_0be9 = Module['_ovl02_str_0be9'] = wasmExports['ovl02_str_0be9'].value;
-  _ovl02_cra_name_res_2dc0 = Module['_ovl02_cra_name_res_2dc0'] = wasmExports['ovl02_cra_name_res_2dc0'].value;
-  _ovl02_dialog_str_1_9d12 = Module['_ovl02_dialog_str_1_9d12'] = wasmExports['ovl02_dialog_str_1_9d12'].value;
-  _ovl02_str_0bf8 = Module['_ovl02_str_0bf8'] = wasmExports['ovl02_str_0bf8'].value;
-  _ovl02_str_0c1a = Module['_ovl02_str_0c1a'] = wasmExports['ovl02_str_0c1a'].value;
-  _ovl02_str_0c20 = Module['_ovl02_str_0c20'] = wasmExports['ovl02_str_0c20'].value;
-  _ovl02_str_0c29 = Module['_ovl02_str_0c29'] = wasmExports['ovl02_str_0c29'].value;
-  _ovl02_str_0c68 = Module['_ovl02_str_0c68'] = wasmExports['ovl02_str_0c68'].value;
-  _ovl02_str_0c5f = Module['_ovl02_str_0c5f'] = wasmExports['ovl02_str_0c5f'].value;
-  _ovl02_str_0c56 = Module['_ovl02_str_0c56'] = wasmExports['ovl02_str_0c56'].value;
-  _ovl02_str_0c74 = Module['_ovl02_str_0c74'] = wasmExports['ovl02_str_0c74'].value;
-  _ovl02_str_0c31 = Module['_ovl02_str_0c31'] = wasmExports['ovl02_str_0c31'].value;
-  _ovl02_cra_prof_names_8ea2 = Module['_ovl02_cra_prof_names_8ea2'] = wasmExports['ovl02_cra_prof_names_8ea2'].value;
-  _ovl02_str_0c3b = Module['_ovl02_str_0c3b'] = wasmExports['ovl02_str_0c3b'].value;
-  _ovl02_str_0c47 = Module['_ovl02_str_0c47'] = wasmExports['ovl02_str_0c47'].value;
-  _ovl02_str_0c7c = Module['_ovl02_str_0c7c'] = wasmExports['ovl02_str_0c7c'].value;
-  _ovl02_str_0bba = Module['_ovl02_str_0bba'] = wasmExports['ovl02_str_0bba'].value;
-  _ovl02_str_0bc7 = Module['_ovl02_str_0bc7'] = wasmExports['ovl02_str_0bc7'].value;
-  _ovl02_str_0bf6 = Module['_ovl02_str_0bf6'] = wasmExports['ovl02_str_0bf6'].value;
-  _tile_owner_grid_a = Module['_tile_owner_grid_a'] = wasmExports['tile_owner_grid_a'].value;
-  _ovl02_cra_village_8d4c = Module['_ovl02_cra_village_8d4c'] = wasmExports['ovl02_cra_village_8d4c'].value;
-  _ovl02_ds_1f5c_word = Module['_ovl02_ds_1f5c_word'] = wasmExports['ovl02_ds_1f5c_word'].value;
-  _ovl02_str_game_087c = Module['_ovl02_str_game_087c'] = wasmExports['ovl02_str_game_087c'].value;
-  _ovl02_str_indianland_0c82 = Module['_ovl02_str_indianland_0c82'] = wasmExports['ovl02_str_indianland_0c82'].value;
-  _current_colony_row_ptr = Module['_current_colony_row_ptr'] = wasmExports['current_colony_row_ptr'].value;
-  _ovl02_data_0c8d = Module['_ovl02_data_0c8d'] = wasmExports['ovl02_data_0c8d'].value;
-  _ovl02_ds_5387_byte = Module['_ovl02_ds_5387_byte'] = wasmExports['ovl02_ds_5387_byte'].value;
-  _ovl02_data_0c99 = Module['_ovl02_data_0c99'] = wasmExports['ovl02_data_0c99'].value;
-  _ovl02_ds_034e_word = Module['_ovl02_ds_034e_word'] = wasmExports['ovl02_ds_034e_word'].value;
-  _ovl02_build_refresh = Module['_ovl02_build_refresh'] = wasmExports['ovl02_build_refresh'].value;
-  _ovl02_unit_tools_3159 = Module['_ovl02_unit_tools_3159'] = wasmExports['ovl02_unit_tools_3159'].value;
-  _ovl02_ds_035c_word = Module['_ovl02_ds_035c_word'] = wasmExports['ovl02_ds_035c_word'].value;
-  _ovl02_nation_tax_8809 = Module['_ovl02_nation_tax_8809'] = wasmExports['ovl02_nation_tax_8809'].value;
-  _worker_assignment_best_yield = Module['_worker_assignment_best_yield'] = wasmExports['worker_assignment_best_yield'].value;
-  _ovl02_ds_08a0_word = Module['_ovl02_ds_08a0_word'] = wasmExports['ovl02_ds_08a0_word'].value;
+  _ovl02_ds_0890_word = Module['_ovl02_ds_0890_word'] = wasmExports['ovl02_ds_0890_word'].value;
   _ovl02_ds_089e_word = Module['_ovl02_ds_089e_word'] = wasmExports['ovl02_ds_089e_word'].value;
-  _ovl02_profession_name_8ea2 = Module['_ovl02_profession_name_8ea2'] = wasmExports['ovl02_profession_name_8ea2'].value;
-  _ovl02_word_93ae = Module['_ovl02_word_93ae'] = wasmExports['ovl02_word_93ae'].value;
-  _ovl02_profession_fmt_8ea4 = Module['_ovl02_profession_fmt_8ea4'] = wasmExports['ovl02_profession_fmt_8ea4'].value;
-  _ovl02_word_93aa = Module['_ovl02_word_93aa'] = wasmExports['ovl02_word_93aa'].value;
-  _ovl02_word_2e12 = Module['_ovl02_word_2e12'] = wasmExports['ovl02_word_2e12'].value;
-  _ovl02_str_pipe_0ca3 = Module['_ovl02_str_pipe_0ca3'] = wasmExports['ovl02_str_pipe_0ca3'].value;
-  _ovl02_str_plus_0ca8 = Module['_ovl02_str_plus_0ca8'] = wasmExports['ovl02_str_plus_0ca8'].value;
-  _ovl02_str_slash_0cac = Module['_ovl02_str_slash_0cac'] = wasmExports['ovl02_str_slash_0cac'].value;
+  _ovl02_ds_08a0_word = Module['_ovl02_ds_08a0_word'] = wasmExports['ovl02_ds_08a0_word'].value;
+  _ovl02_ds_0b98_word = Module['_ovl02_ds_0b98_word'] = wasmExports['ovl02_ds_0b98_word'].value;
+  _ovl02_ds_0b9a_byte = Module['_ovl02_ds_0b9a_byte'] = wasmExports['ovl02_ds_0b9a_byte'].value;
+  _ovl02_ds_0b9b_byte = Module['_ovl02_ds_0b9b_byte'] = wasmExports['ovl02_ds_0b9b_byte'].value;
+  _ovl02_ds_0b9c_byte = Module['_ovl02_ds_0b9c_byte'] = wasmExports['ovl02_ds_0b9c_byte'].value;
+  _ovl02_ds_0b9d_byte = Module['_ovl02_ds_0b9d_byte'] = wasmExports['ovl02_ds_0b9d_byte'].value;
+  _ovl02_ds_0b9e_byte = Module['_ovl02_ds_0b9e_byte'] = wasmExports['ovl02_ds_0b9e_byte'].value;
+  _ovl02_ds_0b9f_byte = Module['_ovl02_ds_0b9f_byte'] = wasmExports['ovl02_ds_0b9f_byte'].value;
+  _ovl02_ds_0d04_word = Module['_ovl02_ds_0d04_word'] = wasmExports['ovl02_ds_0d04_word'].value;
+  _ovl02_ds_1f5c_word = Module['_ovl02_ds_1f5c_word'] = wasmExports['ovl02_ds_1f5c_word'].value;
   _ovl02_ds_1f66_word = Module['_ovl02_ds_1f66_word'] = wasmExports['ovl02_ds_1f66_word'].value;
   _ovl02_ds_1f68_word = Module['_ovl02_ds_1f68_word'] = wasmExports['ovl02_ds_1f68_word'].value;
-  _ovl02_str_lobotomize_0cae = Module['_ovl02_str_lobotomize_0cae'] = wasmExports['ovl02_str_lobotomize_0cae'].value;
-  _ovl02_ds_8d7c_byte = Module['_ovl02_ds_8d7c_byte'] = wasmExports['ovl02_ds_8d7c_byte'].value;
-  _ovl02_ds_0344_word = Module['_ovl02_ds_0344_word'] = wasmExports['ovl02_ds_0344_word'].value;
-  _ovl02_word_083a = Module['_ovl02_word_083a'] = wasmExports['ovl02_word_083a'].value;
-  _ovl02_word_083c = Module['_ovl02_word_083c'] = wasmExports['ovl02_word_083c'].value;
+  _ovl02_ds_5380_byte = Module['_ovl02_ds_5380_byte'] = wasmExports['ovl02_ds_5380_byte'].value;
+  _ovl02_ds_5382_byte = Module['_ovl02_ds_5382_byte'] = wasmExports['ovl02_ds_5382_byte'].value;
+  _ovl02_ds_5383_byte = Module['_ovl02_ds_5383_byte'] = wasmExports['ovl02_ds_5383_byte'].value;
+  _ovl02_ds_5386_byte = Module['_ovl02_ds_5386_byte'] = wasmExports['ovl02_ds_5386_byte'].value;
+  _ovl02_ds_5387_byte = Module['_ovl02_ds_5387_byte'] = wasmExports['ovl02_ds_5387_byte'].value;
+  _ovl02_ds_53c2_word = Module['_ovl02_ds_53c2_word'] = wasmExports['ovl02_ds_53c2_word'].value;
   _ovl02_ds_8d56_word = Module['_ovl02_ds_8d56_word'] = wasmExports['ovl02_ds_8d56_word'].value;
   _ovl02_ds_8d58_word = Module['_ovl02_ds_8d58_word'] = wasmExports['ovl02_ds_8d58_word'].value;
-  _ovl02_str_custom_0cb9 = Module['_ovl02_str_custom_0cb9'] = wasmExports['ovl02_str_custom_0cb9'].value;
-  _ovl02_table_0242 = Module['_ovl02_table_0242'] = wasmExports['ovl02_table_0242'].value;
-  _ovl02_table_023c = Module['_ovl02_table_023c'] = wasmExports['ovl02_table_023c'].value;
-  _ovl02_ds_0b9b_byte = Module['_ovl02_ds_0b9b_byte'] = wasmExports['ovl02_ds_0b9b_byte'].value;
-  _ovl02_ds_0b9a_byte = Module['_ovl02_ds_0b9a_byte'] = wasmExports['ovl02_ds_0b9a_byte'].value;
-  _ovl02_ds_8d60_word = Module['_ovl02_ds_8d60_word'] = wasmExports['ovl02_ds_8d60_word'].value;
   _ovl02_ds_8d5e_word = Module['_ovl02_ds_8d5e_word'] = wasmExports['ovl02_ds_8d5e_word'].value;
-  _ovl02_ds_0b9e_byte = Module['_ovl02_ds_0b9e_byte'] = wasmExports['ovl02_ds_0b9e_byte'].value;
-  _ovl02_ds_a88a_byte = Module['_ovl02_ds_a88a_byte'] = wasmExports['ovl02_ds_a88a_byte'].value;
-  _ovl02_ds_0338_byte = Module['_ovl02_ds_0338_byte'] = wasmExports['ovl02_ds_0338_byte'].value;
-  _ovl02_ds_0890_word = Module['_ovl02_ds_0890_word'] = wasmExports['ovl02_ds_0890_word'].value;
-  _ovl02_str_0cc0 = Module['_ovl02_str_0cc0'] = wasmExports['ovl02_str_0cc0'].value;
-  _ovl02_str_0cc2 = Module['_ovl02_str_0cc2'] = wasmExports['ovl02_str_0cc2'].value;
-  _ovl02_warehouse_type_names = Module['_ovl02_warehouse_type_names'] = wasmExports['ovl02_warehouse_type_names'].value;
-  _ovl02_str_howmuch1_0cc4 = Module['_ovl02_str_howmuch1_0cc4'] = wasmExports['ovl02_str_howmuch1_0cc4'].value;
-  _ovl02_ds_9cc8_word = Module['_ovl02_ds_9cc8_word'] = wasmExports['ovl02_ds_9cc8_word'].value;
-  _nibble_table_base = Module['_nibble_table_base'] = wasmExports['nibble_table_base'].value;
-  _ovl02_str_howmuch2_0ccd = Module['_ovl02_str_howmuch2_0ccd'] = wasmExports['ovl02_str_howmuch2_0ccd'].value;
-  _ovl02_data_0cd6 = Module['_ovl02_data_0cd6'] = wasmExports['ovl02_data_0cd6'].value;
-  _ovl02_unit_type_names = Module['_ovl02_unit_type_names'] = wasmExports['ovl02_unit_type_names'].value;
-  _ovl02_str_howmuch3_0ce4 = Module['_ovl02_str_howmuch3_0ce4'] = wasmExports['ovl02_str_howmuch3_0ce4'].value;
-  _ovl02_unit_order_314c = Module['_ovl02_unit_order_314c'] = wasmExports['ovl02_unit_order_314c'].value;
-  _ovl02_str_colonyunit_0ced = Module['_ovl02_str_colonyunit_0ced'] = wasmExports['ovl02_str_colonyunit_0ced'].value;
-  _ovl02_str_shipoptions_0cf8 = Module['_ovl02_str_shipoptions_0cf8'] = wasmExports['ovl02_str_shipoptions_0cf8'].value;
-  _colony_iteration_cursor = Module['_colony_iteration_cursor'] = wasmExports['colony_iteration_cursor'].value;
-  _ovl02_ds_a88c_byte = Module['_ovl02_ds_a88c_byte'] = wasmExports['ovl02_ds_a88c_byte'].value;
-  _ovl02_ds_a88f_byte = Module['_ovl02_ds_a88f_byte'] = wasmExports['ovl02_ds_a88f_byte'].value;
-  _ovl02_ds_a88d_byte = Module['_ovl02_ds_a88d_byte'] = wasmExports['ovl02_ds_a88d_byte'].value;
-  _ovl02_ds_0d04_word = Module['_ovl02_ds_0d04_word'] = wasmExports['ovl02_ds_0d04_word'].value;
-  _ovl02_word_033e = Module['_ovl02_word_033e'] = wasmExports['ovl02_word_033e'].value;
-  _ovl02_ds_a88e_byte = Module['_ovl02_ds_a88e_byte'] = wasmExports['ovl02_ds_a88e_byte'].value;
-  _ovl02_str_colonyunit_0d06 = Module['_ovl02_str_colonyunit_0d06'] = wasmExports['ovl02_str_colonyunit_0d06'].value;
-  _ovl02_str_unitoptions_0d11 = Module['_ovl02_str_unitoptions_0d11'] = wasmExports['ovl02_str_unitoptions_0d11'].value;
-  _census_flag_c = Module['_census_flag_c'] = wasmExports['census_flag_c'].value;
-  _ovl02_word_93a8 = Module['_ovl02_word_93a8'] = wasmExports['ovl02_word_93a8'].value;
-  _ovl02_str_separator_0d1d = Module['_ovl02_str_separator_0d1d'] = wasmExports['ovl02_str_separator_0d1d'].value;
-  _ovl02_word_2eb8 = Module['_ovl02_word_2eb8'] = wasmExports['ovl02_word_2eb8'].value;
-  _ovl02_word_97e0 = Module['_ovl02_word_97e0'] = wasmExports['ovl02_word_97e0'].value;
-  _ovl02_word_93a6 = Module['_ovl02_word_93a6'] = wasmExports['ovl02_word_93a6'].value;
-  _current_colony = Module['_current_colony'] = wasmExports['current_colony'].value;
-  _ovl02_nation_field_5a_8862 = Module['_ovl02_nation_field_5a_8862'] = wasmExports['ovl02_nation_field_5a_8862'].value;
+  _ovl02_ds_8d60_word = Module['_ovl02_ds_8d60_word'] = wasmExports['ovl02_ds_8d60_word'].value;
+  _ovl02_ds_8d7c_byte = Module['_ovl02_ds_8d7c_byte'] = wasmExports['ovl02_ds_8d7c_byte'].value;
+  _ovl02_ds_8d7e_byte = Module['_ovl02_ds_8d7e_byte'] = wasmExports['ovl02_ds_8d7e_byte'].value;
+  _ovl02_ds_8d7e_word = Module['_ovl02_ds_8d7e_word'] = wasmExports['ovl02_ds_8d7e_word'].value;
   _ovl02_ds_9cb0_word = Module['_ovl02_ds_9cb0_word'] = wasmExports['ovl02_ds_9cb0_word'].value;
   _ovl02_ds_9cb2_word = Module['_ovl02_ds_9cb2_word'] = wasmExports['ovl02_ds_9cb2_word'].value;
   _ovl02_ds_9cb4_word = Module['_ovl02_ds_9cb4_word'] = wasmExports['ovl02_ds_9cb4_word'].value;
   _ovl02_ds_9cb6_word = Module['_ovl02_ds_9cb6_word'] = wasmExports['ovl02_ds_9cb6_word'].value;
-  _ovl02_str_buyme1_0d22 = Module['_ovl02_str_buyme1_0d22'] = wasmExports['ovl02_str_buyme1_0d22'].value;
+  _ovl02_ds_9cc8_word = Module['_ovl02_ds_9cc8_word'] = wasmExports['ovl02_ds_9cc8_word'].value;
+  _ovl02_ds_a88a_byte = Module['_ovl02_ds_a88a_byte'] = wasmExports['ovl02_ds_a88a_byte'].value;
+  _ovl02_ds_a88b_byte = Module['_ovl02_ds_a88b_byte'] = wasmExports['ovl02_ds_a88b_byte'].value;
+  _ovl02_ds_a88c_byte = Module['_ovl02_ds_a88c_byte'] = wasmExports['ovl02_ds_a88c_byte'].value;
+  _ovl02_ds_a88d_byte = Module['_ovl02_ds_a88d_byte'] = wasmExports['ovl02_ds_a88d_byte'].value;
+  _ovl02_ds_a88e_byte = Module['_ovl02_ds_a88e_byte'] = wasmExports['ovl02_ds_a88e_byte'].value;
+  _ovl02_ds_a88f_byte = Module['_ovl02_ds_a88f_byte'] = wasmExports['ovl02_ds_a88f_byte'].value;
+  _ovl02_ds_a890_byte = Module['_ovl02_ds_a890_byte'] = wasmExports['ovl02_ds_a890_byte'].value;
+  _ovl02_message_choice = Module['_ovl02_message_choice'] = wasmExports['ovl02_message_choice'].value;
+  _ovl02_message_context_a = Module['_ovl02_message_context_a'] = wasmExports['ovl02_message_context_a'].value;
+  _ovl02_message_context_b = Module['_ovl02_message_context_b'] = wasmExports['ovl02_message_context_b'].value;
+  _ovl02_message_context_pending = Module['_ovl02_message_context_pending'] = wasmExports['ovl02_message_context_pending'].value;
+  _ovl02_nation_field_5a_8862 = Module['_ovl02_nation_field_5a_8862'] = wasmExports['ovl02_nation_field_5a_8862'].value;
+  _ovl02_nation_tax_8809 = Module['_ovl02_nation_tax_8809'] = wasmExports['ovl02_nation_tax_8809'].value;
+  _ovl02_notice_text_ids = Module['_ovl02_notice_text_ids'] = wasmExports['ovl02_notice_text_ids'].value;
+  _ovl02_panel_mode = Module['_ovl02_panel_mode'] = wasmExports['ovl02_panel_mode'].value;
+  _ovl02_player_control_543f = Module['_ovl02_player_control_543f'] = wasmExports['ovl02_player_control_543f'].value;
+  _ovl02_profession_fmt_8ea4 = Module['_ovl02_profession_fmt_8ea4'] = wasmExports['ovl02_profession_fmt_8ea4'].value;
+  _ovl02_profession_name_8ea2 = Module['_ovl02_profession_name_8ea2'] = wasmExports['ovl02_profession_name_8ea2'].value;
+  _ovl02_purchase_item_name_9cd2 = Module['_ovl02_purchase_item_name_9cd2'] = wasmExports['ovl02_purchase_item_name_9cd2'].value;
+  _ovl02_season_text_ids = Module['_ovl02_season_text_ids'] = wasmExports['ovl02_season_text_ids'].value;
+  _ovl02_selected_colony_offset = Module['_ovl02_selected_colony_offset'] = wasmExports['ovl02_selected_colony_offset'].value;
+  _ovl02_sprite_table_0260 = Module['_ovl02_sprite_table_0260'] = wasmExports['ovl02_sprite_table_0260'].value;
+  _ovl02_str_0bba = Module['_ovl02_str_0bba'] = wasmExports['ovl02_str_0bba'].value;
+  _ovl02_str_0bc7 = Module['_ovl02_str_0bc7'] = wasmExports['ovl02_str_0bc7'].value;
+  _ovl02_str_0bd5 = Module['_ovl02_str_0bd5'] = wasmExports['ovl02_str_0bd5'].value;
+  _ovl02_str_0bdf = Module['_ovl02_str_0bdf'] = wasmExports['ovl02_str_0bdf'].value;
+  _ovl02_str_0be9 = Module['_ovl02_str_0be9'] = wasmExports['ovl02_str_0be9'].value;
+  _ovl02_str_0bee = Module['_ovl02_str_0bee'] = wasmExports['ovl02_str_0bee'].value;
+  _ovl02_str_0bf6 = Module['_ovl02_str_0bf6'] = wasmExports['ovl02_str_0bf6'].value;
+  _ovl02_str_0bf8 = Module['_ovl02_str_0bf8'] = wasmExports['ovl02_str_0bf8'].value;
+  _ovl02_str_0c01 = Module['_ovl02_str_0c01'] = wasmExports['ovl02_str_0c01'].value;
+  _ovl02_str_0c09 = Module['_ovl02_str_0c09'] = wasmExports['ovl02_str_0c09'].value;
+  _ovl02_str_0c11 = Module['_ovl02_str_0c11'] = wasmExports['ovl02_str_0c11'].value;
+  _ovl02_str_0c1a = Module['_ovl02_str_0c1a'] = wasmExports['ovl02_str_0c1a'].value;
+  _ovl02_str_0c20 = Module['_ovl02_str_0c20'] = wasmExports['ovl02_str_0c20'].value;
+  _ovl02_str_0c29 = Module['_ovl02_str_0c29'] = wasmExports['ovl02_str_0c29'].value;
+  _ovl02_str_0c31 = Module['_ovl02_str_0c31'] = wasmExports['ovl02_str_0c31'].value;
+  _ovl02_str_0c3b = Module['_ovl02_str_0c3b'] = wasmExports['ovl02_str_0c3b'].value;
+  _ovl02_str_0c47 = Module['_ovl02_str_0c47'] = wasmExports['ovl02_str_0c47'].value;
+  _ovl02_str_0c56 = Module['_ovl02_str_0c56'] = wasmExports['ovl02_str_0c56'].value;
+  _ovl02_str_0c5f = Module['_ovl02_str_0c5f'] = wasmExports['ovl02_str_0c5f'].value;
+  _ovl02_str_0c68 = Module['_ovl02_str_0c68'] = wasmExports['ovl02_str_0c68'].value;
+  _ovl02_str_0c74 = Module['_ovl02_str_0c74'] = wasmExports['ovl02_str_0c74'].value;
+  _ovl02_str_0c7c = Module['_ovl02_str_0c7c'] = wasmExports['ovl02_str_0c7c'].value;
+  _ovl02_str_0cc0 = Module['_ovl02_str_0cc0'] = wasmExports['ovl02_str_0cc0'].value;
+  _ovl02_str_0cc2 = Module['_ovl02_str_0cc2'] = wasmExports['ovl02_str_0cc2'].value;
   _ovl02_str_buyme0_0d29 = Module['_ovl02_str_buyme0_0d29'] = wasmExports['ovl02_str_buyme0_0d29'].value;
-  _ovl02_ds_0b9c_byte = Module['_ovl02_ds_0b9c_byte'] = wasmExports['ovl02_ds_0b9c_byte'].value;
+  _ovl02_str_buyme1_0d22 = Module['_ovl02_str_buyme1_0d22'] = wasmExports['ovl02_str_buyme1_0d22'].value;
+  _ovl02_str_colonyunit_0ced = Module['_ovl02_str_colonyunit_0ced'] = wasmExports['ovl02_str_colonyunit_0ced'].value;
+  _ovl02_str_colonyunit_0d06 = Module['_ovl02_str_colonyunit_0d06'] = wasmExports['ovl02_str_colonyunit_0d06'].value;
+  _ovl02_str_custom_0cb9 = Module['_ovl02_str_custom_0cb9'] = wasmExports['ovl02_str_custom_0cb9'].value;
+  _ovl02_str_game_087c = Module['_ovl02_str_game_087c'] = wasmExports['ovl02_str_game_087c'].value;
+  _ovl02_str_howmuch1_0cc4 = Module['_ovl02_str_howmuch1_0cc4'] = wasmExports['ovl02_str_howmuch1_0cc4'].value;
+  _ovl02_str_howmuch2_0ccd = Module['_ovl02_str_howmuch2_0ccd'] = wasmExports['ovl02_str_howmuch2_0ccd'].value;
+  _ovl02_str_howmuch3_0ce4 = Module['_ovl02_str_howmuch3_0ce4'] = wasmExports['ovl02_str_howmuch3_0ce4'].value;
+  _ovl02_str_indianland_0c82 = Module['_ovl02_str_indianland_0c82'] = wasmExports['ovl02_str_indianland_0c82'].value;
+  _ovl02_str_lobotomize_0cae = Module['_ovl02_str_lobotomize_0cae'] = wasmExports['ovl02_str_lobotomize_0cae'].value;
+  _ovl02_str_pipe_0ca3 = Module['_ovl02_str_pipe_0ca3'] = wasmExports['ovl02_str_pipe_0ca3'].value;
+  _ovl02_str_plus_0ca8 = Module['_ovl02_str_plus_0ca8'] = wasmExports['ovl02_str_plus_0ca8'].value;
   _ovl02_str_renamecolony_0d30 = Module['_ovl02_str_renamecolony_0d30'] = wasmExports['ovl02_str_renamecolony_0d30'].value;
-  _ovl02_data_9820 = Module['_ovl02_data_9820'] = wasmExports['ovl02_data_9820'].value;
-  _ovl02_byte_5384 = Module['_ovl02_byte_5384'] = wasmExports['ovl02_byte_5384'].value;
-  _current_colony_flag_id = Module['_current_colony_flag_id'] = wasmExports['current_colony_flag_id'].value;
-  _ovl02_ds_5383_byte = Module['_ovl02_ds_5383_byte'] = wasmExports['ovl02_ds_5383_byte'].value;
-  _ovl02_action_treasury_bytes = Module['_ovl02_action_treasury_bytes'] = wasmExports['ovl02_action_treasury_bytes'].value;
-  _ovl02_ds_034a_word = Module['_ovl02_ds_034a_word'] = wasmExports['ovl02_ds_034a_word'].value;
-  _ovl02_ds_5386_byte = Module['_ovl02_ds_5386_byte'] = wasmExports['ovl02_ds_5386_byte'].value;
+  _ovl02_str_separator_0d1d = Module['_ovl02_str_separator_0d1d'] = wasmExports['ovl02_str_separator_0d1d'].value;
+  _ovl02_str_shipoptions_0cf8 = Module['_ovl02_str_shipoptions_0cf8'] = wasmExports['ovl02_str_shipoptions_0cf8'].value;
+  _ovl02_str_slash_0cac = Module['_ovl02_str_slash_0cac'] = wasmExports['ovl02_str_slash_0cac'].value;
+  _ovl02_str_unitoptions_0d11 = Module['_ovl02_str_unitoptions_0d11'] = wasmExports['ovl02_str_unitoptions_0d11'].value;
+  _ovl02_table_0224 = Module['_ovl02_table_0224'] = wasmExports['ovl02_table_0224'].value;
+  _ovl02_table_022a = Module['_ovl02_table_022a'] = wasmExports['ovl02_table_022a'].value;
+  _ovl02_table_0230 = Module['_ovl02_table_0230'] = wasmExports['ovl02_table_0230'].value;
+  _ovl02_table_0236 = Module['_ovl02_table_0236'] = wasmExports['ovl02_table_0236'].value;
+  _ovl02_table_023c = Module['_ovl02_table_023c'] = wasmExports['ovl02_table_023c'].value;
+  _ovl02_table_0242 = Module['_ovl02_table_0242'] = wasmExports['ovl02_table_0242'].value;
+  _ovl02_table_0248 = Module['_ovl02_table_0248'] = wasmExports['ovl02_table_0248'].value;
+  _ovl02_table_8d62 = Module['_ovl02_table_8d62'] = wasmExports['ovl02_table_8d62'].value;
+  _ovl02_table_8dc8 = Module['_ovl02_table_8dc8'] = wasmExports['ovl02_table_8dc8'].value;
+  _ovl02_table_8e32 = Module['_ovl02_table_8e32'] = wasmExports['ovl02_table_8e32'].value;
+  _ovl02_table_8e5a = Module['_ovl02_table_8e5a'] = wasmExports['ovl02_table_8e5a'].value;
+  _ovl02_table_8ea6 = Module['_ovl02_table_8ea6'] = wasmExports['ovl02_table_8ea6'].value;
+  _ovl02_table_8f82 = Module['_ovl02_table_8f82'] = wasmExports['ovl02_table_8f82'].value;
+  _ovl02_table_8f87 = Module['_ovl02_table_8f87'] = wasmExports['ovl02_table_8f87'].value;
+  _ovl02_table_8f88 = Module['_ovl02_table_8f88'] = wasmExports['ovl02_table_8f88'].value;
   _ovl02_terrain_owner_2f7b = Module['_ovl02_terrain_owner_2f7b'] = wasmExports['ovl02_terrain_owner_2f7b'].value;
-  _ovl02_data_0d3d = Module['_ovl02_data_0d3d'] = wasmExports['ovl02_data_0d3d'].value;
-  _ovl02_data_0d47 = Module['_ovl02_data_0d47'] = wasmExports['ovl02_data_0d47'].value;
-  _ovl02_ds_53c2_word = Module['_ovl02_ds_53c2_word'] = wasmExports['ovl02_ds_53c2_word'].value;
-  _ovl02_ds_0348_word = Module['_ovl02_ds_0348_word'] = wasmExports['ovl02_ds_0348_word'].value;
-  _census_unit_type_counts = Module['_census_unit_type_counts'] = wasmExports['census_unit_type_counts'].value;
-  _census_owned_colonies = Module['_census_owned_colonies'] = wasmExports['census_owned_colonies'].value;
-  _Player = Module['_Player'] = wasmExports['Player'].value;
-  _Nation = Module['_Nation'] = wasmExports['Nation'].value;
-  _UnitTypeProps = Module['_UnitTypeProps'] = wasmExports['UnitTypeProps'].value;
-  _cargo_price_bytes = Module['_cargo_price_bytes'] = wasmExports['cargo_price_bytes'].value;
-  _Colony = Module['_Colony'] = wasmExports['Colony'].value;
-  _resource_work_tally = Module['_resource_work_tally'] = wasmExports['resource_work_tally'].value;
-  _debug_reveal = Module['_debug_reveal'] = wasmExports['debug_reveal'].value;
-  _royal_force_counts = Module['_royal_force_counts'] = wasmExports['royal_force_counts'].value;
-  _ovl03_independence_pending = Module['_ovl03_independence_pending'] = wasmExports['ovl03_independence_pending'].value;
-  _census_colony_population_clamped = Module['_census_colony_population_clamped'] = wasmExports['census_colony_population_clamped'].value;
-  _independence_ally = Module['_independence_ally'] = wasmExports['independence_ally'].value;
-  _census_colonist_count = Module['_census_colonist_count'] = wasmExports['census_colonist_count'].value;
+  _ovl02_tile_grid_8d9e = Module['_ovl02_tile_grid_8d9e'] = wasmExports['ovl02_tile_grid_8d9e'].value;
+  _ovl02_tile_grid_8df0 = Module['_ovl02_tile_grid_8df0'] = wasmExports['ovl02_tile_grid_8df0'].value;
+  _ovl02_timer_8d5a = Module['_ovl02_timer_8d5a'] = wasmExports['ovl02_timer_8d5a'].value;
+  _ovl02_timer_8d5e = Module['_ovl02_timer_8d5e'] = wasmExports['ovl02_timer_8d5e'].value;
+  _ovl02_unit_order_314c = Module['_ovl02_unit_order_314c'] = wasmExports['ovl02_unit_order_314c'].value;
+  _ovl02_unit_owner_flags_3147 = Module['_ovl02_unit_owner_flags_3147'] = wasmExports['ovl02_unit_owner_flags_3147'].value;
+  _ovl02_unit_tools_3159 = Module['_ovl02_unit_tools_3159'] = wasmExports['ovl02_unit_tools_3159'].value;
+  _ovl02_unit_type_names = Module['_ovl02_unit_type_names'] = wasmExports['ovl02_unit_type_names'].value;
+  _ovl02_unit_type_text_ids = Module['_ovl02_unit_type_text_ids'] = wasmExports['ovl02_unit_type_text_ids'].value;
+  _ovl02_warehouse_type_names = Module['_ovl02_warehouse_type_names'] = wasmExports['ovl02_warehouse_type_names'].value;
+  _ovl02_word_033e = Module['_ovl02_word_033e'] = wasmExports['ovl02_word_033e'].value;
+  _ovl02_word_083a = Module['_ovl02_word_083a'] = wasmExports['ovl02_word_083a'].value;
+  _ovl02_word_083c = Module['_ovl02_word_083c'] = wasmExports['ovl02_word_083c'].value;
+  _ovl02_word_089e = Module['_ovl02_word_089e'] = wasmExports['ovl02_word_089e'].value;
+  _ovl02_word_08a0 = Module['_ovl02_word_08a0'] = wasmExports['ovl02_word_08a0'].value;
+  _ovl02_word_2da8 = Module['_ovl02_word_2da8'] = wasmExports['ovl02_word_2da8'].value;
+  _ovl02_word_2daa = Module['_ovl02_word_2daa'] = wasmExports['ovl02_word_2daa'].value;
+  _ovl02_word_2dac = Module['_ovl02_word_2dac'] = wasmExports['ovl02_word_2dac'].value;
+  _ovl02_word_2dae = Module['_ovl02_word_2dae'] = wasmExports['ovl02_word_2dae'].value;
+  _ovl02_word_2db4 = Module['_ovl02_word_2db4'] = wasmExports['ovl02_word_2db4'].value;
+  _ovl02_word_2db6 = Module['_ovl02_word_2db6'] = wasmExports['ovl02_word_2db6'].value;
+  _ovl02_word_2dd0 = Module['_ovl02_word_2dd0'] = wasmExports['ovl02_word_2dd0'].value;
+  _ovl02_word_2de8 = Module['_ovl02_word_2de8'] = wasmExports['ovl02_word_2de8'].value;
+  _ovl02_word_2df8 = Module['_ovl02_word_2df8'] = wasmExports['ovl02_word_2df8'].value;
+  _ovl02_word_2e0a = Module['_ovl02_word_2e0a'] = wasmExports['ovl02_word_2e0a'].value;
+  _ovl02_word_2e10 = Module['_ovl02_word_2e10'] = wasmExports['ovl02_word_2e10'].value;
+  _ovl02_word_2e12 = Module['_ovl02_word_2e12'] = wasmExports['ovl02_word_2e12'].value;
+  _ovl02_word_2e2e = Module['_ovl02_word_2e2e'] = wasmExports['ovl02_word_2e2e'].value;
+  _ovl02_word_2e38 = Module['_ovl02_word_2e38'] = wasmExports['ovl02_word_2e38'].value;
+  _ovl02_word_2e60 = Module['_ovl02_word_2e60'] = wasmExports['ovl02_word_2e60'].value;
+  _ovl02_word_2eae = Module['_ovl02_word_2eae'] = wasmExports['ovl02_word_2eae'].value;
+  _ovl02_word_2eb0 = Module['_ovl02_word_2eb0'] = wasmExports['ovl02_word_2eb0'].value;
+  _ovl02_word_2eb8 = Module['_ovl02_word_2eb8'] = wasmExports['ovl02_word_2eb8'].value;
+  _ovl02_word_2f5e = Module['_ovl02_word_2f5e'] = wasmExports['ovl02_word_2f5e'].value;
+  _ovl02_word_839e = Module['_ovl02_word_839e'] = wasmExports['ovl02_word_839e'].value;
+  _ovl02_word_83a0 = Module['_ovl02_word_83a0'] = wasmExports['ovl02_word_83a0'].value;
+  _ovl02_word_83a2 = Module['_ovl02_word_83a2'] = wasmExports['ovl02_word_83a2'].value;
+  _ovl02_word_83a4 = Module['_ovl02_word_83a4'] = wasmExports['ovl02_word_83a4'].value;
+  _ovl02_word_939a = Module['_ovl02_word_939a'] = wasmExports['ovl02_word_939a'].value;
+  _ovl02_word_93a0 = Module['_ovl02_word_93a0'] = wasmExports['ovl02_word_93a0'].value;
+  _ovl02_word_93a2 = Module['_ovl02_word_93a2'] = wasmExports['ovl02_word_93a2'].value;
+  _ovl02_word_93a4 = Module['_ovl02_word_93a4'] = wasmExports['ovl02_word_93a4'].value;
+  _ovl02_word_93a6 = Module['_ovl02_word_93a6'] = wasmExports['ovl02_word_93a6'].value;
+  _ovl02_word_93a8 = Module['_ovl02_word_93a8'] = wasmExports['ovl02_word_93a8'].value;
+  _ovl02_word_93aa = Module['_ovl02_word_93aa'] = wasmExports['ovl02_word_93aa'].value;
+  _ovl02_word_93ae = Module['_ovl02_word_93ae'] = wasmExports['ovl02_word_93ae'].value;
+  _ovl02_word_97dc = Module['_ovl02_word_97dc'] = wasmExports['ovl02_word_97dc'].value;
+  _ovl02_word_97e0 = Module['_ovl02_word_97e0'] = wasmExports['ovl02_word_97e0'].value;
+  _ovl02_wt_table_5236 = Module['_ovl02_wt_table_5236'] = wasmExports['ovl02_wt_table_5236'].value;
   _ovl03_endgame_active = Module['_ovl03_endgame_active'] = wasmExports['ovl03_endgame_active'].value;
-  _current_nation = Module['_current_nation'] = wasmExports['current_nation'].value;
-  _nation_display_words = Module['_nation_display_words'] = wasmExports['nation_display_words'].value;
-  _census_total_attack_words = Module['_census_total_attack_words'] = wasmExports['census_total_attack_words'].value;
-  _census_active_attack_strength = Module['_census_active_attack_strength'] = wasmExports['census_active_attack_strength'].value;
-  _nation_peace_timer = Module['_nation_peace_timer'] = wasmExports['nation_peace_timer'].value;
-  _rebel_percent_global = Module['_rebel_percent_global'] = wasmExports['rebel_percent_global'].value;
-  _ovl05_report_bg_prefix = Module['_ovl05_report_bg_prefix'] = wasmExports['ovl05_report_bg_prefix'].value;
-  _report_surface_offset = Module['_report_surface_offset'] = wasmExports['report_surface_offset'].value;
-  _report_surface_segment = Module['_report_surface_segment'] = wasmExports['report_surface_segment'].value;
-  _palette_mode = Module['_palette_mode'] = wasmExports['palette_mode'].value;
-  _ovl05_str_close_button = Module['_ovl05_str_close_button'] = wasmExports['ovl05_str_close_button'].value;
-  _ovl05_str_indian_title = Module['_ovl05_str_indian_title'] = wasmExports['ovl05_str_indian_title'].value;
-  _ovl05_sprite_table_offset = Module['_ovl05_sprite_table_offset'] = wasmExports['ovl05_sprite_table_offset'].value;
-  _ovl05_sprite_table_segment = Module['_ovl05_sprite_table_segment'] = wasmExports['ovl05_sprite_table_segment'].value;
-  _ovl05_nation_colors = Module['_ovl05_nation_colors'] = wasmExports['ovl05_nation_colors'].value;
-  _ovl05_str_tribe_defeated = Module['_ovl05_str_tribe_defeated'] = wasmExports['ovl05_str_tribe_defeated'].value;
-  _native_flags_by_offset = Module['_native_flags_by_offset'] = wasmExports['native_flags_by_offset'].value;
-  _tribe_title_ids = Module['_tribe_title_ids'] = wasmExports['tribe_title_ids'].value;
-  _native_tech_level_by_offset = Module['_native_tech_level_by_offset'] = wasmExports['native_tech_level_by_offset'].value;
-  _tribe_count = Module['_tribe_count'] = wasmExports['tribe_count'].value;
-  _ovl05_village_owner_by_offset = Module['_ovl05_village_owner_by_offset'] = wasmExports['ovl05_village_owner_by_offset'].value;
-  _ovl05_village_row_ptr = Module['_ovl05_village_row_ptr'] = wasmExports['ovl05_village_row_ptr'].value;
-  _ovl05_unit_owner_by_offset = Module['_ovl05_unit_owner_by_offset'] = wasmExports['ovl05_unit_owner_by_offset'].value;
-  _ovl05_unit_type_by_offset = Module['_ovl05_unit_type_by_offset'] = wasmExports['ovl05_unit_type_by_offset'].value;
-  _tribe_singular_ids = Module['_tribe_singular_ids'] = wasmExports['tribe_singular_ids'].value;
-  _tribe_plural_ids = Module['_tribe_plural_ids'] = wasmExports['tribe_plural_ids'].value;
-  _ovl05_str_mission_singular = Module['_ovl05_str_mission_singular'] = wasmExports['ovl05_str_mission_singular'].value;
-  _ovl05_str_mission_plural = Module['_ovl05_str_mission_plural'] = wasmExports['ovl05_str_mission_plural'].value;
-  _ovl05_str_braves_label = Module['_ovl05_str_braves_label'] = wasmExports['ovl05_str_braves_label'].value;
-  _ovl05_str_alarm_label = Module['_ovl05_str_alarm_label'] = wasmExports['ovl05_str_alarm_label'].value;
-  _ovl05_str_religious_title = Module['_ovl05_str_religious_title'] = wasmExports['ovl05_str_religious_title'].value;
-  _ovl05_nation_stats = Module['_ovl05_nation_stats'] = wasmExports['ovl05_nation_stats'].value;
-  _ovl05_game_flags_hi = Module['_ovl05_game_flags_hi'] = wasmExports['ovl05_game_flags_hi'].value;
-  _report_population_count_format = Module['_report_population_count_format'] = wasmExports['report_population_count_format'].value;
-  _ovl05_str_congress_title = Module['_ovl05_str_congress_title'] = wasmExports['ovl05_str_congress_title'].value;
-  _ovl05_game_flags_lo = Module['_ovl05_game_flags_lo'] = wasmExports['ovl05_game_flags_lo'].value;
-  _ovl05_str_currently_electing = Module['_ovl05_str_currently_electing'] = wasmExports['ovl05_str_currently_electing'].value;
-  _father_names_by_offset = Module['_father_names_by_offset'] = wasmExports['father_names_by_offset'].value;
+  _ovl03_independence_pending = Module['_ovl03_independence_pending'] = wasmExports['ovl03_independence_pending'].value;
+  _ovl05_bar_color_bg = Module['_ovl05_bar_color_bg'] = wasmExports['ovl05_bar_color_bg'].value;
+  _ovl05_cargo_name_ids = Module['_ovl05_cargo_name_ids'] = wasmExports['ovl05_cargo_name_ids'].value;
+  _ovl05_colony_bells_production = Module['_ovl05_colony_bells_production'] = wasmExports['ovl05_colony_bells_production'].value;
   _ovl05_congress_nation = Module['_ovl05_congress_nation'] = wasmExports['ovl05_congress_nation'].value;
-  _ovl05_str_rebellion_header = Module['_ovl05_str_rebellion_header'] = wasmExports['ovl05_str_rebellion_header'].value;
-  _ovl05_str_of_2dee = Module['_ovl05_str_of_2dee'] = wasmExports['ovl05_str_of_2dee'].value;
-  _ovl05_nation_colonist_count = Module['_ovl05_nation_colonist_count'] = wasmExports['ovl05_nation_colonist_count'].value;
-  _ovl05_rebel_pct_global = Module['_ovl05_rebel_pct_global'] = wasmExports['ovl05_rebel_pct_global'].value;
-  _display_lookup_b_primary = Module['_display_lookup_b_primary'] = wasmExports['display_lookup_b_primary'].value;
-  _ovl05_str_sentiment_label = Module['_ovl05_str_sentiment_label'] = wasmExports['ovl05_str_sentiment_label'].value;
-  _display_lookup_b_secondary = Module['_display_lookup_b_secondary'] = wasmExports['display_lookup_b_secondary'].value;
-  _ovl05_ref_forces = Module['_ovl05_ref_forces'] = wasmExports['ovl05_ref_forces'].value;
-  _ovl05_continental_forces = Module['_ovl05_continental_forces'] = wasmExports['ovl05_continental_forces'].value;
-  _ovl05_str_ref_title = Module['_ovl05_str_ref_title'] = wasmExports['ovl05_str_ref_title'].value;
-  _ovl05_sprite_ref_regular = Module['_ovl05_sprite_ref_regular'] = wasmExports['ovl05_sprite_ref_regular'].value;
-  _ovl05_sprite_ref_cavalry = Module['_ovl05_sprite_ref_cavalry'] = wasmExports['ovl05_sprite_ref_cavalry'].value;
-  _ovl05_sprite_artillery = Module['_ovl05_sprite_artillery'] = wasmExports['ovl05_sprite_artillery'].value;
-  _ovl05_sprite_man_o_war = Module['_ovl05_sprite_man_o_war'] = wasmExports['ovl05_sprite_man_o_war'].value;
-  _ovl05_scrollbar_flag_0070 = Module['_ovl05_scrollbar_flag_0070'] = wasmExports['ovl05_scrollbar_flag_0070'].value;
-  _ovl05_str_continental_title = Module['_ovl05_str_continental_title'] = wasmExports['ovl05_str_continental_title'].value;
-  _ovl05_sprite_cont_army = Module['_ovl05_sprite_cont_army'] = wasmExports['ovl05_sprite_cont_army'].value;
-  _ovl05_sprite_cont_cavalry = Module['_ovl05_sprite_cont_cavalry'] = wasmExports['ovl05_sprite_cont_cavalry'].value;
-  _ovl05_str_fathers_title = Module['_ovl05_str_fathers_title'] = wasmExports['ovl05_str_fathers_title'].value;
-  _ovl05_input_cancel_flag = Module['_ovl05_input_cancel_flag'] = wasmExports['ovl05_input_cancel_flag'].value;
   _ovl05_congress_skip_flag = Module['_ovl05_congress_skip_flag'] = wasmExports['ovl05_congress_skip_flag'].value;
-  _ovl05_unit_x_by_offset = Module['_ovl05_unit_x_by_offset'] = wasmExports['ovl05_unit_x_by_offset'].value;
-  _ovl05_unit_y_by_offset = Module['_ovl05_unit_y_by_offset'] = wasmExports['ovl05_unit_y_by_offset'].value;
-  _ovl05_str_labor_title = Module['_ovl05_str_labor_title'] = wasmExports['ovl05_str_labor_title'].value;
-  _profession_names_by_offset = Module['_profession_names_by_offset'] = wasmExports['profession_names_by_offset'].value;
-  _ovl05_labor_summary_ids = Module['_ovl05_labor_summary_ids'] = wasmExports['ovl05_labor_summary_ids'].value;
-  _ovl05_str_labor_subtitle = Module['_ovl05_str_labor_subtitle'] = wasmExports['ovl05_str_labor_subtitle'].value;
+  _ovl05_continental_forces = Module['_ovl05_continental_forces'] = wasmExports['ovl05_continental_forces'].value;
+  _ovl05_currency_suffix = Module['_ovl05_currency_suffix'] = wasmExports['ovl05_currency_suffix'].value;
+  _ovl05_debug_reveal = Module['_ovl05_debug_reveal'] = wasmExports['ovl05_debug_reveal'].value;
+  _ovl05_difficulty_name_ids = Module['_ovl05_difficulty_name_ids'] = wasmExports['ovl05_difficulty_name_ids'].value;
+  _ovl05_exploits_section = Module['_ovl05_exploits_section'] = wasmExports['ovl05_exploits_section'].value;
   _ovl05_font_89e_offset = Module['_ovl05_font_89e_offset'] = wasmExports['ovl05_font_89e_offset'].value;
   _ovl05_font_89e_segment = Module['_ovl05_font_89e_segment'] = wasmExports['ovl05_font_89e_segment'].value;
-  _ovl05_str_trade_title = Module['_ovl05_str_trade_title'] = wasmExports['ovl05_str_trade_title'].value;
-  _ovl05_str_trade_stock_subtitle = Module['_ovl05_str_trade_stock_subtitle'] = wasmExports['ovl05_str_trade_stock_subtitle'].value;
-  _ovl05_str_thousands_suffix = Module['_ovl05_str_thousands_suffix'] = wasmExports['ovl05_str_thousands_suffix'].value;
-  _ovl05_str_trade_prices_subtitle = Module['_ovl05_str_trade_prices_subtitle'] = wasmExports['ovl05_str_trade_prices_subtitle'].value;
-  _ovl05_str_trade_col_tons = Module['_ovl05_str_trade_col_tons'] = wasmExports['ovl05_str_trade_col_tons'].value;
-  _ovl05_str_trade_col_gold = Module['_ovl05_str_trade_col_gold'] = wasmExports['ovl05_str_trade_col_gold'].value;
-  _ovl05_str_trade_col_buy = Module['_ovl05_str_trade_col_buy'] = wasmExports['ovl05_str_trade_col_buy'].value;
-  _ovl05_str_trade_col_sell = Module['_ovl05_str_trade_col_sell'] = wasmExports['ovl05_str_trade_col_sell'].value;
-  _ovl05_cargo_name_ids = Module['_ovl05_cargo_name_ids'] = wasmExports['ovl05_cargo_name_ids'].value;
-  _trade_tons_by_nation = Module['_trade_tons_by_nation'] = wasmExports['trade_tons_by_nation'].value;
-  _trade_gold_by_nation = Module['_trade_gold_by_nation'] = wasmExports['trade_gold_by_nation'].value;
-  _ovl05_currency_suffix = Module['_ovl05_currency_suffix'] = wasmExports['ovl05_currency_suffix'].value;
-  _ovl05_str_colony_title = Module['_ovl05_str_colony_title'] = wasmExports['ovl05_str_colony_title'].value;
-  _ovl05_str_colony_rebel_subtitle = Module['_ovl05_str_colony_rebel_subtitle'] = wasmExports['ovl05_str_colony_rebel_subtitle'].value;
-  _ovl05_str_newspaper = Module['_ovl05_str_newspaper'] = wasmExports['ovl05_str_newspaper'].value;
-  _ovl05_str_printing_press = Module['_ovl05_str_printing_press'] = wasmExports['ovl05_str_printing_press'].value;
-  _ovl05_colony_bells_production = Module['_ovl05_colony_bells_production'] = wasmExports['ovl05_colony_bells_production'].value;
-  _ovl05_str_colony_garrison_subtitle = Module['_ovl05_str_colony_garrison_subtitle'] = wasmExports['ovl05_str_colony_garrison_subtitle'].value;
-  _unit_attack_base_by_offset = Module['_unit_attack_base_by_offset'] = wasmExports['unit_attack_base_by_offset'].value;
-  _ovl05_str_naval_title = Module['_ovl05_str_naval_title'] = wasmExports['ovl05_str_naval_title'].value;
-  _ovl05_str_naval_col_ship = Module['_ovl05_str_naval_col_ship'] = wasmExports['ovl05_str_naval_col_ship'].value;
-  _ovl05_str_naval_col_cargo = Module['_ovl05_str_naval_col_cargo'] = wasmExports['ovl05_str_naval_col_cargo'].value;
-  _ovl05_str_naval_col_location = Module['_ovl05_str_naval_col_location'] = wasmExports['ovl05_str_naval_col_location'].value;
-  _ovl05_str_naval_col_dest = Module['_ovl05_str_naval_col_dest'] = wasmExports['ovl05_str_naval_col_dest'].value;
-  _ovl05_nation_name_ids = Module['_ovl05_nation_name_ids'] = wasmExports['ovl05_nation_name_ids'].value;
-  _ovl05_unit_type_entry = Module['_ovl05_unit_type_entry'] = wasmExports['ovl05_unit_type_entry'].value;
-  _ovl05_unit_order_by_offset = Module['_ovl05_unit_order_by_offset'] = wasmExports['ovl05_unit_order_by_offset'].value;
-  _ovl05_unit_goto_x_by_offset = Module['_ovl05_unit_goto_x_by_offset'] = wasmExports['ovl05_unit_goto_x_by_offset'].value;
-  _ovl05_unit_goto_y_by_offset = Module['_ovl05_unit_goto_y_by_offset'] = wasmExports['ovl05_unit_goto_y_by_offset'].value;
-  _ovl05_str_foreign_title = Module['_ovl05_str_foreign_title'] = wasmExports['ovl05_str_foreign_title'].value;
-  _player_array = Module['_player_array'] = wasmExports['player_array'].value;
-  _ovl05_str_comma_of = Module['_ovl05_str_comma_of'] = wasmExports['ovl05_str_comma_of'].value;
-  _nation_flags_by_offset = Module['_nation_flags_by_offset'] = wasmExports['nation_flags_by_offset'].value;
-  _ovl05_str_independent_prefix = Module['_ovl05_str_independent_prefix'] = wasmExports['ovl05_str_independent_prefix'].value;
-  _ovl05_debug_reveal = Module['_ovl05_debug_reveal'] = wasmExports['ovl05_debug_reveal'].value;
-  _ovl05_str_colonies_label = Module['_ovl05_str_colonies_label'] = wasmExports['ovl05_str_colonies_label'].value;
-  _ovl05_str_avg_size_label = Module['_ovl05_str_avg_size_label'] = wasmExports['ovl05_str_avg_size_label'].value;
-  _nation_avg_colony_pop_by_offset = Module['_nation_avg_colony_pop_by_offset'] = wasmExports['nation_avg_colony_pop_by_offset'].value;
-  _ovl05_str_population_label = Module['_ovl05_str_population_label'] = wasmExports['ovl05_str_population_label'].value;
-  _ovl05_str_military_label = Module['_ovl05_str_military_label'] = wasmExports['ovl05_str_military_label'].value;
-  _nation_attack_total_by_offset = Module['_nation_attack_total_by_offset'] = wasmExports['nation_attack_total_by_offset'].value;
-  _ovl05_str_merchant_label = Module['_ovl05_str_merchant_label'] = wasmExports['ovl05_str_merchant_label'].value;
-  _fleet_count_a_by_offset = Module['_fleet_count_a_by_offset'] = wasmExports['fleet_count_a_by_offset'].value;
-  _fleet_count_b_by_offset = Module['_fleet_count_b_by_offset'] = wasmExports['fleet_count_b_by_offset'].value;
-  _ovl05_str_naval_label = Module['_ovl05_str_naval_label'] = wasmExports['ovl05_str_naval_label'].value;
-  _ovl05_nation_ship_capacity = Module['_ovl05_nation_ship_capacity'] = wasmExports['ovl05_nation_ship_capacity'].value;
-  _ovl05_nation_name_raw_8d42 = Module['_ovl05_nation_name_raw_8d42'] = wasmExports['ovl05_nation_name_raw_8d42'].value;
-  _ovl05_string_table_2dba = Module['_ovl05_string_table_2dba'] = wasmExports['ovl05_string_table_2dba'].value;
-  _nation_rebel_pct_by_offset = Module['_nation_rebel_pct_by_offset'] = wasmExports['nation_rebel_pct_by_offset'].value;
-  _display_lookup_a_primary = Module['_display_lookup_a_primary'] = wasmExports['display_lookup_a_primary'].value;
-  _display_lookup_a_secondary = Module['_display_lookup_a_secondary'] = wasmExports['display_lookup_a_secondary'].value;
-  _ovl05_str_eliminated = Module['_ovl05_str_eliminated'] = wasmExports['ovl05_str_eliminated'].value;
-  _wood_panel_resource = Module['_wood_panel_resource'] = wasmExports['wood_panel_resource'].value;
-  _report_sprite_x = Module['_report_sprite_x'] = wasmExports['report_sprite_x'].value;
-  _report_sprite_y = Module['_report_sprite_y'] = wasmExports['report_sprite_y'].value;
-  _sprite_x_low_byte = Module['_sprite_x_low_byte'] = wasmExports['sprite_x_low_byte'].value;
-  _ovl05_indep_century = Module['_ovl05_indep_century'] = wasmExports['ovl05_indep_century'].value;
-  _ovl05_indep_year_mod100 = Module['_ovl05_indep_year_mod100'] = wasmExports['ovl05_indep_year_mod100'].value;
-  _ovl05_str_score_title = Module['_ovl05_str_score_title'] = wasmExports['ovl05_str_score_title'].value;
-  _ovl05_text_color_highlight = Module['_ovl05_text_color_highlight'] = wasmExports['ovl05_text_color_highlight'].value;
-  _ovl05_str_cheat_no_score = Module['_ovl05_str_cheat_no_score'] = wasmExports['ovl05_str_cheat_no_score'].value;
-  _ovl05_text_color_normal = Module['_ovl05_text_color_normal'] = wasmExports['ovl05_text_color_normal'].value;
-  _ovl05_difficulty_name_ids = Module['_ovl05_difficulty_name_ids'] = wasmExports['ovl05_difficulty_name_ids'].value;
-  _nation_names_2ba2 = Module['_nation_names_2ba2'] = wasmExports['nation_names_2ba2'].value;
-  _ovl05_str_of_2de0 = Module['_ovl05_str_of_2de0'] = wasmExports['ovl05_str_of_2de0'].value;
-  _ovl05_season_name_ids = Module['_ovl05_season_name_ids'] = wasmExports['ovl05_season_name_ids'].value;
-  _ovl05_str_citizens_label = Module['_ovl05_str_citizens_label'] = wasmExports['ovl05_str_citizens_label'].value;
-  _ovl05_str_fathers_score_label = Module['_ovl05_str_fathers_score_label'] = wasmExports['ovl05_str_fathers_score_label'].value;
-  _ovl05_str_villages_burned = Module['_ovl05_str_villages_burned'] = wasmExports['ovl05_str_villages_burned'].value;
-  _ovl05_str_rebel_label = Module['_ovl05_str_rebel_label'] = wasmExports['ovl05_str_rebel_label'].value;
-  _ovl05_str_early_indep_label = Module['_ovl05_str_early_indep_label'] = wasmExports['ovl05_str_early_indep_label'].value;
-  _ovl05_str_liberty_bonus_label = Module['_ovl05_str_liberty_bonus_label'] = wasmExports['ovl05_str_liberty_bonus_label'].value;
-  _ovl05_str_independence_word = Module['_ovl05_str_independence_word'] = wasmExports['ovl05_str_independence_word'].value;
-  _ovl05_str_bonus_word = Module['_ovl05_str_bonus_word'] = wasmExports['ovl05_str_bonus_word'].value;
-  _ovl05_str_other_indep_label = Module['_ovl05_str_other_indep_label'] = wasmExports['ovl05_str_other_indep_label'].value;
-  _ovl05_str_total_score_label = Module['_ovl05_str_total_score_label'] = wasmExports['ovl05_str_total_score_label'].value;
-  _ovl05_bar_color_bg = Module['_ovl05_bar_color_bg'] = wasmExports['ovl05_bar_color_bg'].value;
-  _ovl05_score_prefix = Module['_ovl05_score_prefix'] = wasmExports['ovl05_score_prefix'].value;
-  _ovl05_zero_digit_str = Module['_ovl05_zero_digit_str'] = wasmExports['ovl05_zero_digit_str'].value;
-  _ovl05_woodpan2_name = Module['_ovl05_woodpan2_name'] = wasmExports['ovl05_woodpan2_name'].value;
-  _active_palette_offset = Module['_active_palette_offset'] = wasmExports['active_palette_offset'].value;
-  _active_palette_segment = Module['_active_palette_segment'] = wasmExports['active_palette_segment'].value;
+  _ovl05_game_flags_hi = Module['_ovl05_game_flags_hi'] = wasmExports['ovl05_game_flags_hi'].value;
+  _ovl05_game_flags_lo = Module['_ovl05_game_flags_lo'] = wasmExports['ovl05_game_flags_lo'].value;
   _ovl05_game_section_name = Module['_ovl05_game_section_name'] = wasmExports['ovl05_game_section_name'].value;
-  _ovl05_exploits_section = Module['_ovl05_exploits_section'] = wasmExports['ovl05_exploits_section'].value;
-  _report_data_0000 = Module['_report_data_0000'] = wasmExports['report_data_0000'].value;
-  _ovl05_text_scratch = Module['_ovl05_text_scratch'] = wasmExports['ovl05_text_scratch'].value;
-  _ovl05_score_section = Module['_ovl05_score_section'] = wasmExports['ovl05_score_section'].value;
   _ovl05_hof_filename = Module['_ovl05_hof_filename'] = wasmExports['ovl05_hof_filename'].value;
-  _ovl05_hof_read_mode = Module['_ovl05_hof_read_mode'] = wasmExports['ovl05_hof_read_mode'].value;
-  _ovl05_woodpanl_name = Module['_ovl05_woodpanl_name'] = wasmExports['ovl05_woodpanl_name'].value;
-  _ovl05_str_hof_title = Module['_ovl05_str_hof_title'] = wasmExports['ovl05_str_hof_title'].value;
-  _ovl05_text_color_shadow = Module['_ovl05_text_color_shadow'] = wasmExports['ovl05_text_color_shadow'].value;
-  _ovl05_str_hof_rebel_word = Module['_ovl05_str_hof_rebel_word'] = wasmExports['ovl05_str_hof_rebel_word'].value;
-  _ovl05_str_hof_viceroy_word = Module['_ovl05_str_hof_viceroy_word'] = wasmExports['ovl05_str_hof_viceroy_word'].value;
-  _ovl05_str_hof_president_word = Module['_ovl05_str_hof_president_word'] = wasmExports['ovl05_str_hof_president_word'].value;
-  _ovl05_names_file = Module['_ovl05_names_file'] = wasmExports['ovl05_names_file'].value;
-  _ovl05_independent_section = Module['_ovl05_independent_section'] = wasmExports['ovl05_independent_section'].value;
-  _ovl05_str_hof_in_word = Module['_ovl05_str_hof_in_word'] = wasmExports['ovl05_str_hof_in_word'].value;
-  _ovl05_str_hof_year_word = Module['_ovl05_str_hof_year_word'] = wasmExports['ovl05_str_hof_year_word'].value;
-  _ovl05_str_hof_score_word = Module['_ovl05_str_hof_score_word'] = wasmExports['ovl05_str_hof_score_word'].value;
   _ovl05_hof_pct_prefix = Module['_ovl05_hof_pct_prefix'] = wasmExports['ovl05_hof_pct_prefix'].value;
-  _ovl05_str_hof_rating_word = Module['_ovl05_str_hof_rating_word'] = wasmExports['ovl05_str_hof_rating_word'].value;
   _ovl05_hof_pct_suffix = Module['_ovl05_hof_pct_suffix'] = wasmExports['ovl05_hof_pct_suffix'].value;
+  _ovl05_hof_read_mode = Module['_ovl05_hof_read_mode'] = wasmExports['ovl05_hof_read_mode'].value;
   _ovl05_hof_write_filename = Module['_ovl05_hof_write_filename'] = wasmExports['ovl05_hof_write_filename'].value;
   _ovl05_hof_write_mode = Module['_ovl05_hof_write_mode'] = wasmExports['ovl05_hof_write_mode'].value;
-  _score_difficulty_byte = Module['_score_difficulty_byte'] = wasmExports['score_difficulty_byte'].value;
-  _founding_fathers = Module['_founding_fathers'] = wasmExports['founding_fathers'].value;
-  _father_first_nation = Module['_father_first_nation'] = wasmExports['father_first_nation'].value;
-  _session_flags = Module['_session_flags'] = wasmExports['session_flags'].value;
-  _census_ship_count = Module['_census_ship_count'] = wasmExports['census_ship_count'].value;
-  _foreign_force_counts = Module['_foreign_force_counts'] = wasmExports['foreign_force_counts'].value;
-  _mercenary_nation = Module['_mercenary_nation'] = wasmExports['mercenary_nation'].value;
-  _mercenary_force_counts = Module['_mercenary_force_counts'] = wasmExports['mercenary_force_counts'].value;
-  _colony_array = Module['_colony_array'] = wasmExports['colony_array'].value;
-  _census_royal_credit = Module['_census_royal_credit'] = wasmExports['census_royal_credit'].value;
-  _rebel_sentiment_decade = Module['_rebel_sentiment_decade'] = wasmExports['rebel_sentiment_decade'].value;
-  _current_tribe = Module['_current_tribe'] = wasmExports['current_tribe'].value;
-  _census_armed_ship_count = Module['_census_armed_ship_count'] = wasmExports['census_armed_ship_count'].value;
-  _census_ship_capacity = Module['_census_ship_capacity'] = wasmExports['census_ship_capacity'].value;
-  _panel_surface = Module['_panel_surface'] = wasmExports['panel_surface'].value;
-  _panel_label_formats = Module['_panel_label_formats'] = wasmExports['panel_label_formats'].value;
-  _panel_cursor_mode = Module['_panel_cursor_mode'] = wasmExports['panel_cursor_mode'].value;
-  _panel_footer_format = Module['_panel_footer_format'] = wasmExports['panel_footer_format'].value;
-  _panel_footer_y = Module['_panel_footer_y'] = wasmExports['panel_footer_y'].value;
-  _panel_cargo_weights = Module['_panel_cargo_weights'] = wasmExports['panel_cargo_weights'].value;
-  _panel_sprite_offset = Module['_panel_sprite_offset'] = wasmExports['panel_sprite_offset'].value;
-  _panel_sprite_segment = Module['_panel_sprite_segment'] = wasmExports['panel_sprite_segment'].value;
-  _panel_unknown_location_format = Module['_panel_unknown_location_format'] = wasmExports['panel_unknown_location_format'].value;
-  _panel_colony_name_bytes = Module['_panel_colony_name_bytes'] = wasmExports['panel_colony_name_bytes'].value;
-  _panel_nation_location_formats = Module['_panel_nation_location_formats'] = wasmExports['panel_nation_location_formats'].value;
-  _panel_profession_formats = Module['_panel_profession_formats'] = wasmExports['panel_profession_formats'].value;
-  _panel_unit_profession_bytes = Module['_panel_unit_profession_bytes'] = wasmExports['panel_unit_profession_bytes'].value;
-  _panel_unit_type_bytes = Module['_panel_unit_type_bytes'] = wasmExports['panel_unit_type_bytes'].value;
-  _unknown_profession_format = Module['_unknown_profession_format'] = wasmExports['unknown_profession_format'].value;
-  _alternate_profession_format = Module['_alternate_profession_format'] = wasmExports['alternate_profession_format'].value;
-  _panel_view_nation = Module['_panel_view_nation'] = wasmExports['panel_view_nation'].value;
-  _panel_reveal_mode = Module['_panel_reveal_mode'] = wasmExports['panel_reveal_mode'].value;
-  _panel_season_formats = Module['_panel_season_formats'] = wasmExports['panel_season_formats'].value;
-  _panel_gold_format = Module['_panel_gold_format'] = wasmExports['panel_gold_format'].value;
-  _panel_nation_treasury_lo_bytes = Module['_panel_nation_treasury_lo_bytes'] = wasmExports['panel_nation_treasury_lo_bytes'].value;
-  _panel_nation_treasury_hi_bytes = Module['_panel_nation_treasury_hi_bytes'] = wasmExports['panel_nation_treasury_hi_bytes'].value;
-  _panel_header_suffix = Module['_panel_header_suffix'] = wasmExports['panel_header_suffix'].value;
-  _panel_nation_header_bytes = Module['_panel_nation_header_bytes'] = wasmExports['panel_nation_header_bytes'].value;
-  _panel_unit_selection_mode = Module['_panel_unit_selection_mode'] = wasmExports['panel_unit_selection_mode'].value;
-  _panel_strength_format = Module['_panel_strength_format'] = wasmExports['panel_strength_format'].value;
-  _panel_fraction_suffix = Module['_panel_fraction_suffix'] = wasmExports['panel_fraction_suffix'].value;
-  _panel_location_format = Module['_panel_location_format'] = wasmExports['panel_location_format'].value;
-  _panel_debug_flags = Module['_panel_debug_flags'] = wasmExports['panel_debug_flags'].value;
-  _panel_aux_mode = Module['_panel_aux_mode'] = wasmExports['panel_aux_mode'].value;
-  _panel_nation_formats = Module['_panel_nation_formats'] = wasmExports['panel_nation_formats'].value;
-  _panel_unit_owner_bytes = Module['_panel_unit_owner_bytes'] = wasmExports['panel_unit_owner_bytes'].value;
-  _panel_unit_display_name_bytes = Module['_panel_unit_display_name_bytes'] = wasmExports['panel_unit_display_name_bytes'].value;
-  _panel_dim_color = Module['_panel_dim_color'] = wasmExports['panel_dim_color'].value;
-  _panel_unit_cargo4_bytes = Module['_panel_unit_cargo4_bytes'] = wasmExports['panel_unit_cargo4_bytes'].value;
-  _panel_tools_format = Module['_panel_tools_format'] = wasmExports['panel_tools_format'].value;
-  _panel_unit_order_bytes = Module['_panel_unit_order_bytes'] = wasmExports['panel_unit_order_bytes'].value;
-  _panel_order_formats = Module['_panel_order_formats'] = wasmExports['panel_order_formats'].value;
-  _panel_unit_goto_x_bytes = Module['_panel_unit_goto_x_bytes'] = wasmExports['panel_unit_goto_x_bytes'].value;
-  _panel_unit_goto_y_bytes = Module['_panel_unit_goto_y_bytes'] = wasmExports['panel_unit_goto_y_bytes'].value;
-  _panel_unclaimed_format = Module['_panel_unclaimed_format'] = wasmExports['panel_unclaimed_format'].value;
-  _panel_native_name_bytes = Module['_panel_native_name_bytes'] = wasmExports['panel_native_name_bytes'].value;
-  _panel_native_land_format = Module['_panel_native_land_format'] = wasmExports['panel_native_land_format'].value;
-  _panel_tile_flag_a_format = Module['_panel_tile_flag_a_format'] = wasmExports['panel_tile_flag_a_format'].value;
-  _panel_tile_flag_b_format = Module['_panel_tile_flag_b_format'] = wasmExports['panel_tile_flag_b_format'].value;
-  _panel_resource_formats = Module['_panel_resource_formats'] = wasmExports['panel_resource_formats'].value;
-  _panel_rumor_format = Module['_panel_rumor_format'] = wasmExports['panel_rumor_format'].value;
-  _panel_unit_cargo_cap_bytes = Module['_panel_unit_cargo_cap_bytes'] = wasmExports['panel_unit_cargo_cap_bytes'].value;
-  _panel_unit_holds_bytes = Module['_panel_unit_holds_bytes'] = wasmExports['panel_unit_holds_bytes'].value;
-  _panel_cargo_format = Module['_panel_cargo_format'] = wasmExports['panel_cargo_format'].value;
-  _panel_stock_format = Module['_panel_stock_format'] = wasmExports['panel_stock_format'].value;
-  _panel_colony_special_format = Module['_panel_colony_special_format'] = wasmExports['panel_colony_special_format'].value;
-  _panel_village_tribe_bytes = Module['_panel_village_tribe_bytes'] = wasmExports['panel_village_tribe_bytes'].value;
-  _panel_village_mission_bytes = Module['_panel_village_mission_bytes'] = wasmExports['panel_village_mission_bytes'].value;
-  _panel_native_records = Module['_panel_native_records'] = wasmExports['panel_native_records'].value;
-  _panel_village_state_bytes = Module['_panel_village_state_bytes'] = wasmExports['panel_village_state_bytes'].value;
-  _panel_tribe_names = Module['_panel_tribe_names'] = wasmExports['panel_tribe_names'].value;
-  _panel_village_kinds = Module['_panel_village_kinds'] = wasmExports['panel_village_kinds'].value;
-  _Tribe = Module['_Tribe'] = wasmExports['Tribe'].value;
-  _panel_native_relation_format = Module['_panel_native_relation_format'] = wasmExports['panel_native_relation_format'].value;
-  _panel_native_other_format = Module['_panel_native_other_format'] = wasmExports['panel_native_other_format'].value;
-  _panel_overflow_format = Module['_panel_overflow_format'] = wasmExports['panel_overflow_format'].value;
-  _panel_show_native_stats = Module['_panel_show_native_stats'] = wasmExports['panel_show_native_stats'].value;
-  _panel_current_native = Module['_panel_current_native'] = wasmExports['panel_current_native'].value;
-  _panel_show_footer = Module['_panel_show_footer'] = wasmExports['panel_show_footer'].value;
-  _ovl10_screen_surface = Module['_ovl10_screen_surface'] = wasmExports['ovl10_screen_surface'].value;
-  _ovl10_bar_background = Module['_ovl10_bar_background'] = wasmExports['ovl10_bar_background'].value;
-  _ovl10_bar_pattern_color = Module['_ovl10_bar_pattern_color'] = wasmExports['ovl10_bar_pattern_color'].value;
-  _ovl10_bar_normal = Module['_ovl10_bar_normal'] = wasmExports['ovl10_bar_normal'].value;
-  _ovl10_bar_solid = Module['_ovl10_bar_solid'] = wasmExports['ovl10_bar_solid'].value;
+  _ovl05_indep_century = Module['_ovl05_indep_century'] = wasmExports['ovl05_indep_century'].value;
+  _ovl05_indep_year_mod100 = Module['_ovl05_indep_year_mod100'] = wasmExports['ovl05_indep_year_mod100'].value;
+  _ovl05_independent_section = Module['_ovl05_independent_section'] = wasmExports['ovl05_independent_section'].value;
+  _ovl05_input_cancel_flag = Module['_ovl05_input_cancel_flag'] = wasmExports['ovl05_input_cancel_flag'].value;
+  _ovl05_labor_summary_ids = Module['_ovl05_labor_summary_ids'] = wasmExports['ovl05_labor_summary_ids'].value;
+  _ovl05_names_file = Module['_ovl05_names_file'] = wasmExports['ovl05_names_file'].value;
+  _ovl05_nation_colonist_count = Module['_ovl05_nation_colonist_count'] = wasmExports['ovl05_nation_colonist_count'].value;
+  _ovl05_nation_colors = Module['_ovl05_nation_colors'] = wasmExports['ovl05_nation_colors'].value;
+  _ovl05_nation_name_ids = Module['_ovl05_nation_name_ids'] = wasmExports['ovl05_nation_name_ids'].value;
+  _ovl05_nation_name_raw_8d42 = Module['_ovl05_nation_name_raw_8d42'] = wasmExports['ovl05_nation_name_raw_8d42'].value;
+  _ovl05_nation_ship_capacity = Module['_ovl05_nation_ship_capacity'] = wasmExports['ovl05_nation_ship_capacity'].value;
+  _ovl05_rebel_pct_global = Module['_ovl05_rebel_pct_global'] = wasmExports['ovl05_rebel_pct_global'].value;
+  _ovl05_ref_forces = Module['_ovl05_ref_forces'] = wasmExports['ovl05_ref_forces'].value;
+  _ovl05_report_bg_prefix = Module['_ovl05_report_bg_prefix'] = wasmExports['ovl05_report_bg_prefix'].value;
+  _ovl05_score_prefix = Module['_ovl05_score_prefix'] = wasmExports['ovl05_score_prefix'].value;
+  _ovl05_score_section = Module['_ovl05_score_section'] = wasmExports['ovl05_score_section'].value;
+  _ovl05_scrollbar_flag_0070 = Module['_ovl05_scrollbar_flag_0070'] = wasmExports['ovl05_scrollbar_flag_0070'].value;
+  _ovl05_season_name_ids = Module['_ovl05_season_name_ids'] = wasmExports['ovl05_season_name_ids'].value;
+  _ovl05_sprite_artillery = Module['_ovl05_sprite_artillery'] = wasmExports['ovl05_sprite_artillery'].value;
+  _ovl05_sprite_cont_army = Module['_ovl05_sprite_cont_army'] = wasmExports['ovl05_sprite_cont_army'].value;
+  _ovl05_sprite_cont_cavalry = Module['_ovl05_sprite_cont_cavalry'] = wasmExports['ovl05_sprite_cont_cavalry'].value;
+  _ovl05_sprite_man_o_war = Module['_ovl05_sprite_man_o_war'] = wasmExports['ovl05_sprite_man_o_war'].value;
+  _ovl05_sprite_ref_cavalry = Module['_ovl05_sprite_ref_cavalry'] = wasmExports['ovl05_sprite_ref_cavalry'].value;
+  _ovl05_sprite_ref_regular = Module['_ovl05_sprite_ref_regular'] = wasmExports['ovl05_sprite_ref_regular'].value;
+  _ovl05_sprite_table_offset = Module['_ovl05_sprite_table_offset'] = wasmExports['ovl05_sprite_table_offset'].value;
+  _ovl05_sprite_table_segment = Module['_ovl05_sprite_table_segment'] = wasmExports['ovl05_sprite_table_segment'].value;
+  _ovl05_str_alarm_label = Module['_ovl05_str_alarm_label'] = wasmExports['ovl05_str_alarm_label'].value;
+  _ovl05_str_avg_size_label = Module['_ovl05_str_avg_size_label'] = wasmExports['ovl05_str_avg_size_label'].value;
+  _ovl05_str_bonus_word = Module['_ovl05_str_bonus_word'] = wasmExports['ovl05_str_bonus_word'].value;
+  _ovl05_str_braves_label = Module['_ovl05_str_braves_label'] = wasmExports['ovl05_str_braves_label'].value;
+  _ovl05_str_cheat_no_score = Module['_ovl05_str_cheat_no_score'] = wasmExports['ovl05_str_cheat_no_score'].value;
+  _ovl05_str_citizens_label = Module['_ovl05_str_citizens_label'] = wasmExports['ovl05_str_citizens_label'].value;
+  _ovl05_str_close_button = Module['_ovl05_str_close_button'] = wasmExports['ovl05_str_close_button'].value;
+  _ovl05_str_colonies_label = Module['_ovl05_str_colonies_label'] = wasmExports['ovl05_str_colonies_label'].value;
+  _ovl05_str_colony_garrison_subtitle = Module['_ovl05_str_colony_garrison_subtitle'] = wasmExports['ovl05_str_colony_garrison_subtitle'].value;
+  _ovl05_str_colony_rebel_subtitle = Module['_ovl05_str_colony_rebel_subtitle'] = wasmExports['ovl05_str_colony_rebel_subtitle'].value;
+  _ovl05_str_colony_title = Module['_ovl05_str_colony_title'] = wasmExports['ovl05_str_colony_title'].value;
+  _ovl05_str_comma_of = Module['_ovl05_str_comma_of'] = wasmExports['ovl05_str_comma_of'].value;
+  _ovl05_str_congress_title = Module['_ovl05_str_congress_title'] = wasmExports['ovl05_str_congress_title'].value;
+  _ovl05_str_continental_title = Module['_ovl05_str_continental_title'] = wasmExports['ovl05_str_continental_title'].value;
+  _ovl05_str_currently_electing = Module['_ovl05_str_currently_electing'] = wasmExports['ovl05_str_currently_electing'].value;
+  _ovl05_str_early_indep_label = Module['_ovl05_str_early_indep_label'] = wasmExports['ovl05_str_early_indep_label'].value;
+  _ovl05_str_eliminated = Module['_ovl05_str_eliminated'] = wasmExports['ovl05_str_eliminated'].value;
+  _ovl05_str_fathers_score_label = Module['_ovl05_str_fathers_score_label'] = wasmExports['ovl05_str_fathers_score_label'].value;
+  _ovl05_str_fathers_title = Module['_ovl05_str_fathers_title'] = wasmExports['ovl05_str_fathers_title'].value;
+  _ovl05_str_foreign_title = Module['_ovl05_str_foreign_title'] = wasmExports['ovl05_str_foreign_title'].value;
+  _ovl05_str_hof_in_word = Module['_ovl05_str_hof_in_word'] = wasmExports['ovl05_str_hof_in_word'].value;
+  _ovl05_str_hof_president_word = Module['_ovl05_str_hof_president_word'] = wasmExports['ovl05_str_hof_president_word'].value;
+  _ovl05_str_hof_rating_word = Module['_ovl05_str_hof_rating_word'] = wasmExports['ovl05_str_hof_rating_word'].value;
+  _ovl05_str_hof_rebel_word = Module['_ovl05_str_hof_rebel_word'] = wasmExports['ovl05_str_hof_rebel_word'].value;
+  _ovl05_str_hof_score_word = Module['_ovl05_str_hof_score_word'] = wasmExports['ovl05_str_hof_score_word'].value;
+  _ovl05_str_hof_title = Module['_ovl05_str_hof_title'] = wasmExports['ovl05_str_hof_title'].value;
+  _ovl05_str_hof_viceroy_word = Module['_ovl05_str_hof_viceroy_word'] = wasmExports['ovl05_str_hof_viceroy_word'].value;
+  _ovl05_str_hof_year_word = Module['_ovl05_str_hof_year_word'] = wasmExports['ovl05_str_hof_year_word'].value;
+  _ovl05_str_independence_word = Module['_ovl05_str_independence_word'] = wasmExports['ovl05_str_independence_word'].value;
+  _ovl05_str_independent_prefix = Module['_ovl05_str_independent_prefix'] = wasmExports['ovl05_str_independent_prefix'].value;
+  _ovl05_str_indian_title = Module['_ovl05_str_indian_title'] = wasmExports['ovl05_str_indian_title'].value;
+  _ovl05_str_labor_subtitle = Module['_ovl05_str_labor_subtitle'] = wasmExports['ovl05_str_labor_subtitle'].value;
+  _ovl05_str_labor_title = Module['_ovl05_str_labor_title'] = wasmExports['ovl05_str_labor_title'].value;
+  _ovl05_str_liberty_bonus_label = Module['_ovl05_str_liberty_bonus_label'] = wasmExports['ovl05_str_liberty_bonus_label'].value;
+  _ovl05_str_merchant_label = Module['_ovl05_str_merchant_label'] = wasmExports['ovl05_str_merchant_label'].value;
+  _ovl05_str_military_label = Module['_ovl05_str_military_label'] = wasmExports['ovl05_str_military_label'].value;
+  _ovl05_str_mission_plural = Module['_ovl05_str_mission_plural'] = wasmExports['ovl05_str_mission_plural'].value;
+  _ovl05_str_mission_singular = Module['_ovl05_str_mission_singular'] = wasmExports['ovl05_str_mission_singular'].value;
+  _ovl05_str_naval_col_cargo = Module['_ovl05_str_naval_col_cargo'] = wasmExports['ovl05_str_naval_col_cargo'].value;
+  _ovl05_str_naval_col_dest = Module['_ovl05_str_naval_col_dest'] = wasmExports['ovl05_str_naval_col_dest'].value;
+  _ovl05_str_naval_col_location = Module['_ovl05_str_naval_col_location'] = wasmExports['ovl05_str_naval_col_location'].value;
+  _ovl05_str_naval_col_ship = Module['_ovl05_str_naval_col_ship'] = wasmExports['ovl05_str_naval_col_ship'].value;
+  _ovl05_str_naval_label = Module['_ovl05_str_naval_label'] = wasmExports['ovl05_str_naval_label'].value;
+  _ovl05_str_naval_title = Module['_ovl05_str_naval_title'] = wasmExports['ovl05_str_naval_title'].value;
+  _ovl05_str_newspaper = Module['_ovl05_str_newspaper'] = wasmExports['ovl05_str_newspaper'].value;
+  _ovl05_str_of_2de0 = Module['_ovl05_str_of_2de0'] = wasmExports['ovl05_str_of_2de0'].value;
+  _ovl05_str_of_2dee = Module['_ovl05_str_of_2dee'] = wasmExports['ovl05_str_of_2dee'].value;
+  _ovl05_str_other_indep_label = Module['_ovl05_str_other_indep_label'] = wasmExports['ovl05_str_other_indep_label'].value;
+  _ovl05_str_population_label = Module['_ovl05_str_population_label'] = wasmExports['ovl05_str_population_label'].value;
+  _ovl05_str_printing_press = Module['_ovl05_str_printing_press'] = wasmExports['ovl05_str_printing_press'].value;
+  _ovl05_str_rebel_label = Module['_ovl05_str_rebel_label'] = wasmExports['ovl05_str_rebel_label'].value;
+  _ovl05_str_rebellion_header = Module['_ovl05_str_rebellion_header'] = wasmExports['ovl05_str_rebellion_header'].value;
+  _ovl05_str_ref_title = Module['_ovl05_str_ref_title'] = wasmExports['ovl05_str_ref_title'].value;
+  _ovl05_str_religious_title = Module['_ovl05_str_religious_title'] = wasmExports['ovl05_str_religious_title'].value;
+  _ovl05_str_score_title = Module['_ovl05_str_score_title'] = wasmExports['ovl05_str_score_title'].value;
+  _ovl05_str_sentiment_label = Module['_ovl05_str_sentiment_label'] = wasmExports['ovl05_str_sentiment_label'].value;
+  _ovl05_str_thousands_suffix = Module['_ovl05_str_thousands_suffix'] = wasmExports['ovl05_str_thousands_suffix'].value;
+  _ovl05_str_total_score_label = Module['_ovl05_str_total_score_label'] = wasmExports['ovl05_str_total_score_label'].value;
+  _ovl05_str_trade_col_buy = Module['_ovl05_str_trade_col_buy'] = wasmExports['ovl05_str_trade_col_buy'].value;
+  _ovl05_str_trade_col_gold = Module['_ovl05_str_trade_col_gold'] = wasmExports['ovl05_str_trade_col_gold'].value;
+  _ovl05_str_trade_col_sell = Module['_ovl05_str_trade_col_sell'] = wasmExports['ovl05_str_trade_col_sell'].value;
+  _ovl05_str_trade_col_tons = Module['_ovl05_str_trade_col_tons'] = wasmExports['ovl05_str_trade_col_tons'].value;
+  _ovl05_str_trade_prices_subtitle = Module['_ovl05_str_trade_prices_subtitle'] = wasmExports['ovl05_str_trade_prices_subtitle'].value;
+  _ovl05_str_trade_stock_subtitle = Module['_ovl05_str_trade_stock_subtitle'] = wasmExports['ovl05_str_trade_stock_subtitle'].value;
+  _ovl05_str_trade_title = Module['_ovl05_str_trade_title'] = wasmExports['ovl05_str_trade_title'].value;
+  _ovl05_str_tribe_defeated = Module['_ovl05_str_tribe_defeated'] = wasmExports['ovl05_str_tribe_defeated'].value;
+  _ovl05_str_villages_burned = Module['_ovl05_str_villages_burned'] = wasmExports['ovl05_str_villages_burned'].value;
+  _ovl05_string_table_2dba = Module['_ovl05_string_table_2dba'] = wasmExports['ovl05_string_table_2dba'].value;
+  _ovl05_text_color_highlight = Module['_ovl05_text_color_highlight'] = wasmExports['ovl05_text_color_highlight'].value;
+  _ovl05_text_color_normal = Module['_ovl05_text_color_normal'] = wasmExports['ovl05_text_color_normal'].value;
+  _ovl05_text_color_shadow = Module['_ovl05_text_color_shadow'] = wasmExports['ovl05_text_color_shadow'].value;
+  _ovl05_text_scratch = Module['_ovl05_text_scratch'] = wasmExports['ovl05_text_scratch'].value;
+  _ovl05_unit_goto_x_by_offset = Module['_ovl05_unit_goto_x_by_offset'] = wasmExports['ovl05_unit_goto_x_by_offset'].value;
+  _ovl05_unit_goto_y_by_offset = Module['_ovl05_unit_goto_y_by_offset'] = wasmExports['ovl05_unit_goto_y_by_offset'].value;
+  _ovl05_unit_order_by_offset = Module['_ovl05_unit_order_by_offset'] = wasmExports['ovl05_unit_order_by_offset'].value;
+  _ovl05_unit_owner_by_offset = Module['_ovl05_unit_owner_by_offset'] = wasmExports['ovl05_unit_owner_by_offset'].value;
+  _ovl05_unit_type_by_offset = Module['_ovl05_unit_type_by_offset'] = wasmExports['ovl05_unit_type_by_offset'].value;
+  _ovl05_unit_type_entry = Module['_ovl05_unit_type_entry'] = wasmExports['ovl05_unit_type_entry'].value;
+  _ovl05_unit_x_by_offset = Module['_ovl05_unit_x_by_offset'] = wasmExports['ovl05_unit_x_by_offset'].value;
+  _ovl05_unit_y_by_offset = Module['_ovl05_unit_y_by_offset'] = wasmExports['ovl05_unit_y_by_offset'].value;
+  _ovl05_village_owner_by_offset = Module['_ovl05_village_owner_by_offset'] = wasmExports['ovl05_village_owner_by_offset'].value;
+  _ovl05_woodpan2_name = Module['_ovl05_woodpan2_name'] = wasmExports['ovl05_woodpan2_name'].value;
+  _ovl05_woodpanl_name = Module['_ovl05_woodpanl_name'] = wasmExports['ovl05_woodpanl_name'].value;
+  _ovl05_zero_digit_str = Module['_ovl05_zero_digit_str'] = wasmExports['ovl05_zero_digit_str'].value;
   _ovl10_bar_accent = Module['_ovl10_bar_accent'] = wasmExports['ovl10_bar_accent'].value;
+  _ovl10_bar_background = Module['_ovl10_bar_background'] = wasmExports['ovl10_bar_background'].value;
+  _ovl10_bar_normal = Module['_ovl10_bar_normal'] = wasmExports['ovl10_bar_normal'].value;
+  _ovl10_bar_pattern_color = Module['_ovl10_bar_pattern_color'] = wasmExports['ovl10_bar_pattern_color'].value;
+  _ovl10_bar_solid = Module['_ovl10_bar_solid'] = wasmExports['ovl10_bar_solid'].value;
+  _ovl10_char_class = Module['_ovl10_char_class'] = wasmExports['ovl10_char_class'].value;
   _ovl10_group_highlight = Module['_ovl10_group_highlight'] = wasmExports['ovl10_group_highlight'].value;
   _ovl10_group_highlight_pattern = Module['_ovl10_group_highlight_pattern'] = wasmExports['ovl10_group_highlight_pattern'].value;
-  _ovl10_panel_background = Module['_ovl10_panel_background'] = wasmExports['ovl10_panel_background'].value;
-  _ovl10_panel_pattern_color = Module['_ovl10_panel_pattern_color'] = wasmExports['ovl10_panel_pattern_color'].value;
+  _ovl10_item_accent = Module['_ovl10_item_accent'] = wasmExports['ovl10_item_accent'].value;
   _ovl10_item_highlight = Module['_ovl10_item_highlight'] = wasmExports['ovl10_item_highlight'].value;
   _ovl10_item_highlight_pattern = Module['_ovl10_item_highlight_pattern'] = wasmExports['ovl10_item_highlight_pattern'].value;
-  _ovl10_panel_border = Module['_ovl10_panel_border'] = wasmExports['ovl10_panel_border'].value;
   _ovl10_item_normal = Module['_ovl10_item_normal'] = wasmExports['ovl10_item_normal'].value;
   _ovl10_item_solid = Module['_ovl10_item_solid'] = wasmExports['ovl10_item_solid'].value;
-  _ovl10_item_accent = Module['_ovl10_item_accent'] = wasmExports['ovl10_item_accent'].value;
-  _ovl10_char_class = Module['_ovl10_char_class'] = wasmExports['ovl10_char_class'].value;
   _ovl10_palette_resource_name = Module['_ovl10_palette_resource_name'] = wasmExports['ovl10_palette_resource_name'].value;
+  _ovl10_panel_background = Module['_ovl10_panel_background'] = wasmExports['ovl10_panel_background'].value;
+  _ovl10_panel_border = Module['_ovl10_panel_border'] = wasmExports['ovl10_panel_border'].value;
+  _ovl10_panel_pattern_color = Module['_ovl10_panel_pattern_color'] = wasmExports['ovl10_panel_pattern_color'].value;
+  _ovl10_screen_surface = Module['_ovl10_screen_surface'] = wasmExports['ovl10_screen_surface'].value;
   _ovl11_indianburn_key = Module['_ovl11_indianburn_key'] = wasmExports['ovl11_indianburn_key'].value;
-  _mission_notification_descriptor = Module['_mission_notification_descriptor'] = wasmExports['mission_notification_descriptor'].value;
-  _NativeNation = Module['_NativeNation'] = wasmExports['NativeNation'].value;
-  _current_native_nation = Module['_current_native_nation'] = wasmExports['current_native_nation'].value;
-  _order_active_nation = Module['_order_active_nation'] = wasmExports['order_active_nation'].value;
-  _colony_ship_type = Module['_colony_ship_type'] = wasmExports['colony_ship_type'].value;
-  _adjacent_owner = Module['_adjacent_owner'] = wasmExports['adjacent_owner'].value;
-  _visit_unit_type_by_offset = Module['_visit_unit_type_by_offset'] = wasmExports['visit_unit_type_by_offset'].value;
-  _visit_unit_type_attack_by_offset = Module['_visit_unit_type_attack_by_offset'] = wasmExports['visit_unit_type_attack_by_offset'].value;
-  _tile_bonus_cache_valid = Module['_tile_bonus_cache_valid'] = wasmExports['tile_bonus_cache_valid'].value;
-  _tile_bonus_cache = Module['_tile_bonus_cache'] = wasmExports['tile_bonus_cache'].value;
-  _worker_assignment_best_score = Module['_worker_assignment_best_score'] = wasmExports['worker_assignment_best_score'].value;
-  _hint_flags = Module['_hint_flags'] = wasmExports['hint_flags'].value;
-  _comparison_foreground = Module['_comparison_foreground'] = wasmExports['comparison_foreground'].value;
-  _combat_analysis_title = Module['_combat_analysis_title'] = wasmExports['combat_analysis_title'].value;
-  _combat_flags_bytes = Module['_combat_flags_bytes'] = wasmExports['combat_flags_bytes'].value;
-  _combat_extra_flags_bytes = Module['_combat_extra_flags_bytes'] = wasmExports['combat_extra_flags_bytes'].value;
-  _ovl17_unit_name_table = Module['_ovl17_unit_name_table'] = wasmExports['ovl17_unit_name_table'].value;
-  _base_firepower_by_side = Module['_base_firepower_by_side'] = wasmExports['base_firepower_by_side'].value;
-  _comparison_value_color = Module['_comparison_value_color'] = wasmExports['comparison_value_color'].value;
-  _comparison_surface = Module['_comparison_surface'] = wasmExports['comparison_surface'].value;
-  _sprite_data_offset = Module['_sprite_data_offset'] = wasmExports['sprite_data_offset'].value;
-  _sprite_data_segment = Module['_sprite_data_segment'] = wasmExports['sprite_data_segment'].value;
-  _muskets_label = Module['_muskets_label'] = wasmExports['muskets_label'].value;
-  _ovl17_unit_type_by_offset = Module['_ovl17_unit_type_by_offset'] = wasmExports['ovl17_unit_type_by_offset'].value;
-  _veteran_label = Module['_veteran_label'] = wasmExports['veteran_label'].value;
-  _cargo_label = Module['_cargo_label'] = wasmExports['cargo_label'].value;
-  _ovl17_unit_holds_by_offset = Module['_ovl17_unit_holds_by_offset'] = wasmExports['ovl17_unit_holds_by_offset'].value;
-  _fatigue_label = Module['_fatigue_label'] = wasmExports['fatigue_label'].value;
-  _attack_bonus_label = Module['_attack_bonus_label'] = wasmExports['attack_bonus_label'].value;
-  _bombard_sprite = Module['_bombard_sprite'] = wasmExports['bombard_sprite'].value;
-  _alternate_bombard_sprite = Module['_alternate_bombard_sprite'] = wasmExports['alternate_bombard_sprite'].value;
-  _bombard_label = Module['_bombard_label'] = wasmExports['bombard_label'].value;
-  _tory_unrest_label = Module['_tory_unrest_label'] = wasmExports['tory_unrest_label'].value;
-  _rebel_unrest_label = Module['_rebel_unrest_label'] = wasmExports['rebel_unrest_label'].value;
-  _defender_modifier_low = Module['_defender_modifier_low'] = wasmExports['defender_modifier_low'].value;
-  _ovl17_terrain_bonus_by_offset = Module['_ovl17_terrain_bonus_by_offset'] = wasmExports['ovl17_terrain_bonus_by_offset'].value;
-  _viewport_tile_y_adjust = Module['_viewport_tile_y_adjust'] = wasmExports['viewport_tile_y_adjust'].value;
-  _tile_pixel_height = Module['_tile_pixel_height'] = wasmExports['tile_pixel_height'].value;
-  _viewport_tile_x_adjust = Module['_viewport_tile_x_adjust'] = wasmExports['viewport_tile_x_adjust'].value;
-  _tile_pixel_width = Module['_tile_pixel_width'] = wasmExports['tile_pixel_width'].value;
-  _comparison_surface_offset = Module['_comparison_surface_offset'] = wasmExports['comparison_surface_offset'].value;
-  _comparison_surface_segment = Module['_comparison_surface_segment'] = wasmExports['comparison_surface_segment'].value;
-  _terrain_source_height = Module['_terrain_source_height'] = wasmExports['terrain_source_height'].value;
-  _terrain_source_stride = Module['_terrain_source_stride'] = wasmExports['terrain_source_stride'].value;
-  _terrain_source_offset = Module['_terrain_source_offset'] = wasmExports['terrain_source_offset'].value;
-  _terrain_source_segment = Module['_terrain_source_segment'] = wasmExports['terrain_source_segment'].value;
-  _ambush_label = Module['_ambush_label'] = wasmExports['ambush_label'].value;
-  _terrain_label = Module['_terrain_label'] = wasmExports['terrain_label'].value;
-  _colony_label = Module['_colony_label'] = wasmExports['colony_label'].value;
   _ovl17_building_name_table = Module['_ovl17_building_name_table'] = wasmExports['ovl17_building_name_table'].value;
-  _capital_label = Module['_capital_label'] = wasmExports['capital_label'].value;
+  _ovl17_terrain_bonus_by_offset = Module['_ovl17_terrain_bonus_by_offset'] = wasmExports['ovl17_terrain_bonus_by_offset'].value;
   _ovl17_tribe_name_table = Module['_ovl17_tribe_name_table'] = wasmExports['ovl17_tribe_name_table'].value;
-  _artillery_open_label = Module['_artillery_open_label'] = wasmExports['artillery_open_label'].value;
-  _artillery_raid_label = Module['_artillery_raid_label'] = wasmExports['artillery_raid_label'].value;
-  _fortified_label = Module['_fortified_label'] = wasmExports['fortified_label'].value;
-  _spain_bonus_label = Module['_spain_bonus_label'] = wasmExports['spain_bonus_label'].value;
-  _drake_label = Module['_drake_label'] = wasmExports['drake_label'].value;
-  _combat_analysis_options = Module['_combat_analysis_options'] = wasmExports['combat_analysis_options'].value;
-  _local_scores = Module['_local_scores'] = wasmExports['local_scores'].value;
-  _coarse_scores = Module['_coarse_scores'] = wasmExports['coarse_scores'].value;
-  _coarse_sea_edges = Module['_coarse_sea_edges'] = wasmExports['coarse_sea_edges'].value;
-  _coarse_land_edges = Module['_coarse_land_edges'] = wasmExports['coarse_land_edges'].value;
-  _resource_seed = Module['_resource_seed'] = wasmExports['resource_seed'].value;
-  _terrain_resource_table = Module['_terrain_resource_table'] = wasmExports['terrain_resource_table'].value;
-  _sprite_sheet_offset = Module['_sprite_sheet_offset'] = wasmExports['sprite_sheet_offset'].value;
-  _sprite_sheet_segment = Module['_sprite_sheet_segment'] = wasmExports['sprite_sheet_segment'].value;
-  _tile_sheet_offset = Module['_tile_sheet_offset'] = wasmExports['tile_sheet_offset'].value;
-  _tile_sheet_segment = Module['_tile_sheet_segment'] = wasmExports['tile_sheet_segment'].value;
-  _minimap_colors = Module['_minimap_colors'] = wasmExports['minimap_colors'].value;
-  _minimap_palette_bank2 = Module['_minimap_palette_bank2'] = wasmExports['minimap_palette_bank2'].value;
-  _minimap_palette_bank1 = Module['_minimap_palette_bank1'] = wasmExports['minimap_palette_bank1'].value;
-  _cursor_tile_y = Module['_cursor_tile_y'] = wasmExports['cursor_tile_y'].value;
-  _minimap_top = Module['_minimap_top'] = wasmExports['minimap_top'].value;
-  _cursor_tile_x = Module['_cursor_tile_x'] = wasmExports['cursor_tile_x'].value;
-  _minimap_left = Module['_minimap_left'] = wasmExports['minimap_left'].value;
-  _minimap_surface = Module['_minimap_surface'] = wasmExports['minimap_surface'].value;
-  _nation_colors = Module['_nation_colors'] = wasmExports['nation_colors'].value;
-  _reveal_all = Module['_reveal_all'] = wasmExports['reveal_all'].value;
-  _unit_type_bytes = Module['_unit_type_bytes'] = wasmExports['unit_type_bytes'].value;
-  _grid_offset_x = Module['_grid_offset_x'] = wasmExports['grid_offset_x'].value;
-  _grid_offset_y = Module['_grid_offset_y'] = wasmExports['grid_offset_y'].value;
-  _map_surface = Module['_map_surface'] = wasmExports['map_surface'].value;
-  _map_pixel_height = Module['_map_pixel_height'] = wasmExports['map_pixel_height'].value;
-  _map_pixel_width = Module['_map_pixel_width'] = wasmExports['map_pixel_width'].value;
-  _map_animation_y = Module['_map_animation_y'] = wasmExports['map_animation_y'].value;
-  _map_animation_x = Module['_map_animation_x'] = wasmExports['map_animation_x'].value;
-  _scroll_x = Module['_scroll_x'] = wasmExports['scroll_x'].value;
-  _scroll_y = Module['_scroll_y'] = wasmExports['scroll_y'].value;
-  _map_scale = Module['_map_scale'] = wasmExports['map_scale'].value;
-  _view_nation_word = Module['_view_nation_word'] = wasmExports['view_nation_word'].value;
-  _map_zoom = Module['_map_zoom'] = wasmExports['map_zoom'].value;
-  _colony_render_mode = Module['_colony_render_mode'] = wasmExports['colony_render_mode'].value;
-  _unit_tile_x_bytes = Module['_unit_tile_x_bytes'] = wasmExports['unit_tile_x_bytes'].value;
-  _unit_tile_y_bytes = Module['_unit_tile_y_bytes'] = wasmExports['unit_tile_y_bytes'].value;
-  _unit_artwork_bytes = Module['_unit_artwork_bytes'] = wasmExports['unit_artwork_bytes'].value;
-  _active_unit_render_state = Module['_active_unit_render_state'] = wasmExports['active_unit_render_state'].value;
-  _cursor_game_mode = Module['_cursor_game_mode'] = wasmExports['cursor_game_mode'].value;
-  _render_busy = Module['_render_busy'] = wasmExports['render_busy'].value;
-  _render_suppressed = Module['_render_suppressed'] = wasmExports['render_suppressed'].value;
-  _nation_status_byte = Module['_nation_status_byte'] = wasmExports['nation_status_byte'].value;
-  _render_units = Module['_render_units'] = wasmExports['render_units'].value;
-  _active_nation_word = Module['_active_nation_word'] = wasmExports['active_nation_word'].value;
-  _nation_view_records = Module['_nation_view_records'] = wasmExports['nation_view_records'].value;
-  _map_zoom_byte = Module['_map_zoom_byte'] = wasmExports['map_zoom_byte'].value;
-  _map_dirty_flag = Module['_map_dirty_flag'] = wasmExports['map_dirty_flag'].value;
-  _viewport_x = Module['_viewport_x'] = wasmExports['viewport_x'].value;
-  _viewport_y = Module['_viewport_y'] = wasmExports['viewport_y'].value;
-  _local_map_layers = Module['_local_map_layers'] = wasmExports['local_map_layers'].value;
-  _map_buffer_width = Module['_map_buffer_width'] = wasmExports['map_buffer_width'].value;
-  _map_buffer_height = Module['_map_buffer_height'] = wasmExports['map_buffer_height'].value;
-  _map_margin = Module['_map_margin'] = wasmExports['map_margin'].value;
-  _land_neighbor_mask = Module['_land_neighbor_mask'] = wasmExports['land_neighbor_mask'].value;
-  _land_neighbor_count = Module['_land_neighbor_count'] = wasmExports['land_neighbor_count'].value;
-  _coast_quadrants = Module['_coast_quadrants'] = wasmExports['coast_quadrants'].value;
-  _terrain_cursor_offset = Module['_terrain_cursor_offset'] = wasmExports['terrain_cursor_offset'].value;
-  _neighbor_dx8 = Module['_neighbor_dx8'] = wasmExports['neighbor_dx8'].value;
-  _neighbor_dy8 = Module['_neighbor_dy8'] = wasmExports['neighbor_dy8'].value;
-  _terrain_cursor_segment = Module['_terrain_cursor_segment'] = wasmExports['terrain_cursor_segment'].value;
-  _current_terrain = Module['_current_terrain'] = wasmExports['current_terrain'].value;
-  _normalized_terrain = Module['_normalized_terrain'] = wasmExports['normalized_terrain'].value;
-  _neighbor_max = Module['_neighbor_max'] = wasmExports['neighbor_max'].value;
-  _neighbor_min = Module['_neighbor_min'] = wasmExports['neighbor_min'].value;
-  _feature_cursor_offset = Module['_feature_cursor_offset'] = wasmExports['feature_cursor_offset'].value;
-  _feature_cursor_segment = Module['_feature_cursor_segment'] = wasmExports['feature_cursor_segment'].value;
-  _sprite_offset_x = Module['_sprite_offset_x'] = wasmExports['sprite_offset_x'].value;
-  _tile_pixel_x = Module['_tile_pixel_x'] = wasmExports['tile_pixel_x'].value;
-  _sprite_offset_y = Module['_sprite_offset_y'] = wasmExports['sprite_offset_y'].value;
-  _tile_pixel_y = Module['_tile_pixel_y'] = wasmExports['tile_pixel_y'].value;
-  _tile_checker_phase = Module['_tile_checker_phase'] = wasmExports['tile_checker_phase'].value;
-  _current_tile_x = Module['_current_tile_x'] = wasmExports['current_tile_x'].value;
-  _neighbor_dx4 = Module['_neighbor_dx4'] = wasmExports['neighbor_dx4'].value;
-  _current_tile_y = Module['_current_tile_y'] = wasmExports['current_tile_y'].value;
-  _neighbor_dy4 = Module['_neighbor_dy4'] = wasmExports['neighbor_dy4'].value;
-  _visibility_cursor_segment = Module['_visibility_cursor_segment'] = wasmExports['visibility_cursor_segment'].value;
-  _visibility_cursor_offset = Module['_visibility_cursor_offset'] = wasmExports['visibility_cursor_offset'].value;
-  _view_mask = Module['_view_mask'] = wasmExports['view_mask'].value;
-  _current_features = Module['_current_features'] = wasmExports['current_features'].value;
-  _current_visibility = Module['_current_visibility'] = wasmExports['current_visibility'].value;
-  _hide_resources = Module['_hide_resources'] = wasmExports['hide_resources'].value;
-  _terrain_layer_offset = Module['_terrain_layer_offset'] = wasmExports['terrain_layer_offset'].value;
-  _terrain_layer_segment = Module['_terrain_layer_segment'] = wasmExports['terrain_layer_segment'].value;
-  _visibility_layer_segment = Module['_visibility_layer_segment'] = wasmExports['visibility_layer_segment'].value;
-  _visibility_layer_offset = Module['_visibility_layer_offset'] = wasmExports['visibility_layer_offset'].value;
-  _feature_layer_offset = Module['_feature_layer_offset'] = wasmExports['feature_layer_offset'].value;
-  _feature_layer_segment = Module['_feature_layer_segment'] = wasmExports['feature_layer_segment'].value;
-  _tile_checker_phase_byte = Module['_tile_checker_phase_byte'] = wasmExports['tile_checker_phase_byte'].value;
-  _pedia_entry_subtypes_offset = Module['_pedia_entry_subtypes_offset'] = wasmExports['pedia_entry_subtypes_offset'].value;
-  _pedia_entry_subtypes_segment = Module['_pedia_entry_subtypes_segment'] = wasmExports['pedia_entry_subtypes_segment'].value;
-  _pedia_entry_kinds_offset = Module['_pedia_entry_kinds_offset'] = wasmExports['pedia_entry_kinds_offset'].value;
-  _pedia_entry_kinds_segment = Module['_pedia_entry_kinds_segment'] = wasmExports['pedia_entry_kinds_segment'].value;
-  _pedia_string_ids_offset = Module['_pedia_string_ids_offset'] = wasmExports['pedia_string_ids_offset'].value;
-  _pedia_string_ids_segment = Module['_pedia_string_ids_segment'] = wasmExports['pedia_string_ids_segment'].value;
-  _pedia_string_ids_address = Module['_pedia_string_ids_address'] = wasmExports['pedia_string_ids_address'].value;
-  _pedia_entry_kinds_address = Module['_pedia_entry_kinds_address'] = wasmExports['pedia_entry_kinds_address'].value;
-  _pedia_entry_subtypes_address = Module['_pedia_entry_subtypes_address'] = wasmExports['pedia_entry_subtypes_address'].value;
-  _pedia_entry_count = Module['_pedia_entry_count'] = wasmExports['pedia_entry_count'].value;
-  _pedia_first_column = Module['_pedia_first_column'] = wasmExports['pedia_first_column'].value;
-  _pedia_mouse_x = Module['_pedia_mouse_x'] = wasmExports['pedia_mouse_x'].value;
-  _pedia_mouse_y = Module['_pedia_mouse_y'] = wasmExports['pedia_mouse_y'].value;
-  _pedia_extra_kind_label = Module['_pedia_extra_kind_label'] = wasmExports['pedia_extra_kind_label'].value;
-  _pedia_file_name = Module['_pedia_file_name'] = wasmExports['pedia_file_name'].value;
-  _pedia_section_name = Module['_pedia_section_name'] = wasmExports['pedia_section_name'].value;
-  _pedia_loaded_text = Module['_pedia_loaded_text'] = wasmExports['pedia_loaded_text'].value;
+  _ovl17_unit_holds_by_offset = Module['_ovl17_unit_holds_by_offset'] = wasmExports['ovl17_unit_holds_by_offset'].value;
+  _ovl17_unit_name_table = Module['_ovl17_unit_name_table'] = wasmExports['ovl17_unit_name_table'].value;
+  _ovl17_unit_type_by_offset = Module['_ovl17_unit_type_by_offset'] = wasmExports['ovl17_unit_type_by_offset'].value;
+  _ovl23_game_year = Module['_ovl23_game_year'] = wasmExports['ovl23_game_year'].value;
+  _ovl24_line_buffer = Module['_ovl24_line_buffer'] = wasmExports['ovl24_line_buffer'].value;
+  _ovl24_record_extension = Module['_ovl24_record_extension'] = wasmExports['ovl24_record_extension'].value;
+  _ovl24_record_open_mode = Module['_ovl24_record_open_mode'] = wasmExports['ovl24_record_open_mode'].value;
+  _ovl24_token_buffer = Module['_ovl24_token_buffer'] = wasmExports['ovl24_token_buffer'].value;
+  _ovl28_chunk_size = Module['_ovl28_chunk_size'] = wasmExports['ovl28_chunk_size'].value;
+  _ovl28_codec_decode_a_fn = Module['_ovl28_codec_decode_a_fn'] = wasmExports['ovl28_codec_decode_a_fn'].value;
+  _ovl28_codec_decode_a_high = Module['_ovl28_codec_decode_a_high'] = wasmExports['ovl28_codec_decode_a_high'].value;
+  _ovl28_codec_decode_a_low = Module['_ovl28_codec_decode_a_low'] = wasmExports['ovl28_codec_decode_a_low'].value;
+  _ovl28_codec_decode_b_fn = Module['_ovl28_codec_decode_b_fn'] = wasmExports['ovl28_codec_decode_b_fn'].value;
+  _ovl28_codec_decode_b_high = Module['_ovl28_codec_decode_b_high'] = wasmExports['ovl28_codec_decode_b_high'].value;
+  _ovl28_codec_decode_b_low = Module['_ovl28_codec_decode_b_low'] = wasmExports['ovl28_codec_decode_b_low'].value;
+  _ovl28_codec_encode_a_fn = Module['_ovl28_codec_encode_a_fn'] = wasmExports['ovl28_codec_encode_a_fn'].value;
+  _ovl28_codec_encode_a_high = Module['_ovl28_codec_encode_a_high'] = wasmExports['ovl28_codec_encode_a_high'].value;
+  _ovl28_codec_encode_a_low = Module['_ovl28_codec_encode_a_low'] = wasmExports['ovl28_codec_encode_a_low'].value;
+  _ovl28_codec_encode_b_fn = Module['_ovl28_codec_encode_b_fn'] = wasmExports['ovl28_codec_encode_b_fn'].value;
+  _ovl28_codec_encode_b_high = Module['_ovl28_codec_encode_b_high'] = wasmExports['ovl28_codec_encode_b_high'].value;
+  _ovl28_codec_encode_b_low = Module['_ovl28_codec_encode_b_low'] = wasmExports['ovl28_codec_encode_b_low'].value;
+  _ovl28_codec_encode_direct_fn = Module['_ovl28_codec_encode_direct_fn'] = wasmExports['ovl28_codec_encode_direct_fn'].value;
+  _ovl28_codec_encode_direct_high = Module['_ovl28_codec_encode_direct_high'] = wasmExports['ovl28_codec_encode_direct_high'].value;
+  _ovl28_codec_encode_direct_low = Module['_ovl28_codec_encode_direct_low'] = wasmExports['ovl28_codec_encode_direct_low'].value;
+  _ovl28_codec_encode_memory_fn = Module['_ovl28_codec_encode_memory_fn'] = wasmExports['ovl28_codec_encode_memory_fn'].value;
+  _ovl28_codec_encode_memory_high = Module['_ovl28_codec_encode_memory_high'] = wasmExports['ovl28_codec_encode_memory_high'].value;
+  _ovl28_codec_encode_memory_low = Module['_ovl28_codec_encode_memory_low'] = wasmExports['ovl28_codec_encode_memory_low'].value;
+  _ovl28_codec_kind = Module['_ovl28_codec_kind'] = wasmExports['ovl28_codec_kind'].value;
+  _ovl28_codec_state = Module['_ovl28_codec_state'] = wasmExports['ovl28_codec_state'].value;
+  _ovl28_external_workspace = Module['_ovl28_external_workspace'] = wasmExports['ovl28_external_workspace'].value;
+  _ovl28_external_workspace_high = Module['_ovl28_external_workspace_high'] = wasmExports['ovl28_external_workspace_high'].value;
+  _ovl28_external_workspace_low = Module['_ovl28_external_workspace_low'] = wasmExports['ovl28_external_workspace_low'].value;
+  _ovl28_filename = Module['_ovl28_filename'] = wasmExports['ovl28_filename'].value;
+  _ovl28_header_signature = Module['_ovl28_header_signature'] = wasmExports['ovl28_header_signature'].value;
+  _ovl28_input_buffer = Module['_ovl28_input_buffer'] = wasmExports['ovl28_input_buffer'].value;
+  _ovl28_input_callback = Module['_ovl28_input_callback'] = wasmExports['ovl28_input_callback'].value;
+  _ovl28_input_callback_fn = Module['_ovl28_input_callback_fn'] = wasmExports['ovl28_input_callback_fn'].value;
+  _ovl28_input_callback_high = Module['_ovl28_input_callback_high'] = wasmExports['ovl28_input_callback_high'].value;
+  _ovl28_input_callback_low = Module['_ovl28_input_callback_low'] = wasmExports['ovl28_input_callback_low'].value;
+  _ovl28_input_handle = Module['_ovl28_input_handle'] = wasmExports['ovl28_input_handle'].value;
+  _ovl28_new_header_signature = Module['_ovl28_new_header_signature'] = wasmExports['ovl28_new_header_signature'].value;
+  _ovl28_open_count = Module['_ovl28_open_count'] = wasmExports['ovl28_open_count'].value;
+  _ovl28_output_buffer = Module['_ovl28_output_buffer'] = wasmExports['ovl28_output_buffer'].value;
+  _ovl28_output_callback = Module['_ovl28_output_callback'] = wasmExports['ovl28_output_callback'].value;
+  _ovl28_output_callback_fn = Module['_ovl28_output_callback_fn'] = wasmExports['ovl28_output_callback_fn'].value;
+  _ovl28_output_callback_high = Module['_ovl28_output_callback_high'] = wasmExports['ovl28_output_callback_high'].value;
+  _ovl28_output_callback_low = Module['_ovl28_output_callback_low'] = wasmExports['ovl28_output_callback_low'].value;
+  _ovl28_output_handle = Module['_ovl28_output_handle'] = wasmExports['ovl28_output_handle'].value;
+  _ovl28_read_count = Module['_ovl28_read_count'] = wasmExports['ovl28_read_count'].value;
+  _ovl28_read_count_high = Module['_ovl28_read_count_high'] = wasmExports['ovl28_read_count_high'].value;
+  _ovl28_read_count_low = Module['_ovl28_read_count_low'] = wasmExports['ovl28_read_count_low'].value;
+  _ovl28_read_remaining = Module['_ovl28_read_remaining'] = wasmExports['ovl28_read_remaining'].value;
+  _ovl28_read_remaining_high = Module['_ovl28_read_remaining_high'] = wasmExports['ovl28_read_remaining_high'].value;
+  _ovl28_read_remaining_low = Module['_ovl28_read_remaining_low'] = wasmExports['ovl28_read_remaining_low'].value;
+  _ovl28_workspace = Module['_ovl28_workspace'] = wasmExports['ovl28_workspace'].value;
+  _ovl28_workspace_high = Module['_ovl28_workspace_high'] = wasmExports['ovl28_workspace_high'].value;
+  _ovl28_workspace_low = Module['_ovl28_workspace_low'] = wasmExports['ovl28_workspace_low'].value;
+  _ovl28_workspace_name = Module['_ovl28_workspace_name'] = wasmExports['ovl28_workspace_name'].value;
+  _ovl28_workspace_release_callback = Module['_ovl28_workspace_release_callback'] = wasmExports['ovl28_workspace_release_callback'].value;
+  _ovl28_workspace_release_callback_high = Module['_ovl28_workspace_release_callback_high'] = wasmExports['ovl28_workspace_release_callback_high'].value;
+  _ovl28_workspace_release_callback_low = Module['_ovl28_workspace_release_callback_low'] = wasmExports['ovl28_workspace_release_callback_low'].value;
+  _ovl28_workspace_release_proc = Module['_ovl28_workspace_release_proc'] = wasmExports['ovl28_workspace_release_proc'].value;
+  _ovl28_write_remaining = Module['_ovl28_write_remaining'] = wasmExports['ovl28_write_remaining'].value;
+  _ovl28_write_remaining_high = Module['_ovl28_write_remaining_high'] = wasmExports['ovl28_write_remaining_high'].value;
+  _ovl28_write_remaining_low = Module['_ovl28_write_remaining_low'] = wasmExports['ovl28_write_remaining_low'].value;
+  _ovl28_written = Module['_ovl28_written'] = wasmExports['ovl28_written'].value;
+  _ovl28_written_high = Module['_ovl28_written_high'] = wasmExports['ovl28_written_high'].value;
+  _ovl28_written_low = Module['_ovl28_written_low'] = wasmExports['ovl28_written_low'].value;
+  _ovl29_additional_error_text = Module['_ovl29_additional_error_text'] = wasmExports['ovl29_additional_error_text'].value;
+  _ovl29_alloc_free_hi = Module['_ovl29_alloc_free_hi'] = wasmExports['ovl29_alloc_free_hi'].value;
+  _ovl29_alloc_free_lo = Module['_ovl29_alloc_free_lo'] = wasmExports['ovl29_alloc_free_lo'].value;
+  _ovl29_alloc_requested_hi = Module['_ovl29_alloc_requested_hi'] = wasmExports['ovl29_alloc_requested_hi'].value;
+  _ovl29_alloc_requested_lo = Module['_ovl29_alloc_requested_lo'] = wasmExports['ovl29_alloc_requested_lo'].value;
+  _ovl29_blank_report_line = Module['_ovl29_blank_report_line'] = wasmExports['ovl29_blank_report_line'].value;
+  _ovl29_blank_warning_line = Module['_ovl29_blank_warning_line'] = wasmExports['ovl29_blank_warning_line'].value;
+  _ovl29_bytes_were_free_suffix = Module['_ovl29_bytes_were_free_suffix'] = wasmExports['ovl29_bytes_were_free_suffix'].value;
+  _ovl29_bytes_when_only_infix = Module['_ovl29_bytes_when_only_infix'] = wasmExports['ovl29_bytes_when_only_infix'].value;
+  _ovl29_data_prefix = Module['_ovl29_data_prefix'] = wasmExports['ovl29_data_prefix'].value;
+  _ovl29_error_prefix = Module['_ovl29_error_prefix'] = wasmExports['ovl29_error_prefix'].value;
+  _ovl29_errors_db = Module['_ovl29_errors_db'] = wasmExports['ovl29_errors_db'].value;
+  _ovl29_has_alloc_failure = Module['_ovl29_has_alloc_failure'] = wasmExports['ovl29_has_alloc_failure'].value;
+  _ovl29_last_dos_error = Module['_ovl29_last_dos_error'] = wasmExports['ovl29_last_dos_error'].value;
+  _ovl29_line_delimiter = Module['_ovl29_line_delimiter'] = wasmExports['ovl29_line_delimiter'].value;
+  _ovl29_lookup_mode = Module['_ovl29_lookup_mode'] = wasmExports['ovl29_lookup_mode'].value;
+  _ovl29_min_report_severity = Module['_ovl29_min_report_severity'] = wasmExports['ovl29_min_report_severity'].value;
+  _ovl29_module_prefix = Module['_ovl29_module_prefix'] = wasmExports['ovl29_module_prefix'].value;
+  _ovl29_modules_db = Module['_ovl29_modules_db'] = wasmExports['ovl29_modules_db'].value;
+  _ovl29_recent_dos_error_prefix = Module['_ovl29_recent_dos_error_prefix'] = wasmExports['ovl29_recent_dos_error_prefix'].value;
+  _ovl29_recent_memory_check_prefix = Module['_ovl29_recent_memory_check_prefix'] = wasmExports['ovl29_recent_memory_check_prefix'].value;
+  _ovl29_report_mode = Module['_ovl29_report_mode'] = wasmExports['ovl29_report_mode'].value;
+  _ovl29_separator = Module['_ovl29_separator'] = wasmExports['ovl29_separator'].value;
+  _ovl29_stack_use_indicator_prefix = Module['_ovl29_stack_use_indicator_prefix'] = wasmExports['ovl29_stack_use_indicator_prefix'].value;
+  _ovl29_tried_to_allocate_prefix = Module['_ovl29_tried_to_allocate_prefix'] = wasmExports['ovl29_tried_to_allocate_prefix'].value;
+  _ovl29_warn_general = Module['_ovl29_warn_general'] = wasmExports['ovl29_warn_general'].value;
+  _ovl29_warn_special = Module['_ovl29_warn_special'] = wasmExports['ovl29_warn_special'].value;
+  _ovl30_cycle_filename = Module['_ovl30_cycle_filename'] = wasmExports['ovl30_cycle_filename'].value;
+  _ovl30_cycle_mode = Module['_ovl30_cycle_mode'] = wasmExports['ovl30_cycle_mode'].value;
+  _ovl30_cycle_table = Module['_ovl30_cycle_table'] = wasmExports['ovl30_cycle_table'].value;
+  _ovl30_cycle_table_header = Module['_ovl30_cycle_table_header'] = wasmExports['ovl30_cycle_table_header'].value;
+  _ovl30_debug_file = Module['_ovl30_debug_file'] = wasmExports['ovl30_debug_file'].value;
+  _ovl30_debug_section = Module['_ovl30_debug_section'] = wasmExports['ovl30_debug_section'].value;
+  _ovl30_debug_value_x = Module['_ovl30_debug_value_x'] = wasmExports['ovl30_debug_value_x'].value;
+  _ovl30_debug_value_y = Module['_ovl30_debug_value_y'] = wasmExports['ovl30_debug_value_y'].value;
+  _ovl30_debug_value_z = Module['_ovl30_debug_value_z'] = wasmExports['ovl30_debug_value_z'].value;
+  _ovl30_font_offset = Module['_ovl30_font_offset'] = wasmExports['ovl30_font_offset'].value;
+  _ovl30_font_segment = Module['_ovl30_font_segment'] = wasmExports['ovl30_font_segment'].value;
+  _ovl30_label_surface_descriptor = Module['_ovl30_label_surface_descriptor'] = wasmExports['ovl30_label_surface_descriptor'].value;
+  _ovl30_label_surface_words = Module['_ovl30_label_surface_words'] = wasmExports['ovl30_label_surface_words'].value;
+  _ovl30_loaded_segment = Module['_ovl30_loaded_segment'] = wasmExports['ovl30_loaded_segment'].value;
+  _ovl30_log_append_filename = Module['_ovl30_log_append_filename'] = wasmExports['ovl30_log_append_filename'].value;
+  _ovl30_log_append_mode = Module['_ovl30_log_append_mode'] = wasmExports['ovl30_log_append_mode'].value;
+  _ovl30_log_create_filename = Module['_ovl30_log_create_filename'] = wasmExports['ovl30_log_create_filename'].value;
+  _ovl30_log_create_mode = Module['_ovl30_log_create_mode'] = wasmExports['ovl30_log_create_mode'].value;
+  _ovl30_log_format = Module['_ovl30_log_format'] = wasmExports['ovl30_log_format'].value;
+  _ovl30_log_written = Module['_ovl30_log_written'] = wasmExports['ovl30_log_written'].value;
+  _ovl30_palette_mode = Module['_ovl30_palette_mode'] = wasmExports['ovl30_palette_mode'].value;
+  _ovl30_palette_update_active = Module['_ovl30_palette_update_active'] = wasmExports['ovl30_palette_update_active'].value;
+  _ovl30_tile_height = Module['_ovl30_tile_height'] = wasmExports['ovl30_tile_height'].value;
+  _ovl30_tile_shift = Module['_ovl30_tile_shift'] = wasmExports['ovl30_tile_shift'].value;
+  _ovl30_tile_width = Module['_ovl30_tile_width'] = wasmExports['ovl30_tile_width'].value;
+  _ovl30_use_fast_ports = Module['_ovl30_use_fast_ports'] = wasmExports['ovl30_use_fast_ports'].value;
+  _ovl30_use_literal_path = Module['_ovl30_use_literal_path'] = wasmExports['ovl30_use_literal_path'].value;
+  _ovl30_word_0184 = Module['_ovl30_word_0184'] = wasmExports['ovl30_word_0184'].value;
+  _ovl30_word_0800 = Module['_ovl30_word_0800'] = wasmExports['ovl30_word_0800'].value;
+  _ovl30_word_0802 = Module['_ovl30_word_0802'] = wasmExports['ovl30_word_0802'].value;
+  _ovl30_word_0804 = Module['_ovl30_word_0804'] = wasmExports['ovl30_word_0804'].value;
+  _ovl30_word_0806 = Module['_ovl30_word_0806'] = wasmExports['ovl30_word_0806'].value;
+  _ovl30_word_832a = Module['_ovl30_word_832a'] = wasmExports['ovl30_word_832a'].value;
+  _ovl30_word_832c = Module['_ovl30_word_832c'] = wasmExports['ovl30_word_832c'].value;
+  _owner_format_bytes = Module['_owner_format_bytes'] = wasmExports['owner_format_bytes'].value;
+  _palette_mode = Module['_palette_mode'] = wasmExports['palette_mode'].value;
+  _palette_update_active = Module['_palette_update_active'] = wasmExports['palette_update_active'].value;
+  _panel_aux_mode = Module['_panel_aux_mode'] = wasmExports['panel_aux_mode'].value;
+  _panel_cargo_format = Module['_panel_cargo_format'] = wasmExports['panel_cargo_format'].value;
+  _panel_cargo_weights = Module['_panel_cargo_weights'] = wasmExports['panel_cargo_weights'].value;
+  _panel_colony_name_bytes = Module['_panel_colony_name_bytes'] = wasmExports['panel_colony_name_bytes'].value;
+  _panel_colony_special_format = Module['_panel_colony_special_format'] = wasmExports['panel_colony_special_format'].value;
+  _panel_current_native = Module['_panel_current_native'] = wasmExports['panel_current_native'].value;
+  _panel_cursor_mode = Module['_panel_cursor_mode'] = wasmExports['panel_cursor_mode'].value;
+  _panel_debug_flags = Module['_panel_debug_flags'] = wasmExports['panel_debug_flags'].value;
+  _panel_dim_color = Module['_panel_dim_color'] = wasmExports['panel_dim_color'].value;
+  _panel_footer_format = Module['_panel_footer_format'] = wasmExports['panel_footer_format'].value;
+  _panel_footer_y = Module['_panel_footer_y'] = wasmExports['panel_footer_y'].value;
+  _panel_fraction_suffix = Module['_panel_fraction_suffix'] = wasmExports['panel_fraction_suffix'].value;
+  _panel_gold_format = Module['_panel_gold_format'] = wasmExports['panel_gold_format'].value;
+  _panel_header_suffix = Module['_panel_header_suffix'] = wasmExports['panel_header_suffix'].value;
+  _panel_label_formats = Module['_panel_label_formats'] = wasmExports['panel_label_formats'].value;
+  _panel_location_format = Module['_panel_location_format'] = wasmExports['panel_location_format'].value;
+  _panel_nation_formats = Module['_panel_nation_formats'] = wasmExports['panel_nation_formats'].value;
+  _panel_nation_header_bytes = Module['_panel_nation_header_bytes'] = wasmExports['panel_nation_header_bytes'].value;
+  _panel_nation_location_formats = Module['_panel_nation_location_formats'] = wasmExports['panel_nation_location_formats'].value;
+  _panel_nation_treasury_hi_bytes = Module['_panel_nation_treasury_hi_bytes'] = wasmExports['panel_nation_treasury_hi_bytes'].value;
+  _panel_nation_treasury_lo_bytes = Module['_panel_nation_treasury_lo_bytes'] = wasmExports['panel_nation_treasury_lo_bytes'].value;
+  _panel_native_land_format = Module['_panel_native_land_format'] = wasmExports['panel_native_land_format'].value;
+  _panel_native_name_bytes = Module['_panel_native_name_bytes'] = wasmExports['panel_native_name_bytes'].value;
+  _panel_native_other_format = Module['_panel_native_other_format'] = wasmExports['panel_native_other_format'].value;
+  _panel_native_records = Module['_panel_native_records'] = wasmExports['panel_native_records'].value;
+  _panel_native_relation_format = Module['_panel_native_relation_format'] = wasmExports['panel_native_relation_format'].value;
+  _panel_order_formats = Module['_panel_order_formats'] = wasmExports['panel_order_formats'].value;
+  _panel_overflow_format = Module['_panel_overflow_format'] = wasmExports['panel_overflow_format'].value;
+  _panel_profession_formats = Module['_panel_profession_formats'] = wasmExports['panel_profession_formats'].value;
+  _panel_resource_formats = Module['_panel_resource_formats'] = wasmExports['panel_resource_formats'].value;
+  _panel_reveal_mode = Module['_panel_reveal_mode'] = wasmExports['panel_reveal_mode'].value;
+  _panel_rumor_format = Module['_panel_rumor_format'] = wasmExports['panel_rumor_format'].value;
+  _panel_season_formats = Module['_panel_season_formats'] = wasmExports['panel_season_formats'].value;
+  _panel_show_footer = Module['_panel_show_footer'] = wasmExports['panel_show_footer'].value;
+  _panel_show_native_stats = Module['_panel_show_native_stats'] = wasmExports['panel_show_native_stats'].value;
+  _panel_sprite_offset = Module['_panel_sprite_offset'] = wasmExports['panel_sprite_offset'].value;
+  _panel_sprite_segment = Module['_panel_sprite_segment'] = wasmExports['panel_sprite_segment'].value;
+  _panel_stock_format = Module['_panel_stock_format'] = wasmExports['panel_stock_format'].value;
+  _panel_strength_format = Module['_panel_strength_format'] = wasmExports['panel_strength_format'].value;
+  _panel_surface = Module['_panel_surface'] = wasmExports['panel_surface'].value;
+  _panel_tile_flag_a_format = Module['_panel_tile_flag_a_format'] = wasmExports['panel_tile_flag_a_format'].value;
+  _panel_tile_flag_b_format = Module['_panel_tile_flag_b_format'] = wasmExports['panel_tile_flag_b_format'].value;
+  _panel_tools_format = Module['_panel_tools_format'] = wasmExports['panel_tools_format'].value;
+  _panel_tribe_names = Module['_panel_tribe_names'] = wasmExports['panel_tribe_names'].value;
+  _panel_unclaimed_format = Module['_panel_unclaimed_format'] = wasmExports['panel_unclaimed_format'].value;
+  _panel_unit_cargo4_bytes = Module['_panel_unit_cargo4_bytes'] = wasmExports['panel_unit_cargo4_bytes'].value;
+  _panel_unit_cargo_cap_bytes = Module['_panel_unit_cargo_cap_bytes'] = wasmExports['panel_unit_cargo_cap_bytes'].value;
+  _panel_unit_display_name_bytes = Module['_panel_unit_display_name_bytes'] = wasmExports['panel_unit_display_name_bytes'].value;
+  _panel_unit_goto_x_bytes = Module['_panel_unit_goto_x_bytes'] = wasmExports['panel_unit_goto_x_bytes'].value;
+  _panel_unit_goto_y_bytes = Module['_panel_unit_goto_y_bytes'] = wasmExports['panel_unit_goto_y_bytes'].value;
+  _panel_unit_holds_bytes = Module['_panel_unit_holds_bytes'] = wasmExports['panel_unit_holds_bytes'].value;
+  _panel_unit_order_bytes = Module['_panel_unit_order_bytes'] = wasmExports['panel_unit_order_bytes'].value;
+  _panel_unit_owner_bytes = Module['_panel_unit_owner_bytes'] = wasmExports['panel_unit_owner_bytes'].value;
+  _panel_unit_profession_bytes = Module['_panel_unit_profession_bytes'] = wasmExports['panel_unit_profession_bytes'].value;
+  _panel_unit_selection_mode = Module['_panel_unit_selection_mode'] = wasmExports['panel_unit_selection_mode'].value;
+  _panel_unit_type_bytes = Module['_panel_unit_type_bytes'] = wasmExports['panel_unit_type_bytes'].value;
+  _panel_unknown_location_format = Module['_panel_unknown_location_format'] = wasmExports['panel_unknown_location_format'].value;
+  _panel_view_nation = Module['_panel_view_nation'] = wasmExports['panel_view_nation'].value;
+  _panel_village_kinds = Module['_panel_village_kinds'] = wasmExports['panel_village_kinds'].value;
+  _panel_village_mission_bytes = Module['_panel_village_mission_bytes'] = wasmExports['panel_village_mission_bytes'].value;
+  _panel_village_state_bytes = Module['_panel_village_state_bytes'] = wasmExports['panel_village_state_bytes'].value;
+  _panel_village_tribe_bytes = Module['_panel_village_tribe_bytes'] = wasmExports['panel_village_tribe_bytes'].value;
+  _pedia_article_font_offset = Module['_pedia_article_font_offset'] = wasmExports['pedia_article_font_offset'].value;
+  _pedia_article_font_segment = Module['_pedia_article_font_segment'] = wasmExports['pedia_article_font_segment'].value;
   _pedia_back_buffer = Module['_pedia_back_buffer'] = wasmExports['pedia_back_buffer'].value;
   _pedia_back_offset = Module['_pedia_back_offset'] = wasmExports['pedia_back_offset'].value;
   _pedia_back_segment = Module['_pedia_back_segment'] = wasmExports['pedia_back_segment'].value;
+  _pedia_base_yield_label = Module['_pedia_base_yield_label'] = wasmExports['pedia_base_yield_label'].value;
+  _pedia_bonus_name_ids = Module['_pedia_bonus_name_ids'] = wasmExports['pedia_bonus_name_ids'].value;
+  _pedia_bonus_separator = Module['_pedia_bonus_separator'] = wasmExports['pedia_bonus_separator'].value;
+  _pedia_border_inner = Module['_pedia_border_inner'] = wasmExports['pedia_border_inner'].value;
+  _pedia_border_outer = Module['_pedia_border_outer'] = wasmExports['pedia_border_outer'].value;
+  _pedia_building_prefix = Module['_pedia_building_prefix'] = wasmExports['pedia_building_prefix'].value;
+  _pedia_building_records = Module['_pedia_building_records'] = wasmExports['pedia_building_records'].value;
+  _pedia_building_sprites_offset = Module['_pedia_building_sprites_offset'] = wasmExports['pedia_building_sprites_offset'].value;
+  _pedia_building_sprites_segment = Module['_pedia_building_sprites_segment'] = wasmExports['pedia_building_sprites_segment'].value;
+  _pedia_cargo_names = Module['_pedia_cargo_names'] = wasmExports['pedia_cargo_names'].value;
+  _pedia_cargo_prefix = Module['_pedia_cargo_prefix'] = wasmExports['pedia_cargo_prefix'].value;
+  _pedia_defense_label = Module['_pedia_defense_label'] = wasmExports['pedia_defense_label'].value;
+  _pedia_description_y = Module['_pedia_description_y'] = wasmExports['pedia_description_y'].value;
+  _pedia_draw_flags = Module['_pedia_draw_flags'] = wasmExports['pedia_draw_flags'].value;
+  _pedia_entry_count = Module['_pedia_entry_count'] = wasmExports['pedia_entry_count'].value;
+  _pedia_entry_kinds_address = Module['_pedia_entry_kinds_address'] = wasmExports['pedia_entry_kinds_address'].value;
+  _pedia_entry_kinds_offset = Module['_pedia_entry_kinds_offset'] = wasmExports['pedia_entry_kinds_offset'].value;
+  _pedia_entry_kinds_segment = Module['_pedia_entry_kinds_segment'] = wasmExports['pedia_entry_kinds_segment'].value;
+  _pedia_entry_subtypes_address = Module['_pedia_entry_subtypes_address'] = wasmExports['pedia_entry_subtypes_address'].value;
+  _pedia_entry_subtypes_offset = Module['_pedia_entry_subtypes_offset'] = wasmExports['pedia_entry_subtypes_offset'].value;
+  _pedia_entry_subtypes_segment = Module['_pedia_entry_subtypes_segment'] = wasmExports['pedia_entry_subtypes_segment'].value;
+  _pedia_exit_id = Module['_pedia_exit_id'] = wasmExports['pedia_exit_id'].value;
+  _pedia_expert_label = Module['_pedia_expert_label'] = wasmExports['pedia_expert_label'].value;
+  _pedia_extra_kind_label = Module['_pedia_extra_kind_label'] = wasmExports['pedia_extra_kind_label'].value;
+  _pedia_father_prefix = Module['_pedia_father_prefix'] = wasmExports['pedia_father_prefix'].value;
+  _pedia_father_records = Module['_pedia_father_records'] = wasmExports['pedia_father_records'].value;
+  _pedia_fg = Module['_pedia_fg'] = wasmExports['pedia_fg'].value;
+  _pedia_file_name = Module['_pedia_file_name'] = wasmExports['pedia_file_name'].value;
+  _pedia_first_column = Module['_pedia_first_column'] = wasmExports['pedia_first_column'].value;
+  _pedia_font_offset = Module['_pedia_font_offset'] = wasmExports['pedia_font_offset'].value;
+  _pedia_font_segment = Module['_pedia_font_segment'] = wasmExports['pedia_font_segment'].value;
+  _pedia_icons_offset = Module['_pedia_icons_offset'] = wasmExports['pedia_icons_offset'].value;
+  _pedia_icons_segment = Module['_pedia_icons_segment'] = wasmExports['pedia_icons_segment'].value;
+  _pedia_land_yield_label = Module['_pedia_land_yield_label'] = wasmExports['pedia_land_yield_label'].value;
+  _pedia_loaded_text = Module['_pedia_loaded_text'] = wasmExports['pedia_loaded_text'].value;
+  _pedia_misc_count = Module['_pedia_misc_count'] = wasmExports['pedia_misc_count'].value;
+  _pedia_misc_name_ids = Module['_pedia_misc_name_ids'] = wasmExports['pedia_misc_name_ids'].value;
+  _pedia_misc_names = Module['_pedia_misc_names'] = wasmExports['pedia_misc_names'].value;
+  _pedia_misc_prefix = Module['_pedia_misc_prefix'] = wasmExports['pedia_misc_prefix'].value;
+  _pedia_mouse_active = Module['_pedia_mouse_active'] = wasmExports['pedia_mouse_active'].value;
+  _pedia_mouse_clicked = Module['_pedia_mouse_clicked'] = wasmExports['pedia_mouse_clicked'].value;
+  _pedia_mouse_x = Module['_pedia_mouse_x'] = wasmExports['pedia_mouse_x'].value;
+  _pedia_mouse_y = Module['_pedia_mouse_y'] = wasmExports['pedia_mouse_y'].value;
+  _pedia_movement_label = Module['_pedia_movement_label'] = wasmExports['pedia_movement_label'].value;
+  _pedia_next_page_id = Module['_pedia_next_page_id'] = wasmExports['pedia_next_page_id'].value;
+  _pedia_prerequisite_label = Module['_pedia_prerequisite_label'] = wasmExports['pedia_prerequisite_label'].value;
+  _pedia_preview_context = Module['_pedia_preview_context'] = wasmExports['pedia_preview_context'].value;
+  _pedia_profession_prefix = Module['_pedia_profession_prefix'] = wasmExports['pedia_profession_prefix'].value;
+  _pedia_profession_records = Module['_pedia_profession_records'] = wasmExports['pedia_profession_records'].value;
   _pedia_screen = Module['_pedia_screen'] = wasmExports['pedia_screen'].value;
   _pedia_screen_offset = Module['_pedia_screen_offset'] = wasmExports['pedia_screen_offset'].value;
   _pedia_screen_segment = Module['_pedia_screen_segment'] = wasmExports['pedia_screen_segment'].value;
-  _pedia_font_offset = Module['_pedia_font_offset'] = wasmExports['pedia_font_offset'].value;
-  _pedia_text_font_offset = Module['_pedia_text_font_offset'] = wasmExports['pedia_text_font_offset'].value;
-  _pedia_font_segment = Module['_pedia_font_segment'] = wasmExports['pedia_font_segment'].value;
-  _pedia_text_font_segment = Module['_pedia_text_font_segment'] = wasmExports['pedia_text_font_segment'].value;
-  _pedia_draw_flags = Module['_pedia_draw_flags'] = wasmExports['pedia_draw_flags'].value;
-  _pedia_topic_name = Module['_pedia_topic_name'] = wasmExports['pedia_topic_name'].value;
-  _pedia_article_font_offset = Module['_pedia_article_font_offset'] = wasmExports['pedia_article_font_offset'].value;
-  _pedia_article_font_segment = Module['_pedia_article_font_segment'] = wasmExports['pedia_article_font_segment'].value;
-  _pedia_wood_panel_name = Module['_pedia_wood_panel_name'] = wasmExports['pedia_wood_panel_name'].value;
-  _pedia_unknown_cargo_label = Module['_pedia_unknown_cargo_label'] = wasmExports['pedia_unknown_cargo_label'].value;
-  _pedia_cargo_names = Module['_pedia_cargo_names'] = wasmExports['pedia_cargo_names'].value;
-  _pedia_icons_offset = Module['_pedia_icons_offset'] = wasmExports['pedia_icons_offset'].value;
-  _pedia_icons_segment = Module['_pedia_icons_segment'] = wasmExports['pedia_icons_segment'].value;
-  _pedia_expert_label = Module['_pedia_expert_label'] = wasmExports['pedia_expert_label'].value;
-  _pedia_profession_records = Module['_pedia_profession_records'] = wasmExports['pedia_profession_records'].value;
-  _pedia_fg = Module['_pedia_fg'] = wasmExports['pedia_fg'].value;
-  _pedia_title_id = Module['_pedia_title_id'] = wasmExports['pedia_title_id'].value;
+  _pedia_sea_yield_label = Module['_pedia_sea_yield_label'] = wasmExports['pedia_sea_yield_label'].value;
+  _pedia_section_name = Module['_pedia_section_name'] = wasmExports['pedia_section_name'].value;
   _pedia_selected_fg = Module['_pedia_selected_fg'] = wasmExports['pedia_selected_fg'].value;
-  _pedia_cargo_prefix = Module['_pedia_cargo_prefix'] = wasmExports['pedia_cargo_prefix'].value;
-  _pedia_description_y = Module['_pedia_description_y'] = wasmExports['pedia_description_y'].value;
-  _pedia_preview_context = Module['_pedia_preview_context'] = wasmExports['pedia_preview_context'].value;
-  _pedia_unit_types = Module['_pedia_unit_types'] = wasmExports['pedia_unit_types'].value;
-  _pedia_unit_orders = Module['_pedia_unit_orders'] = wasmExports['pedia_unit_orders'].value;
-  _pedia_unit_variants = Module['_pedia_unit_variants'] = wasmExports['pedia_unit_variants'].value;
-  _pedia_unit_type_records = Module['_pedia_unit_type_records'] = wasmExports['pedia_unit_type_records'].value;
-  _pedia_unit_flags = Module['_pedia_unit_flags'] = wasmExports['pedia_unit_flags'].value;
-  _pedia_unit_status_label = Module['_pedia_unit_status_label'] = wasmExports['pedia_unit_status_label'].value;
-  _pedia_unit_status_detail = Module['_pedia_unit_status_detail'] = wasmExports['pedia_unit_status_detail'].value;
-  _pedia_unit_stats_heading = Module['_pedia_unit_stats_heading'] = wasmExports['pedia_unit_stats_heading'].value;
-  _pedia_unit_stat2_label = Module['_pedia_unit_stat2_label'] = wasmExports['pedia_unit_stat2_label'].value;
-  _pedia_unit_stat3_label = Module['_pedia_unit_stat3_label'] = wasmExports['pedia_unit_stat3_label'].value;
-  _pedia_unit_stat4_label = Module['_pedia_unit_stat4_label'] = wasmExports['pedia_unit_stat4_label'].value;
-  _pedia_unit_cargo_cap = Module['_pedia_unit_cargo_cap'] = wasmExports['pedia_unit_cargo_cap'].value;
-  _pedia_unit_stat5_label = Module['_pedia_unit_stat5_label'] = wasmExports['pedia_unit_stat5_label'].value;
-  _pedia_unit_prefix = Module['_pedia_unit_prefix'] = wasmExports['pedia_unit_prefix'].value;
-  _pedia_unit_count = Module['_pedia_unit_count'] = wasmExports['pedia_unit_count'].value;
-  _pedia_terrain_records = Module['_pedia_terrain_records'] = wasmExports['pedia_terrain_records'].value;
+  _pedia_selection_bg = Module['_pedia_selection_bg'] = wasmExports['pedia_selection_bg'].value;
+  _pedia_special_bonus_name = Module['_pedia_special_bonus_name'] = wasmExports['pedia_special_bonus_name'].value;
+  _pedia_string_ids_address = Module['_pedia_string_ids_address'] = wasmExports['pedia_string_ids_address'].value;
+  _pedia_string_ids_offset = Module['_pedia_string_ids_offset'] = wasmExports['pedia_string_ids_offset'].value;
+  _pedia_string_ids_segment = Module['_pedia_string_ids_segment'] = wasmExports['pedia_string_ids_segment'].value;
   _pedia_terrain_bonus_index = Module['_pedia_terrain_bonus_index'] = wasmExports['pedia_terrain_bonus_index'].value;
-  _pedia_border_outer = Module['_pedia_border_outer'] = wasmExports['pedia_border_outer'].value;
-  _pedia_border_inner = Module['_pedia_border_inner'] = wasmExports['pedia_border_inner'].value;
+  _pedia_terrain_move = Module['_pedia_terrain_move'] = wasmExports['pedia_terrain_move'].value;
   _pedia_terrain_pattern = Module['_pedia_terrain_pattern'] = wasmExports['pedia_terrain_pattern'].value;
-  _pedia_tile_graphics_offset = Module['_pedia_tile_graphics_offset'] = wasmExports['pedia_tile_graphics_offset'].value;
-  _pedia_tile_graphics_segment = Module['_pedia_tile_graphics_segment'] = wasmExports['pedia_tile_graphics_segment'].value;
+  _pedia_terrain_prefix = Module['_pedia_terrain_prefix'] = wasmExports['pedia_terrain_prefix'].value;
+  _pedia_terrain_records = Module['_pedia_terrain_records'] = wasmExports['pedia_terrain_records'].value;
+  _pedia_terrain_separator = Module['_pedia_terrain_separator'] = wasmExports['pedia_terrain_separator'].value;
   _pedia_terrain_sprites_offset = Module['_pedia_terrain_sprites_offset'] = wasmExports['pedia_terrain_sprites_offset'].value;
   _pedia_terrain_sprites_segment = Module['_pedia_terrain_sprites_segment'] = wasmExports['pedia_terrain_sprites_segment'].value;
   _pedia_terrain_yields = Module['_pedia_terrain_yields'] = wasmExports['pedia_terrain_yields'].value;
-  _pedia_bonus_name_ids = Module['_pedia_bonus_name_ids'] = wasmExports['pedia_bonus_name_ids'].value;
-  _pedia_sea_yield_label = Module['_pedia_sea_yield_label'] = wasmExports['pedia_sea_yield_label'].value;
-  _pedia_land_yield_label = Module['_pedia_land_yield_label'] = wasmExports['pedia_land_yield_label'].value;
-  _pedia_base_yield_label = Module['_pedia_base_yield_label'] = wasmExports['pedia_base_yield_label'].value;
-  _pedia_terrain_separator = Module['_pedia_terrain_separator'] = wasmExports['pedia_terrain_separator'].value;
+  _pedia_text_font_offset = Module['_pedia_text_font_offset'] = wasmExports['pedia_text_font_offset'].value;
+  _pedia_text_font_segment = Module['_pedia_text_font_segment'] = wasmExports['pedia_text_font_segment'].value;
+  _pedia_tile_graphics_offset = Module['_pedia_tile_graphics_offset'] = wasmExports['pedia_tile_graphics_offset'].value;
+  _pedia_tile_graphics_segment = Module['_pedia_tile_graphics_segment'] = wasmExports['pedia_tile_graphics_segment'].value;
+  _pedia_title_id = Module['_pedia_title_id'] = wasmExports['pedia_title_id'].value;
+  _pedia_topic_name = Module['_pedia_topic_name'] = wasmExports['pedia_topic_name'].value;
+  _pedia_unit_cargo_cap = Module['_pedia_unit_cargo_cap'] = wasmExports['pedia_unit_cargo_cap'].value;
+  _pedia_unit_count = Module['_pedia_unit_count'] = wasmExports['pedia_unit_count'].value;
+  _pedia_unit_flags = Module['_pedia_unit_flags'] = wasmExports['pedia_unit_flags'].value;
+  _pedia_unit_orders = Module['_pedia_unit_orders'] = wasmExports['pedia_unit_orders'].value;
+  _pedia_unit_prefix = Module['_pedia_unit_prefix'] = wasmExports['pedia_unit_prefix'].value;
+  _pedia_unit_stat2_label = Module['_pedia_unit_stat2_label'] = wasmExports['pedia_unit_stat2_label'].value;
+  _pedia_unit_stat3_label = Module['_pedia_unit_stat3_label'] = wasmExports['pedia_unit_stat3_label'].value;
+  _pedia_unit_stat4_label = Module['_pedia_unit_stat4_label'] = wasmExports['pedia_unit_stat4_label'].value;
+  _pedia_unit_stat5_label = Module['_pedia_unit_stat5_label'] = wasmExports['pedia_unit_stat5_label'].value;
+  _pedia_unit_stats_heading = Module['_pedia_unit_stats_heading'] = wasmExports['pedia_unit_stats_heading'].value;
+  _pedia_unit_status_detail = Module['_pedia_unit_status_detail'] = wasmExports['pedia_unit_status_detail'].value;
+  _pedia_unit_status_label = Module['_pedia_unit_status_label'] = wasmExports['pedia_unit_status_label'].value;
+  _pedia_unit_type_records = Module['_pedia_unit_type_records'] = wasmExports['pedia_unit_type_records'].value;
+  _pedia_unit_types = Module['_pedia_unit_types'] = wasmExports['pedia_unit_types'].value;
+  _pedia_unit_variants = Module['_pedia_unit_variants'] = wasmExports['pedia_unit_variants'].value;
+  _pedia_unknown_cargo_label = Module['_pedia_unknown_cargo_label'] = wasmExports['pedia_unknown_cargo_label'].value;
+  _pedia_wood_panel_name = Module['_pedia_wood_panel_name'] = wasmExports['pedia_wood_panel_name'].value;
   _pedia_yield_detail_label = Module['_pedia_yield_detail_label'] = wasmExports['pedia_yield_detail_label'].value;
-  _pedia_special_bonus_name = Module['_pedia_special_bonus_name'] = wasmExports['pedia_special_bonus_name'].value;
-  _pedia_bonus_separator = Module['_pedia_bonus_separator'] = wasmExports['pedia_bonus_separator'].value;
   _pedia_yield_suffix_label = Module['_pedia_yield_suffix_label'] = wasmExports['pedia_yield_suffix_label'].value;
-  _pedia_movement_label = Module['_pedia_movement_label'] = wasmExports['pedia_movement_label'].value;
-  _pedia_terrain_move = Module['_pedia_terrain_move'] = wasmExports['pedia_terrain_move'].value;
-  _pedia_defense_label = Module['_pedia_defense_label'] = wasmExports['pedia_defense_label'].value;
-  _pedia_terrain_prefix = Module['_pedia_terrain_prefix'] = wasmExports['pedia_terrain_prefix'].value;
-  _pedia_building_sprites_offset = Module['_pedia_building_sprites_offset'] = wasmExports['pedia_building_sprites_offset'].value;
-  _pedia_building_sprites_segment = Module['_pedia_building_sprites_segment'] = wasmExports['pedia_building_sprites_segment'].value;
-  _pedia_building_records = Module['_pedia_building_records'] = wasmExports['pedia_building_records'].value;
-  _pedia_profession_prefix = Module['_pedia_profession_prefix'] = wasmExports['pedia_profession_prefix'].value;
-  _pedia_prerequisite_label = Module['_pedia_prerequisite_label'] = wasmExports['pedia_prerequisite_label'].value;
-  _pedia_building_prefix = Module['_pedia_building_prefix'] = wasmExports['pedia_building_prefix'].value;
-  _pedia_father_records = Module['_pedia_father_records'] = wasmExports['pedia_father_records'].value;
-  _pedia_father_prefix = Module['_pedia_father_prefix'] = wasmExports['pedia_father_prefix'].value;
-  _pedia_misc_name_ids = Module['_pedia_misc_name_ids'] = wasmExports['pedia_misc_name_ids'].value;
-  _pedia_misc_prefix = Module['_pedia_misc_prefix'] = wasmExports['pedia_misc_prefix'].value;
-  _pedia_selection_bg = Module['_pedia_selection_bg'] = wasmExports['pedia_selection_bg'].value;
-  _pedia_next_page_id = Module['_pedia_next_page_id'] = wasmExports['pedia_next_page_id'].value;
-  _pedia_exit_id = Module['_pedia_exit_id'] = wasmExports['pedia_exit_id'].value;
-  _pedia_misc_count = Module['_pedia_misc_count'] = wasmExports['pedia_misc_count'].value;
-  _pedia_mouse_active = Module['_pedia_mouse_active'] = wasmExports['pedia_mouse_active'].value;
-  _pedia_mouse_clicked = Module['_pedia_mouse_clicked'] = wasmExports['pedia_mouse_clicked'].value;
-  _woodcut_file_prefix = Module['_woodcut_file_prefix'] = wasmExports['woodcut_file_prefix'].value;
-  _woodcut_extension = Module['_woodcut_extension'] = wasmExports['woodcut_extension'].value;
-  _woodcut_font_name = Module['_woodcut_font_name'] = wasmExports['woodcut_font_name'].value;
-  _woodcut_frame_name = Module['_woodcut_frame_name'] = wasmExports['woodcut_frame_name'].value;
-  _woodcut_nameplate_name = Module['_woodcut_nameplate_name'] = wasmExports['woodcut_nameplate_name'].value;
-  _woodcut_palette_offset = Module['_woodcut_palette_offset'] = wasmExports['woodcut_palette_offset'].value;
-  _woodcut_palette_segment = Module['_woodcut_palette_segment'] = wasmExports['woodcut_palette_segment'].value;
-  _woodcut_display_flag = Module['_woodcut_display_flag'] = wasmExports['woodcut_display_flag'].value;
-  _woodcut_text_file = Module['_woodcut_text_file'] = wasmExports['woodcut_text_file'].value;
-  _woodcut_text_section = Module['_woodcut_text_section'] = wasmExports['woodcut_text_section'].value;
-  _woodcut_year = Module['_woodcut_year'] = wasmExports['woodcut_year'].value;
-  _woodcut_title_separator = Module['_woodcut_title_separator'] = wasmExports['woodcut_title_separator'].value;
-  _woodcut_option_byte = Module['_woodcut_option_byte'] = wasmExports['woodcut_option_byte'].value;
-  _dialog_primary_context = Module['_dialog_primary_context'] = wasmExports['dialog_primary_context'].value;
-  _king_portrait_key = Module['_king_portrait_key'] = wasmExports['king_portrait_key'].value;
-  _dialog_king_frame = Module['_dialog_king_frame'] = wasmExports['dialog_king_frame'].value;
-  _dialog_king_animation = Module['_dialog_king_animation'] = wasmExports['dialog_king_animation'].value;
-  _dialog_king_deadline = Module['_dialog_king_deadline'] = wasmExports['dialog_king_deadline'].value;
-  _native_portrait_key = Module['_native_portrait_key'] = wasmExports['native_portrait_key'].value;
-  _dialog_primary_context_low = Module['_dialog_primary_context_low'] = wasmExports['dialog_primary_context_low'].value;
-  _mission_portrait_key = Module['_mission_portrait_key'] = wasmExports['mission_portrait_key'].value;
-  _dialog_secondary_context = Module['_dialog_secondary_context'] = wasmExports['dialog_secondary_context'].value;
-  _mayor_portrait_key = Module['_mayor_portrait_key'] = wasmExports['mayor_portrait_key'].value;
-  _dialog_tertiary_context = Module['_dialog_tertiary_context'] = wasmExports['dialog_tertiary_context'].value;
-  _dialog_palette_mode = Module['_dialog_palette_mode'] = wasmExports['dialog_palette_mode'].value;
-  _dialog_palette_redirect_segment = Module['_dialog_palette_redirect_segment'] = wasmExports['dialog_palette_redirect_segment'].value;
-  _dialog_palette_redirect_offset = Module['_dialog_palette_redirect_offset'] = wasmExports['dialog_palette_redirect_offset'].value;
-  _dialog_buffer_mode = Module['_dialog_buffer_mode'] = wasmExports['dialog_buffer_mode'].value;
-  _dialog_portrait_animation_suffix = Module['_dialog_portrait_animation_suffix'] = wasmExports['dialog_portrait_animation_suffix'].value;
-  _dialog_special_mode = Module['_dialog_special_mode'] = wasmExports['dialog_special_mode'].value;
-  _dialog_saved_surface = Module['_dialog_saved_surface'] = wasmExports['dialog_saved_surface'].value;
-  _dialog_string_slots = Module['_dialog_string_slots'] = wasmExports['dialog_string_slots'].value;
-  _dialog_number_values = Module['_dialog_number_values'] = wasmExports['dialog_number_values'].value;
-  _dialog_markup_chars = Module['_dialog_markup_chars'] = wasmExports['dialog_markup_chars'].value;
-  _dialog_render_mode = Module['_dialog_render_mode'] = wasmExports['dialog_render_mode'].value;
-  _dialog_surface_height = Module['_dialog_surface_height'] = wasmExports['dialog_surface_height'].value;
-  _dialog_character_class = Module['_dialog_character_class'] = wasmExports['dialog_character_class'].value;
-  _dialog_display_flags_word = Module['_dialog_display_flags_word'] = wasmExports['dialog_display_flags_word'].value;
-  _dialog_default_x = Module['_dialog_default_x'] = wasmExports['dialog_default_x'].value;
-  _dialog_default_y__ds_1F5A = Module['_dialog_default_y__ds_1F5A'] = wasmExports['dialog_default_y__ds_1F5A'].value;
-  _dialog_default_colors = Module['_dialog_default_colors'] = wasmExports['dialog_default_colors'].value;
-  _dialog_default_font_geometry = Module['_dialog_default_font_geometry'] = wasmExports['dialog_default_font_geometry'].value;
-  _dialog_background_available = Module['_dialog_background_available'] = wasmExports['dialog_background_available'].value;
-  _dialog_choice_prefix = Module['_dialog_choice_prefix'] = wasmExports['dialog_choice_prefix'].value;
-  _dialog_input_suffix = Module['_dialog_input_suffix'] = wasmExports['dialog_input_suffix'].value;
-  _dialog_input_width_sample = Module['_dialog_input_width_sample'] = wasmExports['dialog_input_width_sample'].value;
-  _dialog_word_separator = Module['_dialog_word_separator'] = wasmExports['dialog_word_separator'].value;
-  _dialog_active_portrait = Module['_dialog_active_portrait'] = wasmExports['dialog_active_portrait'].value;
-  _dialog_surface_handle_high = Module['_dialog_surface_handle_high'] = wasmExports['dialog_surface_handle_high'].value;
-  _dialog_surface_handle_low = Module['_dialog_surface_handle_low'] = wasmExports['dialog_surface_handle_low'].value;
-  _dialog_restore_suppressed = Module['_dialog_restore_suppressed'] = wasmExports['dialog_restore_suppressed'].value;
-  _dialog_footer_type = Module['_dialog_footer_type'] = wasmExports['dialog_footer_type'].value;
-  _dialog_footer_color = Module['_dialog_footer_color'] = wasmExports['dialog_footer_color'].value;
-  _dialog_surface_segment = Module['_dialog_surface_segment'] = wasmExports['dialog_surface_segment'].value;
-  _dialog_surface_offset = Module['_dialog_surface_offset'] = wasmExports['dialog_surface_offset'].value;
-  _dialog_surface_stride = Module['_dialog_surface_stride'] = wasmExports['dialog_surface_stride'].value;
-  _dialog_input_cursor_suffix = Module['_dialog_input_cursor_suffix'] = wasmExports['dialog_input_cursor_suffix'].value;
-  _dialog_frame_border_color = Module['_dialog_frame_border_color'] = wasmExports['dialog_frame_border_color'].value;
-  _dialog_frame_light_color = Module['_dialog_frame_light_color'] = wasmExports['dialog_frame_light_color'].value;
-  _dialog_frame_shadow_color = Module['_dialog_frame_shadow_color'] = wasmExports['dialog_frame_shadow_color'].value;
-  _dialog_default_background_alt_color_low = Module['_dialog_default_background_alt_color_low'] = wasmExports['dialog_default_background_alt_color_low'].value;
-  _dialog_default_background_color_low = Module['_dialog_default_background_color_low'] = wasmExports['dialog_default_background_color_low'].value;
-  _dialog_help_requested = Module['_dialog_help_requested'] = wasmExports['dialog_help_requested'].value;
-  _dialog_choice_mask = Module['_dialog_choice_mask'] = wasmExports['dialog_choice_mask'].value;
-  _dialog_palette_pending = Module['_dialog_palette_pending'] = wasmExports['dialog_palette_pending'].value;
-  _dialog_mouse_visible = Module['_dialog_mouse_visible'] = wasmExports['dialog_mouse_visible'].value;
-  _dialog_mouse_x = Module['_dialog_mouse_x'] = wasmExports['dialog_mouse_x'].value;
-  _dialog_mouse_y = Module['_dialog_mouse_y'] = wasmExports['dialog_mouse_y'].value;
-  _dialog_mouse_enabled = Module['_dialog_mouse_enabled'] = wasmExports['dialog_mouse_enabled'].value;
-  _dialog_unit_hint_pending = Module['_dialog_unit_hint_pending'] = wasmExports['dialog_unit_hint_pending'].value;
-  _dialog_mouse_clicked = Module['_dialog_mouse_clicked'] = wasmExports['dialog_mouse_clicked'].value;
-  _dialog_mouse_right_button = Module['_dialog_mouse_right_button'] = wasmExports['dialog_mouse_right_button'].value;
-  _dialog_mouse_button_held = Module['_dialog_mouse_button_held'] = wasmExports['dialog_mouse_button_held'].value;
-  _dialog_timed_exit = Module['_dialog_timed_exit'] = wasmExports['dialog_timed_exit'].value;
-  _dialog_numeric_default_text = Module['_dialog_numeric_default_text'] = wasmExports['dialog_numeric_default_text'].value;
-  _dialog_source_kind = Module['_dialog_source_kind'] = wasmExports['dialog_source_kind'].value;
-  _dialog_source = Module['_dialog_source'] = wasmExports['dialog_source'].value;
-  _dialog_placeholder_string = Module['_dialog_placeholder_string'] = wasmExports['dialog_placeholder_string'].value;
-  _dialog_placeholder_number = Module['_dialog_placeholder_number'] = wasmExports['dialog_placeholder_number'].value;
-  _dialog_placeholder_hex = Module['_dialog_placeholder_hex'] = wasmExports['dialog_placeholder_hex'].value;
-  _dialog_hex_padding = Module['_dialog_hex_padding'] = wasmExports['dialog_hex_padding'].value;
-  _dialog_placeholder_country = Module['_dialog_placeholder_country'] = wasmExports['dialog_placeholder_country'].value;
-  _dialog_placeholder_year = Module['_dialog_placeholder_year'] = wasmExports['dialog_placeholder_year'].value;
-  _ovl23_game_year = Module['_ovl23_game_year'] = wasmExports['ovl23_game_year'].value;
-  _dialog_literal_percent = Module['_dialog_literal_percent'] = wasmExports['dialog_literal_percent'].value;
-  _dialog_text_filename = Module['_dialog_text_filename'] = wasmExports['dialog_text_filename'].value;
-  _dialog_key_override_active = Module['_dialog_key_override_active'] = wasmExports['dialog_key_override_active'].value;
-  _dialog_key_override_value = Module['_dialog_key_override_value'] = wasmExports['dialog_key_override_value'].value;
-  _dialog_directive_choices_a = Module['_dialog_directive_choices_a'] = wasmExports['dialog_directive_choices_a'].value;
-  _dialog_directive_choices_b = Module['_dialog_directive_choices_b'] = wasmExports['dialog_directive_choices_b'].value;
-  _dialog_directive_text = Module['_dialog_directive_text'] = wasmExports['dialog_directive_text'].value;
-  _dialog_directive_surface = Module['_dialog_directive_surface'] = wasmExports['dialog_directive_surface'].value;
-  _dialog_surface_handle = Module['_dialog_surface_handle'] = wasmExports['dialog_surface_handle'].value;
-  _dialog_directive_y = Module['_dialog_directive_y'] = wasmExports['dialog_directive_y'].value;
-  _dialog_directive_x = Module['_dialog_directive_x'] = wasmExports['dialog_directive_x'].value;
-  _dialog_directive_layout = Module['_dialog_directive_layout'] = wasmExports['dialog_directive_layout'].value;
-  _dialog_directive_limit = Module['_dialog_directive_limit'] = wasmExports['dialog_directive_limit'].value;
-  _dialog_key_override_extra = Module['_dialog_key_override_extra'] = wasmExports['dialog_key_override_extra'].value;
-  _dialog_directive_disable_choices = Module['_dialog_directive_disable_choices'] = wasmExports['dialog_directive_disable_choices'].value;
-  _dialog_directive_default = Module['_dialog_directive_default'] = wasmExports['dialog_directive_default'].value;
-  _dialog_game_section = Module['_dialog_game_section'] = wasmExports['dialog_game_section'].value;
-  _dialog_display_flags = Module['_dialog_display_flags'] = wasmExports['dialog_display_flags'].value;
-  _dialog_numeric_widget = Module['_dialog_numeric_widget'] = wasmExports['dialog_numeric_widget'].value;
-  _dialog_color_resource_name = Module['_dialog_color_resource_name'] = wasmExports['dialog_color_resource_name'].value;
-  _ovl24_record_extension = Module['_ovl24_record_extension'] = wasmExports['ovl24_record_extension'].value;
-  _ovl24_record_open_mode = Module['_ovl24_record_open_mode'] = wasmExports['ovl24_record_open_mode'].value;
-  _ovl24_line_buffer = Module['_ovl24_line_buffer'] = wasmExports['ovl24_line_buffer'].value;
-  _ovl24_text_cursor = Module['_ovl24_text_cursor'] = wasmExports['ovl24_text_cursor'].value;
-  _ovl24_token_buffer = Module['_ovl24_token_buffer'] = wasmExports['ovl24_token_buffer'].value;
-  _ov25_screen = Module['_ov25_screen'] = wasmExports['ov25_screen'].value;
-  _ov25_artwork = Module['_ov25_artwork'] = wasmExports['ov25_artwork'].value;
-  _ov25_custom_choices = Module['_ov25_custom_choices'] = wasmExports['ov25_custom_choices'].value;
-  _ov25_menu_cursor = Module['_ov25_menu_cursor'] = wasmExports['ov25_menu_cursor'].value;
-  _ov25_custom_title_ids = Module['_ov25_custom_title_ids'] = wasmExports['ov25_custom_title_ids'].value;
-  _ov25_colon_customization = Module['_ov25_colon_customization'] = wasmExports['ov25_colon_customization'].value;
-  _ov25_custom_choice_ids = Module['_ov25_custom_choice_ids'] = wasmExports['ov25_custom_choice_ids'].value;
-  _ov25_customize_heading = Module['_ov25_customize_heading'] = wasmExports['ov25_customize_heading'].value;
-  _ov25_prompt_id = Module['_ov25_prompt_id'] = wasmExports['ov25_prompt_id'].value;
-  _ov25_customize_asset = Module['_ov25_customize_asset'] = wasmExports['ov25_customize_asset'].value;
-  _ov25_difficulty_title_ids = Module['_ov25_difficulty_title_ids'] = wasmExports['ov25_difficulty_title_ids'].value;
-  _ov25_colon_difficulty = Module['_ov25_colon_difficulty'] = wasmExports['ov25_colon_difficulty'].value;
-  _ov25_difficulty_description_ids = Module['_ov25_difficulty_description_ids'] = wasmExports['ov25_difficulty_description_ids'].value;
-  _ov25_difficulty_heading_ids = Module['_ov25_difficulty_heading_ids'] = wasmExports['ov25_difficulty_heading_ids'].value;
-  _ov25_difficulty_asset = Module['_ov25_difficulty_asset'] = wasmExports['ov25_difficulty_asset'].value;
-  _ov25_game_dialog = Module['_ov25_game_dialog'] = wasmExports['ov25_game_dialog'].value;
-  _ov25_difficulty_dialog = Module['_ov25_difficulty_dialog'] = wasmExports['ov25_difficulty_dialog'].value;
-  _ov25_nation_colors = Module['_ov25_nation_colors'] = wasmExports['ov25_nation_colors'].value;
-  _ov25_nation_title_ids = Module['_ov25_nation_title_ids'] = wasmExports['ov25_nation_title_ids'].value;
-  _ov25_colon_nation = Module['_ov25_colon_nation'] = wasmExports['ov25_colon_nation'].value;
-  _ov25_nation_description_ids = Module['_ov25_nation_description_ids'] = wasmExports['ov25_nation_description_ids'].value;
-  _ov25_nation_heading_ids = Module['_ov25_nation_heading_ids'] = wasmExports['ov25_nation_heading_ids'].value;
-  _ov25_nations_asset = Module['_ov25_nations_asset'] = wasmExports['ov25_nations_asset'].value;
-  _ov25_nation_count_setting = Module['_ov25_nation_count_setting'] = wasmExports['ov25_nation_count_setting'].value;
-  _ov25_nation_dialog = Module['_ov25_nation_dialog'] = wasmExports['ov25_nation_dialog'].value;
-  _ov25_multi_nations = Module['_ov25_multi_nations'] = wasmExports['ov25_multi_nations'].value;
-  _ov25_ctype = Module['_ov25_ctype'] = wasmExports['ov25_ctype'].value;
-  _ov25_path_buffer = Module['_ov25_path_buffer'] = wasmExports['ov25_path_buffer'].value;
-  _ov25_option_m = Module['_ov25_option_m'] = wasmExports['ov25_option_m'].value;
-  _ov25_runtime_slot_char = Module['_ov25_runtime_slot_char'] = wasmExports['ov25_runtime_slot_char'].value;
-  _ov25_option_d_word = Module['_ov25_option_d_word'] = wasmExports['ov25_option_d_word'].value;
-  _ov25_option_d_byte = Module['_ov25_option_d_byte'] = wasmExports['ov25_option_d_byte'].value;
-  _ov25_option_l = Module['_ov25_option_l'] = wasmExports['ov25_option_l'].value;
-  _ov25_option_o = Module['_ov25_option_o'] = wasmExports['ov25_option_o'].value;
-  _ov25_locale_path = Module['_ov25_locale_path'] = wasmExports['ov25_locale_path'].value;
-  _ov25_option_v = Module['_ov25_option_v'] = wasmExports['ov25_option_v'].value;
-  _ov25_option_z = Module['_ov25_option_z'] = wasmExports['ov25_option_z'].value;
-  _ov25_option_p = Module['_ov25_option_p'] = wasmExports['ov25_option_p'].value;
-  _ov25_config_filename = Module['_ov25_config_filename'] = wasmExports['ov25_config_filename'].value;
-  _ov25_config_read_mode = Module['_ov25_config_read_mode'] = wasmExports['ov25_config_read_mode'].value;
-  _ov25_config_words = Module['_ov25_config_words'] = wasmExports['ov25_config_words'].value;
-  _ov25_startup_pending = Module['_ov25_startup_pending'] = wasmExports['ov25_startup_pending'].value;
-  _ov25_startup_flag = Module['_ov25_startup_flag'] = wasmExports['ov25_startup_flag'].value;
-  _ov25_env_name = Module['_ov25_env_name'] = wasmExports['ov25_env_name'].value;
-  _ov25_env_multi = Module['_ov25_env_multi'] = wasmExports['ov25_env_multi'].value;
-  _ov25_option_prefixes = Module['_ov25_option_prefixes'] = wasmExports['ov25_option_prefixes'].value;
-  _ov25_default_exe = Module['_ov25_default_exe'] = wasmExports['ov25_default_exe'].value;
-  _ov25_exit_value = Module['_ov25_exit_value'] = wasmExports['ov25_exit_value'].value;
-  _ov25_exit_format = Module['_ov25_exit_format'] = wasmExports['ov25_exit_format'].value;
-  _ov25_map_layers = Module['_ov25_map_layers'] = wasmExports['ov25_map_layers'].value;
-  _ov25_layer_handle_words = Module['_ov25_layer_handle_words'] = wasmExports['ov25_layer_handle_words'].value;
-  _ov25_large_map = Module['_ov25_large_map'] = wasmExports['ov25_large_map'].value;
-  _ov25_allocation_low = Module['_ov25_allocation_low'] = wasmExports['ov25_allocation_low'].value;
-  _ov25_dimensions = Module['_ov25_dimensions'] = wasmExports['ov25_dimensions'].value;
-  _ov25_allocation_high = Module['_ov25_allocation_high'] = wasmExports['ov25_allocation_high'].value;
-  _ov25_layer_height = Module['_ov25_layer_height'] = wasmExports['ov25_layer_height'].value;
-  _ov25_layer_width = Module['_ov25_layer_width'] = wasmExports['ov25_layer_width'].value;
-  _ov25_area = Module['_ov25_area'] = wasmExports['ov25_area'].value;
-  _ov25_map_error = Module['_ov25_map_error'] = wasmExports['ov25_map_error'].value;
-  _ov25_map_filename = Module['_ov25_map_filename'] = wasmExports['ov25_map_filename'].value;
-  _ov25_map_read_mode = Module['_ov25_map_read_mode'] = wasmExports['ov25_map_read_mode'].value;
-  _ov25_map_version = Module['_ov25_map_version'] = wasmExports['ov25_map_version'].value;
-  _ov25_area_low = Module['_ov25_area_low'] = wasmExports['ov25_area_low'].value;
-  _ov25_area_high = Module['_ov25_area_high'] = wasmExports['ov25_area_high'].value;
-  _ov25_map_write_mode = Module['_ov25_map_write_mode'] = wasmExports['ov25_map_write_mode'].value;
-  _ov25_map_skip_file = Module['_ov25_map_skip_file'] = wasmExports['ov25_map_skip_file'].value;
-  _ov25_map_probe_mode = Module['_ov25_map_probe_mode'] = wasmExports['ov25_map_probe_mode'].value;
-  _menu_font_offset = Module['_menu_font_offset'] = wasmExports['menu_font_offset'].value;
-  _menu_font_segment = Module['_menu_font_segment'] = wasmExports['menu_font_segment'].value;
-  _startup_key_menu = Module['_startup_key_menu'] = wasmExports['startup_key_menu'].value;
-  _startup_key_game = Module['_startup_key_game'] = wasmExports['startup_key_game'].value;
-  _menu_separator_a2 = Module['_menu_separator_a2'] = wasmExports['menu_separator_a2'].value;
-  _menu_separator_a3 = Module['_menu_separator_a3'] = wasmExports['menu_separator_a3'].value;
-  _startup_key_view = Module['_startup_key_view'] = wasmExports['startup_key_view'].value;
-  _startup_key_orders_20af = Module['_startup_key_orders_20af'] = wasmExports['startup_key_orders_20af'].value;
-  _startup_key_reports = Module['_startup_key_reports'] = wasmExports['startup_key_reports'].value;
-  _startup_key_trade = Module['_startup_key_trade'] = wasmExports['startup_key_trade'].value;
-  _startup_key_cheat = Module['_startup_key_cheat'] = wasmExports['startup_key_cheat'].value;
-  _cheat_options_byte = Module['_cheat_options_byte'] = wasmExports['cheat_options_byte'].value;
-  _startup_key_pedia_20d3 = Module['_startup_key_pedia_20d3'] = wasmExports['startup_key_pedia_20d3'].value;
-  _startup_error_code = Module['_startup_error_code'] = wasmExports['startup_error_code'].value;
-  _startup_terrain_key = Module['_startup_terrain_key'] = wasmExports['startup_terrain_key'].value;
-  _terrain_sprite_sheet_offset = Module['_terrain_sprite_sheet_offset'] = wasmExports['terrain_sprite_sheet_offset'].value;
-  _terrain_sprite_sheet_segment = Module['_terrain_sprite_sheet_segment'] = wasmExports['terrain_sprite_sheet_segment'].value;
-  _startup_colony_prefix = Module['_startup_colony_prefix'] = wasmExports['startup_colony_prefix'].value;
-  _startup_save_extension = Module['_startup_save_extension'] = wasmExports['startup_save_extension'].value;
-  _dialog_font_kind = Module['_dialog_font_kind'] = wasmExports['dialog_font_kind'].value;
-  _startup_game_section = Module['_startup_game_section'] = wasmExports['startup_game_section'].value;
-  _save_slot_occupied = Module['_save_slot_occupied'] = wasmExports['save_slot_occupied'].value;
-  _difficulty_format_bytes = Module['_difficulty_format_bytes'] = wasmExports['difficulty_format_bytes'].value;
-  _save_summary_format_id = Module['_save_summary_format_id'] = wasmExports['save_summary_format_id'].value;
-  _owner_format_bytes = Module['_owner_format_bytes'] = wasmExports['owner_format_bytes'].value;
-  _season_format_bytes = Module['_season_format_bytes'] = wasmExports['season_format_bytes'].value;
-  _startup_empty_slot_label = Module['_startup_empty_slot_label'] = wasmExports['startup_empty_slot_label'].value;
-  _startup_ds_1f9e_word = Module['_startup_ds_1f9e_word'] = wasmExports['startup_ds_1f9e_word'].value;
-  _startup_ds_1fa0_word = Module['_startup_ds_1fa0_word'] = wasmExports['startup_ds_1fa0_word'].value;
-  _startup_backbuffer_offset_word = Module['_startup_backbuffer_offset_word'] = wasmExports['startup_backbuffer_offset_word'].value;
-  _startup_backbuffer_segment_word = Module['_startup_backbuffer_segment_word'] = wasmExports['startup_backbuffer_segment_word'].value;
-  _startup_savegame_key = Module['_startup_savegame_key'] = wasmExports['startup_savegame_key'].value;
-  _last_save_filename = Module['_last_save_filename'] = wasmExports['last_save_filename'].value;
-  _save_memory_key = Module['_save_memory_key'] = wasmExports['save_memory_key'].value;
-  _save_player_control_at_offset = Module['_save_player_control_at_offset'] = wasmExports['save_player_control_at_offset'].value;
-  _game_year = Module['_game_year'] = wasmExports['game_year'].value;
-  _save_good_key = Module['_save_good_key'] = wasmExports['save_good_key'].value;
-  _save_error_key = Module['_save_error_key'] = wasmExports['save_error_key'].value;
-  _startup_loadgame_key = Module['_startup_loadgame_key'] = wasmExports['startup_loadgame_key'].value;
-  _load_error_key = Module['_load_error_key'] = wasmExports['load_error_key'].value;
-  _dialog_default_y__ds_0833 = Module['_dialog_default_y__ds_0833'] = wasmExports['dialog_default_y__ds_0833'].value;
-  _intro_text_y = Module['_intro_text_y'] = wasmExports['intro_text_y'].value;
-  _startup_dialog_default_bottom_byte = Module['_startup_dialog_default_bottom_byte'] = wasmExports['startup_dialog_default_bottom_byte'].value;
-  _intro_text_bottom = Module['_intro_text_bottom'] = wasmExports['intro_text_bottom'].value;
-  _startup_dialog_default_left_byte = Module['_startup_dialog_default_left_byte'] = wasmExports['startup_dialog_default_left_byte'].value;
-  _intro_text_x = Module['_intro_text_x'] = wasmExports['intro_text_x'].value;
-  _startup_dialog_default_right_byte = Module['_startup_dialog_default_right_byte'] = wasmExports['startup_dialog_default_right_byte'].value;
-  _intro_text_right = Module['_intro_text_right'] = wasmExports['intro_text_right'].value;
-  _startup_dialog_default_width_byte = Module['_startup_dialog_default_width_byte'] = wasmExports['startup_dialog_default_width_byte'].value;
-  _intro_text_width = Module['_intro_text_width'] = wasmExports['intro_text_width'].value;
-  _startup_dialog_default_primary_byte = Module['_startup_dialog_default_primary_byte'] = wasmExports['startup_dialog_default_primary_byte'].value;
-  _intro_style_secondary = Module['_intro_style_secondary'] = wasmExports['intro_style_secondary'].value;
-  _intro_style_primary = Module['_intro_style_primary'] = wasmExports['intro_style_primary'].value;
-  _startup_dialog_default_accent_byte = Module['_startup_dialog_default_accent_byte'] = wasmExports['startup_dialog_default_accent_byte'].value;
-  _intro_style_accent = Module['_intro_style_accent'] = wasmExports['intro_style_accent'].value;
-  _startup_dialog_default_border_byte = Module['_startup_dialog_default_border_byte'] = wasmExports['startup_dialog_default_border_byte'].value;
-  _intro_style_border = Module['_intro_style_border'] = wasmExports['intro_style_border'].value;
-  _startup_dialog_default_background_byte = Module['_startup_dialog_default_background_byte'] = wasmExports['startup_dialog_default_background_byte'].value;
-  _intro_style_background = Module['_intro_style_background'] = wasmExports['intro_style_background'].value;
-  _intro_display_restore = Module['_intro_display_restore'] = wasmExports['intro_display_restore'].value;
-  _dialog_font_offset__ds_1F6C = Module['_dialog_font_offset__ds_1F6C'] = wasmExports['dialog_font_offset__ds_1F6C'].value;
-  _save_format_selector = Module['_save_format_selector'] = wasmExports['save_format_selector'].value;
-  _save_write_mode = Module['_save_write_mode'] = wasmExports['save_write_mode'].value;
-  _startup_save_signature_text = Module['_startup_save_signature_text'] = wasmExports['startup_save_signature_text'].value;
-  _save_format_version = Module['_save_format_version'] = wasmExports['save_format_version'].value;
-  _save_map_dimensions = Module['_save_map_dimensions'] = wasmExports['save_map_dimensions'].value;
-  _head_base = Module['_head_base'] = wasmExports['head_base'].value;
-  _save_block_948e = Module['_save_block_948e'] = wasmExports['save_block_948e'].value;
+  _pickmusic_key = Module['_pickmusic_key'] = wasmExports['pickmusic_key'].value;
+  _planning_best_cargo = Module['_planning_best_cargo'] = wasmExports['planning_best_cargo'].value;
+  _planning_best_cargo_score = Module['_planning_best_cargo_score'] = wasmExports['planning_best_cargo_score'].value;
+  _planning_bonus_accumulator = Module['_planning_bonus_accumulator'] = wasmExports['planning_bonus_accumulator'].value;
+  _planning_food_baseline = Module['_planning_food_baseline'] = wasmExports['planning_food_baseline'].value;
+  _player_array = Module['_player_array'] = wasmExports['player_array'].value;
+  _player_is_ai_by_offset = Module['_player_is_ai_by_offset'] = wasmExports['player_is_ai_by_offset'].value;
+  _player_start_word_at_offset = Module['_player_start_word_at_offset'] = wasmExports['player_start_word_at_offset'].value;
+  _player_status_table = Module['_player_status_table'] = wasmExports['player_status_table'].value;
+  _player_status_table2 = Module['_player_status_table2'] = wasmExports['player_status_table2'].value;
+  _pop_score_table = Module['_pop_score_table'] = wasmExports['pop_score_table'].value;
+  _preserve_allocation_name = Module['_preserve_allocation_name'] = wasmExports['preserve_allocation_name'].value;
+  _preserved_rectangle = Module['_preserved_rectangle'] = wasmExports['preserved_rectangle'].value;
+  _preserved_rectangle_address_high = Module['_preserved_rectangle_address_high'] = wasmExports['preserved_rectangle_address_high'].value;
+  _preserved_rectangle_address_low = Module['_preserved_rectangle_address_low'] = wasmExports['preserved_rectangle_address_low'].value;
+  _preserved_rectangle_record = Module['_preserved_rectangle_record'] = wasmExports['preserved_rectangle_record'].value;
+  _prev_mouse_x = Module['_prev_mouse_x'] = wasmExports['prev_mouse_x'].value;
+  _prev_mouse_y = Module['_prev_mouse_y'] = wasmExports['prev_mouse_y'].value;
+  _prod_delta_table = Module['_prod_delta_table'] = wasmExports['prod_delta_table'].value;
+  _production_cache_scratch_a = Module['_production_cache_scratch_a'] = wasmExports['production_cache_scratch_a'].value;
+  _production_cache_scratch_b = Module['_production_cache_scratch_b'] = wasmExports['production_cache_scratch_b'].value;
+  _production_query_colonist_slot = Module['_production_query_colonist_slot'] = wasmExports['production_query_colonist_slot'].value;
+  _profession_cargo_map = Module['_profession_cargo_map'] = wasmExports['profession_cargo_map'].value;
+  _profession_field_04_at_offset = Module['_profession_field_04_at_offset'] = wasmExports['profession_field_04_at_offset'].value;
+  _profession_field_06_at_offset = Module['_profession_field_06_at_offset'] = wasmExports['profession_field_06_at_offset'].value;
+  _profession_name_a_at_offset = Module['_profession_name_a_at_offset'] = wasmExports['profession_name_a_at_offset'].value;
+  _profession_name_b_at_offset = Module['_profession_name_b_at_offset'] = wasmExports['profession_name_b_at_offset'].value;
+  _profession_names_by_offset = Module['_profession_names_by_offset'] = wasmExports['profession_names_by_offset'].value;
+  _raw_byte_0383 = Module['_raw_byte_0383'] = wasmExports['raw_byte_0383'].value;
+  _raw_byte_0584 = Module['_raw_byte_0584'] = wasmExports['raw_byte_0584'].value;
+  _raw_timer_tick_hi = Module['_raw_timer_tick_hi'] = wasmExports['raw_timer_tick_hi'].value;
+  _raw_timer_tick_lo = Module['_raw_timer_tick_lo'] = wasmExports['raw_timer_tick_lo'].value;
+  _rebel_percent_global = Module['_rebel_percent_global'] = wasmExports['rebel_percent_global'].value;
+  _rebel_sentiment_decade = Module['_rebel_sentiment_decade'] = wasmExports['rebel_sentiment_decade'].value;
+  _rebel_sentiment_pct_word = Module['_rebel_sentiment_pct_word'] = wasmExports['rebel_sentiment_pct_word'].value;
+  _rebel_unrest_label = Module['_rebel_unrest_label'] = wasmExports['rebel_unrest_label'].value;
+  _render_busy = Module['_render_busy'] = wasmExports['render_busy'].value;
+  _render_suppressed = Module['_render_suppressed'] = wasmExports['render_suppressed'].value;
+  _render_units = Module['_render_units'] = wasmExports['render_units'].value;
+  _report_data_0000 = Module['_report_data_0000'] = wasmExports['report_data_0000'].value;
+  _report_population_count_format = Module['_report_population_count_format'] = wasmExports['report_population_count_format'].value;
+  _report_sprite_x = Module['_report_sprite_x'] = wasmExports['report_sprite_x'].value;
+  _report_sprite_y = Module['_report_sprite_y'] = wasmExports['report_sprite_y'].value;
+  _report_surface_offset = Module['_report_surface_offset'] = wasmExports['report_surface_offset'].value;
+  _report_surface_segment = Module['_report_surface_segment'] = wasmExports['report_surface_segment'].value;
+  _resource_allocation_prefix = Module['_resource_allocation_prefix'] = wasmExports['resource_allocation_prefix'].value;
+  _resource_arena_base = Module['_resource_arena_base'] = wasmExports['resource_arena_base'].value;
+  _resource_arena_base_low = Module['_resource_arena_base_low'] = wasmExports['resource_arena_base_low'].value;
+  _resource_arena_cursor = Module['_resource_arena_cursor'] = wasmExports['resource_arena_cursor'].value;
+  _resource_arena_cursor_high = Module['_resource_arena_cursor_high'] = wasmExports['resource_arena_cursor_high'].value;
+  _resource_arena_cursor_low = Module['_resource_arena_cursor_low'] = wasmExports['resource_arena_cursor_low'].value;
+  _resource_arena_load_count = Module['_resource_arena_load_count'] = wasmExports['resource_arena_load_count'].value;
+  _resource_arena_offer = Module['_resource_arena_offer'] = wasmExports['resource_arena_offer'].value;
+  _resource_arena_offer_high = Module['_resource_arena_offer_high'] = wasmExports['resource_arena_offer_high'].value;
+  _resource_arena_offer_low = Module['_resource_arena_offer_low'] = wasmExports['resource_arena_offer_low'].value;
+  _resource_arena_offer_size = Module['_resource_arena_offer_size'] = wasmExports['resource_arena_offer_size'].value;
+  _resource_arena_offer_size_high = Module['_resource_arena_offer_size_high'] = wasmExports['resource_arena_offer_size_high'].value;
+  _resource_arena_offer_size_low = Module['_resource_arena_offer_size_low'] = wasmExports['resource_arena_offer_size_low'].value;
+  _resource_arena_remaining = Module['_resource_arena_remaining'] = wasmExports['resource_arena_remaining'].value;
+  _resource_arena_remaining_high = Module['_resource_arena_remaining_high'] = wasmExports['resource_arena_remaining_high'].value;
+  _resource_arena_remaining_low = Module['_resource_arena_remaining_low'] = wasmExports['resource_arena_remaining_low'].value;
+  _resource_blob_extension = Module['_resource_blob_extension'] = wasmExports['resource_blob_extension'].value;
+  _resource_blob_mode = Module['_resource_blob_mode'] = wasmExports['resource_blob_mode'].value;
+  _resource_building_address = Module['_resource_building_address'] = wasmExports['resource_building_address'].value;
+  _resource_building_address_low = Module['_resource_building_address_low'] = wasmExports['resource_building_address_low'].value;
+  _resource_building_name = Module['_resource_building_name'] = wasmExports['resource_building_name'].value;
+  _resource_context_code = Module['_resource_context_code'] = wasmExports['resource_context_code'].value;
+  _resource_default_extension = Module['_resource_default_extension'] = wasmExports['resource_default_extension'].value;
+  _resource_icons_address = Module['_resource_icons_address'] = wasmExports['resource_icons_address'].value;
+  _resource_icons_address_low = Module['_resource_icons_address_low'] = wasmExports['resource_icons_address_low'].value;
+  _resource_icons_name = Module['_resource_icons_name'] = wasmExports['resource_icons_name'].value;
+  _resource_load_status = Module['_resource_load_status'] = wasmExports['resource_load_status'].value;
+  _resource_palette_destination = Module['_resource_palette_destination'] = wasmExports['resource_palette_destination'].value;
+  _resource_palette_extension = Module['_resource_palette_extension'] = wasmExports['resource_palette_extension'].value;
+  _resource_palette_mode = Module['_resource_palette_mode'] = wasmExports['resource_palette_mode'].value;
+  _resource_phys0_address = Module['_resource_phys0_address'] = wasmExports['resource_phys0_address'].value;
+  _resource_phys0_address_low = Module['_resource_phys0_address_low'] = wasmExports['resource_phys0_address_low'].value;
+  _resource_phys0_default = Module['_resource_phys0_default'] = wasmExports['resource_phys0_default'].value;
+  _resource_phys0_default_high = Module['_resource_phys0_default_high'] = wasmExports['resource_phys0_default_high'].value;
+  _resource_phys0_default_low = Module['_resource_phys0_default_low'] = wasmExports['resource_phys0_default_low'].value;
+  _resource_phys0_name = Module['_resource_phys0_name'] = wasmExports['resource_phys0_name'].value;
+  _resource_read_mode = Module['_resource_read_mode'] = wasmExports['resource_read_mode'].value;
+  _resource_requested_bytes = Module['_resource_requested_bytes'] = wasmExports['resource_requested_bytes'].value;
+  _resource_requested_bytes_high = Module['_resource_requested_bytes_high'] = wasmExports['resource_requested_bytes_high'].value;
+  _resource_requested_bytes_low = Module['_resource_requested_bytes_low'] = wasmExports['resource_requested_bytes_low'].value;
+  _resource_seed = Module['_resource_seed'] = wasmExports['resource_seed'].value;
+  _resource_table_extension = Module['_resource_table_extension'] = wasmExports['resource_table_extension'].value;
+  _resource_table_mode = Module['_resource_table_mode'] = wasmExports['resource_table_mode'].value;
+  _resource_weights = Module['_resource_weights'] = wasmExports['resource_weights'].value;
+  _resource_work_tally = Module['_resource_work_tally'] = wasmExports['resource_work_tally'].value;
+  _retain_preserved_rectangle = Module['_retain_preserved_rectangle'] = wasmExports['retain_preserved_rectangle'].value;
+  _reveal_all = Module['_reveal_all'] = wasmExports['reveal_all'].value;
+  _route_resource_names = Module['_route_resource_names'] = wasmExports['route_resource_names'].value;
+  _royal_background_surface = Module['_royal_background_surface'] = wasmExports['royal_background_surface'].value;
+  _royal_font_key = Module['_royal_font_key'] = wasmExports['royal_font_key'].value;
+  _royal_force_counts = Module['_royal_force_counts'] = wasmExports['royal_force_counts'].value;
+  _rule_link_category_at_offset = Module['_rule_link_category_at_offset'] = wasmExports['rule_link_category_at_offset'].value;
+  _rule_link_extra_at_offset = Module['_rule_link_extra_at_offset'] = wasmExports['rule_link_extra_at_offset'].value;
+  _rule_link_flags_at_offset = Module['_rule_link_flags_at_offset'] = wasmExports['rule_link_flags_at_offset'].value;
+  _rule_link_kind_at_offset = Module['_rule_link_kind_at_offset'] = wasmExports['rule_link_kind_at_offset'].value;
+  _rule_link_successor_at_offset = Module['_rule_link_successor_at_offset'] = wasmExports['rule_link_successor_at_offset'].value;
+  _save_block_0336 = Module['_save_block_0336'] = wasmExports['save_block_0336'].value;
   _save_block_5ad6 = Module['_save_block_5ad6'] = wasmExports['save_block_5ad6'].value;
-  _nation_personality_at_offset = Module['_nation_personality_at_offset'] = wasmExports['nation_personality_at_offset'].value;
   _save_block_8cfc = Module['_save_block_8cfc'] = wasmExports['save_block_8cfc'].value;
+  _save_block_9180 = Module['_save_block_9180'] = wasmExports['save_block_9180'].value;
+  _save_block_9184 = Module['_save_block_9184'] = wasmExports['save_block_9184'].value;
+  _save_block_918c = Module['_save_block_918c'] = wasmExports['save_block_918c'].value;
+  _save_block_91cc = Module['_save_block_91cc'] = wasmExports['save_block_91cc'].value;
+  _save_block_924c = Module['_save_block_924c'] = wasmExports['save_block_924c'].value;
   _save_block_9408 = Module['_save_block_9408'] = wasmExports['save_block_9408'].value;
   _save_block_940c = Module['_save_block_940c'] = wasmExports['save_block_940c'].value;
   _save_block_9410 = Module['_save_block_9410'] = wasmExports['save_block_9410'].value;
-  _save_block_9180 = Module['_save_block_9180'] = wasmExports['save_block_9180'].value;
   _save_block_9414 = Module['_save_block_9414'] = wasmExports['save_block_9414'].value;
   _save_block_9418 = Module['_save_block_9418'] = wasmExports['save_block_9418'].value;
   _save_block_941c = Module['_save_block_941c'] = wasmExports['save_block_941c'].value;
   _save_block_9424 = Module['_save_block_9424'] = wasmExports['save_block_9424'].value;
   _save_block_9428 = Module['_save_block_9428'] = wasmExports['save_block_9428'].value;
   _save_block_942c = Module['_save_block_942c'] = wasmExports['save_block_942c'].value;
-  _save_block_924c = Module['_save_block_924c'] = wasmExports['save_block_924c'].value;
+  _save_block_944e = Module['_save_block_944e'] = wasmExports['save_block_944e'].value;
   _save_block_947e = Module['_save_block_947e'] = wasmExports['save_block_947e'].value;
-  _save_block_95f2 = Module['_save_block_95f2'] = wasmExports['save_block_95f2'].value;
+  _save_block_948e = Module['_save_block_948e'] = wasmExports['save_block_948e'].value;
   _save_block_94a6 = Module['_save_block_94a6'] = wasmExports['save_block_94a6'].value;
   _save_block_94e6 = Module['_save_block_94e6'] = wasmExports['save_block_94e6'].value;
-  _save_block_95b2 = Module['_save_block_95b2'] = wasmExports['save_block_95b2'].value;
   _save_block_9526 = Module['_save_block_9526'] = wasmExports['save_block_9526'].value;
-  _save_block_918c = Module['_save_block_918c'] = wasmExports['save_block_918c'].value;
   _save_block_9572 = Module['_save_block_9572'] = wasmExports['save_block_9572'].value;
-  _save_block_944e = Module['_save_block_944e'] = wasmExports['save_block_944e'].value;
-  _save_block_0336 = Module['_save_block_0336'] = wasmExports['save_block_0336'].value;
-  _save_block_9184 = Module['_save_block_9184'] = wasmExports['save_block_9184'].value;
+  _save_block_95b2 = Module['_save_block_95b2'] = wasmExports['save_block_95b2'].value;
+  _save_block_95f2 = Module['_save_block_95f2'] = wasmExports['save_block_95f2'].value;
   _save_block_9622 = Module['_save_block_9622'] = wasmExports['save_block_9622'].value;
   _save_block_962a = Module['_save_block_962a'] = wasmExports['save_block_962a'].value;
-  _save_block_91cc = Module['_save_block_91cc'] = wasmExports['save_block_91cc'].value;
-  _startup_visible_rows_buffer = Module['_startup_visible_rows_buffer'] = wasmExports['startup_visible_rows_buffer'].value;
-  _startup_visible_cols_buffer = Module['_startup_visible_cols_buffer'] = wasmExports['startup_visible_cols_buffer'].value;
-  _startup_map_overlay_count_buffer = Module['_startup_map_overlay_count_buffer'] = wasmExports['startup_map_overlay_count_buffer'].value;
-  _startup_map_scroll_rows_word = Module['_startup_map_scroll_rows_word'] = wasmExports['startup_map_scroll_rows_word'].value;
-  _startup_map_scroll_cols_word = Module['_startup_map_scroll_cols_word'] = wasmExports['startup_map_scroll_cols_word'].value;
-  _map_layer_bytes_low = Module['_map_layer_bytes_low'] = wasmExports['map_layer_bytes_low'].value;
-  _map_layer_bytes_high = Module['_map_layer_bytes_high'] = wasmExports['map_layer_bytes_high'].value;
-  _map_terrain_layer_offset = Module['_map_terrain_layer_offset'] = wasmExports['map_terrain_layer_offset'].value;
-  _map_terrain_layer_segment = Module['_map_terrain_layer_segment'] = wasmExports['map_terrain_layer_segment'].value;
-  _map_mask_layer_offset = Module['_map_mask_layer_offset'] = wasmExports['map_mask_layer_offset'].value;
-  _map_mask_layer_segment = Module['_map_mask_layer_segment'] = wasmExports['map_mask_layer_segment'].value;
-  _map_visitor_layer_offset = Module['_map_visitor_layer_offset'] = wasmExports['map_visitor_layer_offset'].value;
-  _map_visitor_layer_segment = Module['_map_visitor_layer_segment'] = wasmExports['map_visitor_layer_segment'].value;
+  _save_error_key = Module['_save_error_key'] = wasmExports['save_error_key'].value;
+  _save_format_selector = Module['_save_format_selector'] = wasmExports['save_format_selector'].value;
+  _save_format_version = Module['_save_format_version'] = wasmExports['save_format_version'].value;
+  _save_good_key = Module['_save_good_key'] = wasmExports['save_good_key'].value;
+  _save_inspect_mode = Module['_save_inspect_mode'] = wasmExports['save_inspect_mode'].value;
+  _save_map_dimensions = Module['_save_map_dimensions'] = wasmExports['save_map_dimensions'].value;
+  _save_mem_key = Module['_save_mem_key'] = wasmExports['save_mem_key'].value;
+  _save_memory_key = Module['_save_memory_key'] = wasmExports['save_memory_key'].value;
+  _save_player_control_at_offset = Module['_save_player_control_at_offset'] = wasmExports['save_player_control_at_offset'].value;
+  _save_read_mode = Module['_save_read_mode'] = wasmExports['save_read_mode'].value;
+  _save_slot_occupied = Module['_save_slot_occupied'] = wasmExports['save_slot_occupied'].value;
+  _save_summary_format_id = Module['_save_summary_format_id'] = wasmExports['save_summary_format_id'].value;
+  _save_write_mode = Module['_save_write_mode'] = wasmExports['save_write_mode'].value;
+  _saved_conventional_low_water = Module['_saved_conventional_low_water'] = wasmExports['saved_conventional_low_water'].value;
+  _saved_extended_low_water = Module['_saved_extended_low_water'] = wasmExports['saved_extended_low_water'].value;
+  _saved_video_mode = Module['_saved_video_mode'] = wasmExports['saved_video_mode'].value;
+  _scaled_cursor_x = Module['_scaled_cursor_x'] = wasmExports['scaled_cursor_x'].value;
+  _scaled_cursor_y = Module['_scaled_cursor_y'] = wasmExports['scaled_cursor_y'].value;
+  _score_difficulty_byte = Module['_score_difficulty_byte'] = wasmExports['score_difficulty_byte'].value;
+  _scored_unit_count = Module['_scored_unit_count'] = wasmExports['scored_unit_count'].value;
+  _screen_height = Module['_screen_height'] = wasmExports['screen_height'].value;
+  _screen_width = Module['_screen_width'] = wasmExports['screen_width'].value;
+  _scroll_x = Module['_scroll_x'] = wasmExports['scroll_x'].value;
+  _scroll_y = Module['_scroll_y'] = wasmExports['scroll_y'].value;
+  _season_format_bytes = Module['_season_format_bytes'] = wasmExports['season_format_bytes'].value;
+  _seg000_anim_save_surface = Module['_seg000_anim_save_surface'] = wasmExports['seg000_anim_save_surface'].value;
+  _seg000_animation_render_scale = Module['_seg000_animation_render_scale'] = wasmExports['seg000_animation_render_scale'].value;
+  _seg000_back_buffer_offset = Module['_seg000_back_buffer_offset'] = wasmExports['seg000_back_buffer_offset'].value;
+  _seg000_back_buffer_segment = Module['_seg000_back_buffer_segment'] = wasmExports['seg000_back_buffer_segment'].value;
+  _seg000_back_surface = Module['_seg000_back_surface'] = wasmExports['seg000_back_surface'].value;
+  _seg000_colonies = Module['_seg000_colonies'] = wasmExports['seg000_colonies'].value;
+  _seg000_cursor_grid_offset_x = Module['_seg000_cursor_grid_offset_x'] = wasmExports['seg000_cursor_grid_offset_x'].value;
+  _seg000_cursor_grid_offset_y = Module['_seg000_cursor_grid_offset_y'] = wasmExports['seg000_cursor_grid_offset_y'].value;
+  _seg000_default_font_resource = Module['_seg000_default_font_resource'] = wasmExports['seg000_default_font_resource'].value;
+  _seg000_default_text_background = Module['_seg000_default_text_background'] = wasmExports['seg000_default_text_background'].value;
+  _seg000_default_text_foreground = Module['_seg000_default_text_foreground'] = wasmExports['seg000_default_text_foreground'].value;
+  _seg000_dialog_append_suffix = Module['_seg000_dialog_append_suffix'] = wasmExports['seg000_dialog_append_suffix'].value;
+  _seg000_dialog_font_offset = Module['_seg000_dialog_font_offset'] = wasmExports['seg000_dialog_font_offset'].value;
+  _seg000_dialog_font_segment = Module['_seg000_dialog_font_segment'] = wasmExports['seg000_dialog_font_segment'].value;
+  _seg000_dialog_input_flag = Module['_seg000_dialog_input_flag'] = wasmExports['seg000_dialog_input_flag'].value;
+  _seg000_dialog_text_buffer = Module['_seg000_dialog_text_buffer'] = wasmExports['seg000_dialog_text_buffer'].value;
+  _seg000_dispatch_suffix_50 = Module['_seg000_dispatch_suffix_50'] = wasmExports['seg000_dispatch_suffix_50'].value;
+  _seg000_dispatch_suffix_52 = Module['_seg000_dispatch_suffix_52'] = wasmExports['seg000_dispatch_suffix_52'].value;
+  _seg000_dispatch_suffix_55 = Module['_seg000_dispatch_suffix_55'] = wasmExports['seg000_dispatch_suffix_55'].value;
+  _seg000_dispatch_suffix_58 = Module['_seg000_dispatch_suffix_58'] = wasmExports['seg000_dispatch_suffix_58'].value;
+  _seg000_dispatch_suffix_5c = Module['_seg000_dispatch_suffix_5c'] = wasmExports['seg000_dispatch_suffix_5c'].value;
+  _seg000_dispatch_suffix_5e = Module['_seg000_dispatch_suffix_5e'] = wasmExports['seg000_dispatch_suffix_5e'].value;
+  _seg000_dispatch_suffix_60 = Module['_seg000_dispatch_suffix_60'] = wasmExports['seg000_dispatch_suffix_60'].value;
+  _seg000_dispatch_suffix_62 = Module['_seg000_dispatch_suffix_62'] = wasmExports['seg000_dispatch_suffix_62'].value;
+  _seg000_dispatch_suffix_64 = Module['_seg000_dispatch_suffix_64'] = wasmExports['seg000_dispatch_suffix_64'].value;
+  _seg000_dispatch_suffix_66 = Module['_seg000_dispatch_suffix_66'] = wasmExports['seg000_dispatch_suffix_66'].value;
+  _seg000_dispatch_suffix_68 = Module['_seg000_dispatch_suffix_68'] = wasmExports['seg000_dispatch_suffix_68'].value;
+  _seg000_dispatch_suffix_6a = Module['_seg000_dispatch_suffix_6a'] = wasmExports['seg000_dispatch_suffix_6a'].value;
+  _seg000_display_list_counts = Module['_seg000_display_list_counts'] = wasmExports['seg000_display_list_counts'].value;
+  _seg000_display_list_entries = Module['_seg000_display_list_entries'] = wasmExports['seg000_display_list_entries'].value;
+  _seg000_display_list_secondary = Module['_seg000_display_list_secondary'] = wasmExports['seg000_display_list_secondary'].value;
+  _seg000_event_flag_bytes = Module['_seg000_event_flag_bytes'] = wasmExports['seg000_event_flag_bytes'].value;
+  _seg000_font_secondary_resource = Module['_seg000_font_secondary_resource'] = wasmExports['seg000_font_secondary_resource'].value;
+  _seg000_font_table = Module['_seg000_font_table'] = wasmExports['seg000_font_table'].value;
+  _seg000_format_render_text_suffix = Module['_seg000_format_render_text_suffix'] = wasmExports['seg000_format_render_text_suffix'].value;
+  _seg000_game_options_high = Module['_seg000_game_options_high'] = wasmExports['seg000_game_options_high'].value;
+  _seg000_game_options_low = Module['_seg000_game_options_low'] = wasmExports['seg000_game_options_low'].value;
+  _seg000_intro_caption_buffer = Module['_seg000_intro_caption_buffer'] = wasmExports['seg000_intro_caption_buffer'].value;
+  _seg000_intro_dialog_prefix = Module['_seg000_intro_dialog_prefix'] = wasmExports['seg000_intro_dialog_prefix'].value;
+  _seg000_intro_difficulty_resources = Module['_seg000_intro_difficulty_resources'] = wasmExports['seg000_intro_difficulty_resources'].value;
+  _seg000_intro_display_enabled = Module['_seg000_intro_display_enabled'] = wasmExports['seg000_intro_display_enabled'].value;
+  _seg000_intro_display_restore = Module['_seg000_intro_display_restore'] = wasmExports['seg000_intro_display_restore'].value;
+  _seg000_intro_done = Module['_seg000_intro_done'] = wasmExports['seg000_intro_done'].value;
+  _seg000_intro_filename_prefix = Module['_seg000_intro_filename_prefix'] = wasmExports['seg000_intro_filename_prefix'].value;
+  _seg000_intro_last_tick_high = Module['_seg000_intro_last_tick_high'] = wasmExports['seg000_intro_last_tick_high'].value;
+  _seg000_intro_last_tick_low = Module['_seg000_intro_last_tick_low'] = wasmExports['seg000_intro_last_tick_low'].value;
+  _seg000_intro_nation_resources = Module['_seg000_intro_nation_resources'] = wasmExports['seg000_intro_nation_resources'].value;
+  _seg000_intro_record_name = Module['_seg000_intro_record_name'] = wasmExports['seg000_intro_record_name'].value;
+  _seg000_intro_slide_count = Module['_seg000_intro_slide_count'] = wasmExports['seg000_intro_slide_count'].value;
+  _seg000_intro_style_flags = Module['_seg000_intro_style_flags'] = wasmExports['seg000_intro_style_flags'].value;
+  _seg000_intro_surface = Module['_seg000_intro_surface'] = wasmExports['seg000_intro_surface'].value;
+  _seg000_intro_text_filename = Module['_seg000_intro_text_filename'] = wasmExports['seg000_intro_text_filename'].value;
+  _seg000_intro_text_x = Module['_seg000_intro_text_x'] = wasmExports['seg000_intro_text_x'].value;
+  _seg000_intro_text_y = Module['_seg000_intro_text_y'] = wasmExports['seg000_intro_text_y'].value;
+  _seg000_intro_zero_digit = Module['_seg000_intro_zero_digit'] = wasmExports['seg000_intro_zero_digit'].value;
+  _seg000_midi_enabled = Module['_seg000_midi_enabled'] = wasmExports['seg000_midi_enabled'].value;
+  _seg000_mouse_present_display = Module['_seg000_mouse_present_display'] = wasmExports['seg000_mouse_present_display'].value;
+  _seg000_music_phase_seed = Module['_seg000_music_phase_seed'] = wasmExports['seg000_music_phase_seed'].value;
+  _seg000_music_requested_track = Module['_seg000_music_requested_track'] = wasmExports['seg000_music_requested_track'].value;
+  _seg000_music_saved_era = Module['_seg000_music_saved_era'] = wasmExports['seg000_music_saved_era'].value;
+  _seg000_music_tempo_seed = Module['_seg000_music_tempo_seed'] = wasmExports['seg000_music_tempo_seed'].value;
+  _seg000_nation_colors = Module['_seg000_nation_colors'] = wasmExports['seg000_nation_colors'].value;
+  _seg000_normal_font_offset = Module['_seg000_normal_font_offset'] = wasmExports['seg000_normal_font_offset'].value;
+  _seg000_normal_font_segment = Module['_seg000_normal_font_segment'] = wasmExports['seg000_normal_font_segment'].value;
+  _seg000_scrollbar_list_count = Module['_seg000_scrollbar_list_count'] = wasmExports['seg000_scrollbar_list_count'].value;
+  _seg000_scrollbar_number_indicators = Module['_seg000_scrollbar_number_indicators'] = wasmExports['seg000_scrollbar_number_indicators'].value;
+  _seg000_sprite_table_offset = Module['_seg000_sprite_table_offset'] = wasmExports['seg000_sprite_table_offset'].value;
+  _seg000_sprite_table_segment = Module['_seg000_sprite_table_segment'] = wasmExports['seg000_sprite_table_segment'].value;
+  _seg000_text_buffer_descriptor = Module['_seg000_text_buffer_descriptor'] = wasmExports['seg000_text_buffer_descriptor'].value;
+  _seg000_text_buffer_entry_count = Module['_seg000_text_buffer_entry_count'] = wasmExports['seg000_text_buffer_entry_count'].value;
+  _seg000_tile_height = Module['_seg000_tile_height'] = wasmExports['seg000_tile_height'].value;
+  _seg000_tile_width = Module['_seg000_tile_width'] = wasmExports['seg000_tile_width'].value;
+  _seg000_timed_input_deadline_high = Module['_seg000_timed_input_deadline_high'] = wasmExports['seg000_timed_input_deadline_high'].value;
+  _seg000_timed_input_deadline_low = Module['_seg000_timed_input_deadline_low'] = wasmExports['seg000_timed_input_deadline_low'].value;
+  _seg000_timer_animation_enabled = Module['_seg000_timer_animation_enabled'] = wasmExports['seg000_timer_animation_enabled'].value;
+  _seg000_timer_previous_buttons_low = Module['_seg000_timer_previous_buttons_low'] = wasmExports['seg000_timer_previous_buttons_low'].value;
+  _seg000_tribe_colors = Module['_seg000_tribe_colors'] = wasmExports['seg000_tribe_colors'].value;
+  _seg000_tribe_nations = Module['_seg000_tribe_nations'] = wasmExports['seg000_tribe_nations'].value;
+  _seg000_tribes = Module['_seg000_tribes'] = wasmExports['seg000_tribes'].value;
+  _seg000_turn_attack_pending = Module['_seg000_turn_attack_pending'] = wasmExports['seg000_turn_attack_pending'].value;
+  _seg000_turn_exit_flag = Module['_seg000_turn_exit_flag'] = wasmExports['seg000_turn_exit_flag'].value;
+  _seg000_unit_order_badge_chars = Module['_seg000_unit_order_badge_chars'] = wasmExports['seg000_unit_order_badge_chars'].value;
+  _seg000_unit_render_display_flags = Module['_seg000_unit_render_display_flags'] = wasmExports['seg000_unit_render_display_flags'].value;
+  _seg000_unit_render_show_all = Module['_seg000_unit_render_show_all'] = wasmExports['seg000_unit_render_show_all'].value;
+  _seg000_unit_type_info = Module['_seg000_unit_type_info'] = wasmExports['seg000_unit_type_info'].value;
+  _seg000_view_nation_word = Module['_seg000_view_nation_word'] = wasmExports['seg000_view_nation_word'].value;
+  _seg000_wrapped_text_prompt = Module['_seg000_wrapped_text_prompt'] = wasmExports['seg000_wrapped_text_prompt'].value;
+  _seg000_zero_pad_char = Module['_seg000_zero_pad_char'] = wasmExports['seg000_zero_pad_char'].value;
+  _seg000_zoom_shift = Module['_seg000_zoom_shift'] = wasmExports['seg000_zoom_shift'].value;
+  _seg003_active_timer_offset = Module['_seg003_active_timer_offset'] = wasmExports['seg003_active_timer_offset'].value;
+  _seg003_active_timer_segment = Module['_seg003_active_timer_segment'] = wasmExports['seg003_active_timer_segment'].value;
+  _seg003_animation_tile_height = Module['_seg003_animation_tile_height'] = wasmExports['seg003_animation_tile_height'].value;
+  _seg003_animation_tile_width = Module['_seg003_animation_tile_width'] = wasmExports['seg003_animation_tile_width'].value;
+  _seg003_back_buffer_offset = Module['_seg003_back_buffer_offset'] = wasmExports['seg003_back_buffer_offset'].value;
+  _seg003_back_buffer_segment = Module['_seg003_back_buffer_segment'] = wasmExports['seg003_back_buffer_segment'].value;
+  _seg003_back_surface = Module['_seg003_back_surface'] = wasmExports['seg003_back_surface'].value;
+  _seg003_crt_transfer_mode_word = Module['_seg003_crt_transfer_mode_word'] = wasmExports['seg003_crt_transfer_mode_word'].value;
+  _seg003_cursor_buffer_start = Module['_seg003_cursor_buffer_start'] = wasmExports['seg003_cursor_buffer_start'].value;
+  _seg003_cursor_cached_x = Module['_seg003_cursor_cached_x'] = wasmExports['seg003_cursor_cached_x'].value;
+  _seg003_cursor_cached_y = Module['_seg003_cursor_cached_y'] = wasmExports['seg003_cursor_cached_y'].value;
+  _seg003_cursor_custom_disabled = Module['_seg003_cursor_custom_disabled'] = wasmExports['seg003_cursor_custom_disabled'].value;
+  _seg003_cursor_grid_offset_x = Module['_seg003_cursor_grid_offset_x'] = wasmExports['seg003_cursor_grid_offset_x'].value;
+  _seg003_cursor_grid_offset_y = Module['_seg003_cursor_grid_offset_y'] = wasmExports['seg003_cursor_grid_offset_y'].value;
+  _seg003_cursor_save_buffer_offset = Module['_seg003_cursor_save_buffer_offset'] = wasmExports['seg003_cursor_save_buffer_offset'].value;
+  _seg003_cursor_save_buffer_segment = Module['_seg003_cursor_save_buffer_segment'] = wasmExports['seg003_cursor_save_buffer_segment'].value;
+  _seg003_cursor_saved_dimensions = Module['_seg003_cursor_saved_dimensions'] = wasmExports['seg003_cursor_saved_dimensions'].value;
+  _seg003_cursor_saved_offset = Module['_seg003_cursor_saved_offset'] = wasmExports['seg003_cursor_saved_offset'].value;
+  _seg003_cursor_saved_screen_offset = Module['_seg003_cursor_saved_screen_offset'] = wasmExports['seg003_cursor_saved_screen_offset'].value;
+  _seg003_cursor_saved_segment = Module['_seg003_cursor_saved_segment'] = wasmExports['seg003_cursor_saved_segment'].value;
+  _seg003_cursor_saved_sprite_offset = Module['_seg003_cursor_saved_sprite_offset'] = wasmExports['seg003_cursor_saved_sprite_offset'].value;
+  _seg003_cursor_saved_x = Module['_seg003_cursor_saved_x'] = wasmExports['seg003_cursor_saved_x'].value;
+  _seg003_cursor_scanline_stride = Module['_seg003_cursor_scanline_stride'] = wasmExports['seg003_cursor_scanline_stride'].value;
+  _seg003_cursor_shape_mask = Module['_seg003_cursor_shape_mask'] = wasmExports['seg003_cursor_shape_mask'].value;
+  _seg003_cursor_skip_x = Module['_seg003_cursor_skip_x'] = wasmExports['seg003_cursor_skip_x'].value;
+  _seg003_cursor_skip_y = Module['_seg003_cursor_skip_y'] = wasmExports['seg003_cursor_skip_y'].value;
+  _seg003_cursor_sprite_offset = Module['_seg003_cursor_sprite_offset'] = wasmExports['seg003_cursor_sprite_offset'].value;
+  _seg003_cursor_surface = Module['_seg003_cursor_surface'] = wasmExports['seg003_cursor_surface'].value;
+  _seg003_cursor_visible_height = Module['_seg003_cursor_visible_height'] = wasmExports['seg003_cursor_visible_height'].value;
+  _seg003_cursor_visible_width = Module['_seg003_cursor_visible_width'] = wasmExports['seg003_cursor_visible_width'].value;
+  _seg003_cursor_visible_x = Module['_seg003_cursor_visible_x'] = wasmExports['seg003_cursor_visible_x'].value;
+  _seg003_cursor_visible_y = Module['_seg003_cursor_visible_y'] = wasmExports['seg003_cursor_visible_y'].value;
+  _seg003_custom_cursor_mode = Module['_seg003_custom_cursor_mode'] = wasmExports['seg003_custom_cursor_mode'].value;
+  _seg003_dispatch_table_words = Module['_seg003_dispatch_table_words'] = wasmExports['seg003_dispatch_table_words'].value;
+  _seg003_display_screen_arg0 = Module['_seg003_display_screen_arg0'] = wasmExports['seg003_display_screen_arg0'].value;
+  _seg003_display_screen_arg1 = Module['_seg003_display_screen_arg1'] = wasmExports['seg003_display_screen_arg1'].value;
+  _seg003_draw_origin_linear_offset = Module['_seg003_draw_origin_linear_offset'] = wasmExports['seg003_draw_origin_linear_offset'].value;
+  _seg003_draw_rect_video_column = Module['_seg003_draw_rect_video_column'] = wasmExports['seg003_draw_rect_video_column'].value;
+  _seg003_draw_rect_video_offset = Module['_seg003_draw_rect_video_offset'] = wasmExports['seg003_draw_rect_video_offset'].value;
+  _seg003_file_extension_separator = Module['_seg003_file_extension_separator'] = wasmExports['seg003_file_extension_separator'].value;
+  _seg003_font_palette = Module['_seg003_font_palette'] = wasmExports['seg003_font_palette'].value;
+  _seg003_format_directory = Module['_seg003_format_directory'] = wasmExports['seg003_format_directory'].value;
+  _seg003_format_locale_mode = Module['_seg003_format_locale_mode'] = wasmExports['seg003_format_locale_mode'].value;
+  _seg003_front_surface = Module['_seg003_front_surface'] = wasmExports['seg003_front_surface'].value;
+  _seg003_mouse_coord_x_shift = Module['_seg003_mouse_coord_x_shift'] = wasmExports['seg003_mouse_coord_x_shift'].value;
+  _seg003_mouse_coord_y_shift = Module['_seg003_mouse_coord_y_shift'] = wasmExports['seg003_mouse_coord_y_shift'].value;
+  _seg003_mouse_deferred_raw_x = Module['_seg003_mouse_deferred_raw_x'] = wasmExports['seg003_mouse_deferred_raw_x'].value;
+  _seg003_mouse_deferred_raw_y = Module['_seg003_mouse_deferred_raw_y'] = wasmExports['seg003_mouse_deferred_raw_y'].value;
+  _seg003_mouse_event_lock = Module['_seg003_mouse_event_lock'] = wasmExports['seg003_mouse_event_lock'].value;
+  _seg003_mouse_init_byte_05ab = Module['_seg003_mouse_init_byte_05ab'] = wasmExports['seg003_mouse_init_byte_05ab'].value;
+  _seg003_mouse_present_word = Module['_seg003_mouse_present_word'] = wasmExports['seg003_mouse_present_word'].value;
+  _seg003_mouse_video_mode_word = Module['_seg003_mouse_video_mode_word'] = wasmExports['seg003_mouse_video_mode_word'].value;
+  _seg003_num_active_timer_slots = Module['_seg003_num_active_timer_slots'] = wasmExports['seg003_num_active_timer_slots'].value;
+  _seg003_numeric_prefix_char_class = Module['_seg003_numeric_prefix_char_class'] = wasmExports['seg003_numeric_prefix_char_class'].value;
+  _seg003_palette_anim_offset = Module['_seg003_palette_anim_offset'] = wasmExports['seg003_palette_anim_offset'].value;
+  _seg003_palette_anim_segment = Module['_seg003_palette_anim_segment'] = wasmExports['seg003_palette_anim_segment'].value;
+  _seg003_palette_rotate_scratch = Module['_seg003_palette_rotate_scratch'] = wasmExports['seg003_palette_rotate_scratch'].value;
+  _seg003_path_backslash_a = Module['_seg003_path_backslash_a'] = wasmExports['seg003_path_backslash_a'].value;
+  _seg003_path_backslash_b = Module['_seg003_path_backslash_b'] = wasmExports['seg003_path_backslash_b'].value;
+  _seg003_primary_clip_height = Module['_seg003_primary_clip_height'] = wasmExports['seg003_primary_clip_height'].value;
+  _seg003_primary_clip_offset = Module['_seg003_primary_clip_offset'] = wasmExports['seg003_primary_clip_offset'].value;
+  _seg003_primary_clip_segment = Module['_seg003_primary_clip_segment'] = wasmExports['seg003_primary_clip_segment'].value;
+  _seg003_primary_clip_stride = Module['_seg003_primary_clip_stride'] = wasmExports['seg003_primary_clip_stride'].value;
+  _seg003_save_filename_template = Module['_seg003_save_filename_template'] = wasmExports['seg003_save_filename_template'].value;
+  _seg003_save_read_mode = Module['_seg003_save_read_mode'] = wasmExports['seg003_save_read_mode'].value;
+  _seg003_save_slot_cursor = Module['_seg003_save_slot_cursor'] = wasmExports['seg003_save_slot_cursor'].value;
+  _seg003_save_slot_in_use = Module['_seg003_save_slot_in_use'] = wasmExports['seg003_save_slot_in_use'].value;
+  _seg003_save_write_mode = Module['_seg003_save_write_mode'] = wasmExports['seg003_save_write_mode'].value;
+  _seg003_sprite_table_offset = Module['_seg003_sprite_table_offset'] = wasmExports['seg003_sprite_table_offset'].value;
+  _seg003_sprite_table_segment = Module['_seg003_sprite_table_segment'] = wasmExports['seg003_sprite_table_segment'].value;
+  _seg003_timer_animation_enabled = Module['_seg003_timer_animation_enabled'] = wasmExports['seg003_timer_animation_enabled'].value;
+  _seg003_timer_animation_mode = Module['_seg003_timer_animation_mode'] = wasmExports['seg003_timer_animation_mode'].value;
+  _seg003_timer_byte_0378 = Module['_seg003_timer_byte_0378'] = wasmExports['seg003_timer_byte_0378'].value;
+  _seg003_timer_callback_enabled = Module['_seg003_timer_callback_enabled'] = wasmExports['seg003_timer_callback_enabled'].value;
+  _seg003_timer_callback_offset = Module['_seg003_timer_callback_offset'] = wasmExports['seg003_timer_callback_offset'].value;
+  _seg003_timer_callback_segment = Module['_seg003_timer_callback_segment'] = wasmExports['seg003_timer_callback_segment'].value;
+  _seg003_timer_divider_0376 = Module['_seg003_timer_divider_0376'] = wasmExports['seg003_timer_divider_0376'].value;
+  _seg003_timer_divider_0377 = Module['_seg003_timer_divider_0377'] = wasmExports['seg003_timer_divider_0377'].value;
+  _seg003_timer_frame_skip_counter = Module['_seg003_timer_frame_skip_counter'] = wasmExports['seg003_timer_frame_skip_counter'].value;
+  _seg003_timer_install_flag = Module['_seg003_timer_install_flag'] = wasmExports['seg003_timer_install_flag'].value;
+  _seg003_timer_palette_entry_count = Module['_seg003_timer_palette_entry_count'] = wasmExports['seg003_timer_palette_entry_count'].value;
+  _seg003_timer_saved_callback_sp = Module['_seg003_timer_saved_callback_sp'] = wasmExports['seg003_timer_saved_callback_sp'].value;
+  _seg003_timer_saved_callback_ss = Module['_seg003_timer_saved_callback_ss'] = wasmExports['seg003_timer_saved_callback_ss'].value;
+  _seg003_timer_saved_interrupt_sp = Module['_seg003_timer_saved_interrupt_sp'] = wasmExports['seg003_timer_saved_interrupt_sp'].value;
+  _seg003_timer_saved_interrupt_ss = Module['_seg003_timer_saved_interrupt_ss'] = wasmExports['seg003_timer_saved_interrupt_ss'].value;
+  _seg003_timer_slot_timestamps = Module['_seg003_timer_slot_timestamps'] = wasmExports['seg003_timer_slot_timestamps'].value;
+  _seg003_timer_slots = Module['_seg003_timer_slots'] = wasmExports['seg003_timer_slots'].value;
+  _seg003_turn_display_word = Module['_seg003_turn_display_word'] = wasmExports['seg003_turn_display_word'].value;
+  _seg003_turn_viewport_cache_x = Module['_seg003_turn_viewport_cache_x'] = wasmExports['seg003_turn_viewport_cache_x'].value;
+  _seg003_turn_viewport_cache_y = Module['_seg003_turn_viewport_cache_y'] = wasmExports['seg003_turn_viewport_cache_y'].value;
+  _seg003_unit_info_nation_index_word = Module['_seg003_unit_info_nation_index_word'] = wasmExports['seg003_unit_info_nation_index_word'].value;
+  _seg003_unit_info_nation_text_ids = Module['_seg003_unit_info_nation_text_ids'] = wasmExports['seg003_unit_info_nation_text_ids'].value;
+  _seg003_unit_render_show_all = Module['_seg003_unit_render_show_all'] = wasmExports['seg003_unit_render_show_all'].value;
+  _seg003_unit_render_view_nation = Module['_seg003_unit_render_view_nation'] = wasmExports['seg003_unit_render_view_nation'].value;
+  _seg003_unit_type_name_table = Module['_seg003_unit_type_name_table'] = wasmExports['seg003_unit_type_name_table'].value;
+  _seg003_vga_palette_burst_limit = Module['_seg003_vga_palette_burst_limit'] = wasmExports['seg003_vga_palette_burst_limit'].value;
+  _seg003_viewport_cursor_game_mode = Module['_seg003_viewport_cursor_game_mode'] = wasmExports['seg003_viewport_cursor_game_mode'].value;
+  _seg003_viewport_cursor_visibility = Module['_seg003_viewport_cursor_visibility'] = wasmExports['seg003_viewport_cursor_visibility'].value;
+  _seg003_viewport_cursor_zoom = Module['_seg003_viewport_cursor_zoom'] = wasmExports['seg003_viewport_cursor_zoom'].value;
+  _seg004_c_file_info_prefix = Module['_seg004_c_file_info_prefix'] = wasmExports['seg004_c_file_info_prefix'].value;
+  _seg004_ctrl_break_irq = Module['_seg004_ctrl_break_irq'] = wasmExports['seg004_ctrl_break_irq'].value;
+  _seg004_ctrl_break_saved = Module['_seg004_ctrl_break_saved'] = wasmExports['seg004_ctrl_break_saved'].value;
+  _seg004_device_name_table = Module['_seg004_device_name_table'] = wasmExports['seg004_device_name_table'].value;
+  _seg004_dos_errno_map = Module['_seg004_dos_errno_map'] = wasmExports['seg004_dos_errno_map'].value;
+  _seg004_ds_memory = Module['_seg004_ds_memory'] = wasmExports['seg004_ds_memory'].value;
+  _seg004_near_heap = Module['_seg004_near_heap'] = wasmExports['seg004_near_heap'].value;
+  _seg004_null_string = Module['_seg004_null_string'] = wasmExports['seg004_null_string'].value;
+  _seg004_null_string_len = Module['_seg004_null_string_len'] = wasmExports['seg004_null_string_len'].value;
+  _seg004_printf_state_table = Module['_seg004_printf_state_table'] = wasmExports['seg004_printf_state_table'].value;
+  _seg004_tmp_dir_prefix = Module['_seg004_tmp_dir_prefix'] = wasmExports['seg004_tmp_dir_prefix'].value;
+  _seg004_tmp_separator = Module['_seg004_tmp_separator'] = wasmExports['seg004_tmp_separator'].value;
+  _seg005_atexit_table = Module['_seg005_atexit_table'] = wasmExports['seg005_atexit_table'].value;
+  _seg005_audio_device_table = Module['_seg005_audio_device_table'] = wasmExports['seg005_audio_device_table'].value;
+  _seg005_audio_read_remaining = Module['_seg005_audio_read_remaining'] = wasmExports['seg005_audio_read_remaining'].value;
+  _seg005_audio_read_total = Module['_seg005_audio_read_total'] = wasmExports['seg005_audio_read_total'].value;
+  _seg005_audio_write_remaining = Module['_seg005_audio_write_remaining'] = wasmExports['seg005_audio_write_remaining'].value;
+  _seg005_audio_written = Module['_seg005_audio_written'] = wasmExports['seg005_audio_written'].value;
+  _seg005_cmd_switch_prefix = Module['_seg005_cmd_switch_prefix'] = wasmExports['seg005_cmd_switch_prefix'].value;
+  _seg005_comspec_env_name = Module['_seg005_comspec_env_name'] = wasmExports['seg005_comspec_env_name'].value;
+  _seg005_crt_dos_errno = Module['_seg005_crt_dos_errno'] = wasmExports['seg005_crt_dos_errno'].value;
+  _seg005_crt_dos_handle_limit = Module['_seg005_crt_dos_handle_limit'] = wasmExports['seg005_crt_dos_handle_limit'].value;
+  _seg005_crt_env_file_info_prefix = Module['_seg005_crt_env_file_info_prefix'] = wasmExports['seg005_crt_env_file_info_prefix'].value;
+  _seg005_crt_errno = Module['_seg005_crt_errno'] = wasmExports['seg005_crt_errno'].value;
+  _seg005_crt_fmode_flags = Module['_seg005_crt_fmode_flags'] = wasmExports['seg005_crt_fmode_flags'].value;
+  _seg005_crt_handle_flags = Module['_seg005_crt_handle_flags'] = wasmExports['seg005_crt_handle_flags'].value;
+  _seg005_crt_inherit_handles = Module['_seg005_crt_inherit_handles'] = wasmExports['seg005_crt_inherit_handles'].value;
+  _seg005_crt_psp_segment = Module['_seg005_crt_psp_segment'] = wasmExports['seg005_crt_psp_segment'].value;
+  _seg005_crt_stack_limit = Module['_seg005_crt_stack_limit'] = wasmExports['seg005_crt_stack_limit'].value;
+  _seg005_crt_umask = Module['_seg005_crt_umask'] = wasmExports['seg005_crt_umask'].value;
+  _seg005_ctrlc_vector_off = Module['_seg005_ctrlc_vector_off'] = wasmExports['seg005_ctrlc_vector_off'].value;
+  _seg005_ctrlc_vector_seg = Module['_seg005_ctrlc_vector_seg'] = wasmExports['seg005_ctrlc_vector_seg'].value;
+  _seg005_dos_version_major = Module['_seg005_dos_version_major'] = wasmExports['seg005_dos_version_major'].value;
+  _seg005_dos_version_minor = Module['_seg005_dos_version_minor'] = wasmExports['seg005_dos_version_minor'].value;
+  _seg005_driver_vector_table = Module['_seg005_driver_vector_table'] = wasmExports['seg005_driver_vector_table'].value;
+  _seg005_exec_child_segment = Module['_seg005_exec_child_segment'] = wasmExports['seg005_exec_child_segment'].value;
+  _seg005_exec_env_size = Module['_seg005_exec_env_size'] = wasmExports['seg005_exec_env_size'].value;
+  _seg005_exec_saved_mcb = Module['_seg005_exec_saved_mcb'] = wasmExports['seg005_exec_saved_mcb'].value;
+  _seg005_file_extensions = Module['_seg005_file_extensions'] = wasmExports['seg005_file_extensions'].value;
+  _seg005_heap_min_block_size = Module['_seg005_heap_min_block_size'] = wasmExports['seg005_heap_min_block_size'].value;
+  _seg005_overlay_exec_load_seg = Module['_seg005_overlay_exec_load_seg'] = wasmExports['seg005_overlay_exec_load_seg'].value;
+  _seg005_overlay_exec_reloc_seg = Module['_seg005_overlay_exec_reloc_seg'] = wasmExports['seg005_overlay_exec_reloc_seg'].value;
+  _seg005_overlay_mcb_owner = Module['_seg005_overlay_mcb_owner'] = wasmExports['seg005_overlay_mcb_owner'].value;
+  _seg005_path_env_name = Module['_seg005_path_env_name'] = wasmExports['seg005_path_env_name'].value;
+  _seg005_path_separator = Module['_seg005_path_separator'] = wasmExports['seg005_path_separator'].value;
+  _seg005_sound_music_entry_seg = Module['_seg005_sound_music_entry_seg'] = wasmExports['seg005_sound_music_entry_seg'].value;
+  _seg005_sound_sfx_entry_seg = Module['_seg005_sound_sfx_entry_seg'] = wasmExports['seg005_sound_sfx_entry_seg'].value;
+  _seg005_sound_status_entry_seg = Module['_seg005_sound_status_entry_seg'] = wasmExports['seg005_sound_status_entry_seg'].value;
+  _seg005_xms_available = Module['_seg005_xms_available'] = wasmExports['seg005_xms_available'].value;
+  _seg005_xms_entry_offset = Module['_seg005_xms_entry_offset'] = wasmExports['seg005_xms_entry_offset'].value;
+  _seg005_xms_entry_segment = Module['_seg005_xms_entry_segment'] = wasmExports['seg005_xms_entry_segment'].value;
+  _seg005_xms_handle_count = Module['_seg005_xms_handle_count'] = wasmExports['seg005_xms_handle_count'].value;
+  _seg005_xms_handle_table = Module['_seg005_xms_handle_table'] = wasmExports['seg005_xms_handle_table'].value;
+  _seg005_xms_init_done = Module['_seg005_xms_init_done'] = wasmExports['seg005_xms_init_done'].value;
+  _seg005_xms_slot_a = Module['_seg005_xms_slot_a'] = wasmExports['seg005_xms_slot_a'].value;
+  _seg005_xms_slot_b = Module['_seg005_xms_slot_b'] = wasmExports['seg005_xms_slot_b'].value;
+  _seg005_xms_slot_mode = Module['_seg005_xms_slot_mode'] = wasmExports['seg005_xms_slot_mode'].value;
+  _seg005_xms_umb_base = Module['_seg005_xms_umb_base'] = wasmExports['seg005_xms_umb_base'].value;
+  _seg005_xms_version = Module['_seg005_xms_version'] = wasmExports['seg005_xms_version'].value;
+  _selected_colony_offset = Module['_selected_colony_offset'] = wasmExports['selected_colony_offset'].value;
+  _session_active = Module['_session_active'] = wasmExports['session_active'].value;
+  _session_flags = Module['_session_flags'] = wasmExports['session_flags'].value;
+  _signed_lookup_02ca = Module['_signed_lookup_02ca'] = wasmExports['signed_lookup_02ca'].value;
+  _skip_intro_video = Module['_skip_intro_video'] = wasmExports['skip_intro_video'].value;
+  _sound_channel_mask = Module['_sound_channel_mask'] = wasmExports['sound_channel_mask'].value;
+  _sound_driver_active = Module['_sound_driver_active'] = wasmExports['sound_driver_active'].value;
+  _sound_effect_id = Module['_sound_effect_id'] = wasmExports['sound_effect_id'].value;
+  _sound_effect_timer = Module['_sound_effect_timer'] = wasmExports['sound_effect_timer'].value;
+  _sound_mode = Module['_sound_mode'] = wasmExports['sound_mode'].value;
+  _sound_music_entry_offset = Module['_sound_music_entry_offset'] = wasmExports['sound_music_entry_offset'].value;
+  _sound_playing = Module['_sound_playing'] = wasmExports['sound_playing'].value;
+  _sound_sfx_entry_offset = Module['_sound_sfx_entry_offset'] = wasmExports['sound_sfx_entry_offset'].value;
+  _sound_status_entry_offset = Module['_sound_status_entry_offset'] = wasmExports['sound_status_entry_offset'].value;
+  _sound_tick_flag = Module['_sound_tick_flag'] = wasmExports['sound_tick_flag'].value;
+  _spain_bonus_label = Module['_spain_bonus_label'] = wasmExports['spain_bonus_label'].value;
+  _sprite_data_offset = Module['_sprite_data_offset'] = wasmExports['sprite_data_offset'].value;
+  _sprite_data_segment = Module['_sprite_data_segment'] = wasmExports['sprite_data_segment'].value;
+  _sprite_offset_x = Module['_sprite_offset_x'] = wasmExports['sprite_offset_x'].value;
+  _sprite_offset_y = Module['_sprite_offset_y'] = wasmExports['sprite_offset_y'].value;
+  _sprite_sheet_offset = Module['_sprite_sheet_offset'] = wasmExports['sprite_sheet_offset'].value;
+  _sprite_sheet_segment = Module['_sprite_sheet_segment'] = wasmExports['sprite_sheet_segment'].value;
+  _sprite_x_low_byte = Module['_sprite_x_low_byte'] = wasmExports['sprite_x_low_byte'].value;
+  _startup_america_234f = Module['_startup_america_234f'] = wasmExports['startup_america_234f'].value;
+  _startup_artillery_count_total_word = Module['_startup_artillery_count_total_word'] = wasmExports['startup_artillery_count_total_word'].value;
+  _startup_autoplay_flag_byte = Module['_startup_autoplay_flag_byte'] = wasmExports['startup_autoplay_flag_byte'].value;
+  _startup_backbuffer_offset_word = Module['_startup_backbuffer_offset_word'] = wasmExports['startup_backbuffer_offset_word'].value;
+  _startup_backbuffer_segment_word = Module['_startup_backbuffer_segment_word'] = wasmExports['startup_backbuffer_segment_word'].value;
+  _startup_beginmenu_2345 = Module['_startup_beginmenu_2345'] = wasmExports['startup_beginmenu_2345'].value;
+  _startup_colony_flag_state_word = Module['_startup_colony_flag_state_word'] = wasmExports['startup_colony_flag_state_word'].value;
+  _startup_colony_prefix = Module['_startup_colony_prefix'] = wasmExports['startup_colony_prefix'].value;
+  _startup_country_names_table = Module['_startup_country_names_table'] = wasmExports['startup_country_names_table'].value;
+  _startup_cursor_key = Module['_startup_cursor_key'] = wasmExports['startup_cursor_key'].value;
+  _startup_cursor_segment = Module['_startup_cursor_segment'] = wasmExports['startup_cursor_segment'].value;
+  _startup_dialog_default_accent_byte = Module['_startup_dialog_default_accent_byte'] = wasmExports['startup_dialog_default_accent_byte'].value;
+  _startup_dialog_default_background_byte = Module['_startup_dialog_default_background_byte'] = wasmExports['startup_dialog_default_background_byte'].value;
+  _startup_dialog_default_border_byte = Module['_startup_dialog_default_border_byte'] = wasmExports['startup_dialog_default_border_byte'].value;
+  _startup_dialog_default_bottom_byte = Module['_startup_dialog_default_bottom_byte'] = wasmExports['startup_dialog_default_bottom_byte'].value;
+  _startup_dialog_default_left_byte = Module['_startup_dialog_default_left_byte'] = wasmExports['startup_dialog_default_left_byte'].value;
+  _startup_dialog_default_primary_byte = Module['_startup_dialog_default_primary_byte'] = wasmExports['startup_dialog_default_primary_byte'].value;
+  _startup_dialog_default_right_byte = Module['_startup_dialog_default_right_byte'] = wasmExports['startup_dialog_default_right_byte'].value;
+  _startup_dialog_default_width_byte = Module['_startup_dialog_default_width_byte'] = wasmExports['startup_dialog_default_width_byte'].value;
+  _startup_display_ptr_hi_word = Module['_startup_display_ptr_hi_word'] = wasmExports['startup_display_ptr_hi_word'].value;
+  _startup_display_ptr_lo_word = Module['_startup_display_ptr_lo_word'] = wasmExports['startup_display_ptr_lo_word'].value;
+  _startup_ds_0104_word = Module['_startup_ds_0104_word'] = wasmExports['startup_ds_0104_word'].value;
+  _startup_ds_018c_word = Module['_startup_ds_018c_word'] = wasmExports['startup_ds_018c_word'].value;
+  _startup_ds_082e_word = Module['_startup_ds_082e_word'] = wasmExports['startup_ds_082e_word'].value;
+  _startup_ds_083a_word = Module['_startup_ds_083a_word'] = wasmExports['startup_ds_083a_word'].value;
+  _startup_ds_14a4_word = Module['_startup_ds_14a4_word'] = wasmExports['startup_ds_14a4_word'].value;
+  _startup_ds_14a8_word = Module['_startup_ds_14a8_word'] = wasmExports['startup_ds_14a8_word'].value;
+  _startup_ds_14ae_word = Module['_startup_ds_14ae_word'] = wasmExports['startup_ds_14ae_word'].value;
+  _startup_ds_14b0_word = Module['_startup_ds_14b0_word'] = wasmExports['startup_ds_14b0_word'].value;
+  _startup_ds_14b2_word = Module['_startup_ds_14b2_word'] = wasmExports['startup_ds_14b2_word'].value;
+  _startup_ds_14b4_word = Module['_startup_ds_14b4_word'] = wasmExports['startup_ds_14b4_word'].value;
+  _startup_ds_14b6_word = Module['_startup_ds_14b6_word'] = wasmExports['startup_ds_14b6_word'].value;
+  _startup_ds_14b8_word = Module['_startup_ds_14b8_word'] = wasmExports['startup_ds_14b8_word'].value;
+  _startup_ds_14ba_word = Module['_startup_ds_14ba_word'] = wasmExports['startup_ds_14ba_word'].value;
+  _startup_ds_1f56_byte = Module['_startup_ds_1f56_byte'] = wasmExports['startup_ds_1f56_byte'].value;
+  _startup_ds_1f9e_word = Module['_startup_ds_1f9e_word'] = wasmExports['startup_ds_1f9e_word'].value;
+  _startup_ds_1fa0_word = Module['_startup_ds_1fa0_word'] = wasmExports['startup_ds_1fa0_word'].value;
+  _startup_ds_260a_word = Module['_startup_ds_260a_word'] = wasmExports['startup_ds_260a_word'].value;
+  _startup_ds_53de_word = Module['_startup_ds_53de_word'] = wasmExports['startup_ds_53de_word'].value;
+  _startup_ds_8334_word = Module['_startup_ds_8334_word'] = wasmExports['startup_ds_8334_word'].value;
+  _startup_ds_8336_word = Module['_startup_ds_8336_word'] = wasmExports['startup_ds_8336_word'].value;
+  _startup_ds_83a8_word = Module['_startup_ds_83a8_word'] = wasmExports['startup_ds_83a8_word'].value;
+  _startup_ds_8d80_word = Module['_startup_ds_8d80_word'] = wasmExports['startup_ds_8d80_word'].value;
+  _startup_ds_917a_word = Module['_startup_ds_917a_word'] = wasmExports['startup_ds_917a_word'].value;
+  _startup_ds_9400_word = Module['_startup_ds_9400_word'] = wasmExports['startup_ds_9400_word'].value;
+  _startup_ds_9402_word = Module['_startup_ds_9402_word'] = wasmExports['startup_ds_9402_word'].value;
+  _startup_ds_9404_word = Module['_startup_ds_9404_word'] = wasmExports['startup_ds_9404_word'].value;
+  _startup_ds_9406_word = Module['_startup_ds_9406_word'] = wasmExports['startup_ds_9406_word'].value;
+  _startup_empty_slot_label = Module['_startup_empty_slot_label'] = wasmExports['startup_empty_slot_label'].value;
+  _startup_end_turn_flag_byte = Module['_startup_end_turn_flag_byte'] = wasmExports['startup_end_turn_flag_byte'].value;
+  _startup_error_code = Module['_startup_error_code'] = wasmExports['startup_error_code'].value;
+  _startup_european_power_count_byte = Module['_startup_european_power_count_byte'] = wasmExports['startup_european_power_count_byte'].value;
+  _startup_expedition_man_o_war_word = Module['_startup_expedition_man_o_war_word'] = wasmExports['startup_expedition_man_o_war_word'].value;
+  _startup_expeditionary_force_2_table = Module['_startup_expeditionary_force_2_table'] = wasmExports['startup_expeditionary_force_2_table'].value;
+  _startup_expeditionary_force_table = Module['_startup_expeditionary_force_table'] = wasmExports['startup_expeditionary_force_table'].value;
+  _startup_font_intro = Module['_startup_font_intro'] = wasmExports['startup_font_intro'].value;
+  _startup_font_tiny = Module['_startup_font_tiny'] = wasmExports['startup_font_tiny'].value;
+  _startup_forced_view_nation_word = Module['_startup_forced_view_nation_word'] = wasmExports['startup_forced_view_nation_word'].value;
+  _startup_forested_21bf = Module['_startup_forested_21bf'] = wasmExports['startup_forested_21bf'].value;
+  _startup_game_section = Module['_startup_game_section'] = wasmExports['startup_game_section'].value;
+  _startup_gfx_rect_a = Module['_startup_gfx_rect_a'] = wasmExports['startup_gfx_rect_a'].value;
+  _startup_gfx_rect_a_flags_word = Module['_startup_gfx_rect_a_flags_word'] = wasmExports['startup_gfx_rect_a_flags_word'].value;
+  _startup_gfx_rect_a_ptr_word = Module['_startup_gfx_rect_a_ptr_word'] = wasmExports['startup_gfx_rect_a_ptr_word'].value;
+  _startup_gfx_rect_b = Module['_startup_gfx_rect_b'] = wasmExports['startup_gfx_rect_b'].value;
+  _startup_gfx_state_ptrs_word = Module['_startup_gfx_state_ptrs_word'] = wasmExports['startup_gfx_state_ptrs_word'].value;
+  _startup_head_flags_hi_byte = Module['_startup_head_flags_hi_byte'] = wasmExports['startup_head_flags_hi_byte'].value;
+  _startup_head_flags_lo_word = Module['_startup_head_flags_lo_word'] = wasmExports['startup_head_flags_lo_word'].value;
+  _startup_head_save_slot_word = Module['_startup_head_save_slot_word'] = wasmExports['startup_head_save_slot_word'].value;
+  _startup_indian_nation_count_byte = Module['_startup_indian_nation_count_byte'] = wasmExports['startup_indian_nation_count_byte'].value;
+  _startup_key_actions = Module['_startup_key_actions'] = wasmExports['startup_key_actions'].value;
+  _startup_key_amer2_mp = Module['_startup_key_amer2_mp'] = wasmExports['startup_key_amer2_mp'].value;
+  _startup_key_attitude = Module['_startup_key_attitude'] = wasmExports['startup_key_attitude'].value;
+  _startup_key_attitudinal = Module['_startup_key_attitudinal'] = wasmExports['startup_key_attitudinal'].value;
+  _startup_key_building = Module['_startup_key_building'] = wasmExports['startup_key_building'].value;
+  _startup_key_cargo = Module['_startup_key_cargo'] = wasmExports['startup_key_cargo'].value;
+  _startup_key_cheat = Module['_startup_key_cheat'] = wasmExports['startup_key_cheat'].value;
+  _startup_key_class = Module['_startup_key_class'] = wasmExports['startup_key_class'].value;
+  _startup_key_cmessage = Module['_startup_key_cmessage'] = wasmExports['startup_key_cmessage'].value;
+  _startup_key_cmisc = Module['_startup_key_cmisc'] = wasmExports['startup_key_cmisc'].value;
+  _startup_key_colonyname = Module['_startup_key_colonyname'] = wasmExports['startup_key_colonyname'].value;
+  _startup_key_colors = Module['_startup_key_colors'] = wasmExports['startup_key_colors'].value;
+  _startup_key_country = Module['_startup_key_country'] = wasmExports['startup_key_country'].value;
+  _startup_key_ctitle = Module['_startup_key_ctitle'] = wasmExports['startup_key_ctitle'].value;
+  _startup_key_difficulty = Module['_startup_key_difficulty'] = wasmExports['startup_key_difficulty'].value;
+  _startup_key_eurolabel = Module['_startup_key_eurolabel'] = wasmExports['startup_key_eurolabel'].value;
+  _startup_key_fathers = Module['_startup_key_fathers'] = wasmExports['startup_key_fathers'].value;
+  _startup_key_founding = Module['_startup_key_founding'] = wasmExports['startup_key_founding'].value;
+  _startup_key_game = Module['_startup_key_game'] = wasmExports['startup_key_game'].value;
+  _startup_key_homeport = Module['_startup_key_homeport'] = wasmExports['startup_key_homeport'].value;
+  _startup_key_info = Module['_startup_key_info'] = wasmExports['startup_key_info'].value;
+  _startup_key_kinglss = Module['_startup_key_kinglss'] = wasmExports['startup_key_kinglss'].value;
+  _startup_key_labels = Module['_startup_key_labels'] = wasmExports['startup_key_labels'].value;
+  _startup_key_leadername_2218 = Module['_startup_key_leadername_2218'] = wasmExports['startup_key_leadername_2218'].value;
+  _startup_key_levels = Module['_startup_key_levels'] = wasmExports['startup_key_levels'].value;
+  _startup_key_menu = Module['_startup_key_menu'] = wasmExports['startup_key_menu'].value;
+  _startup_key_misc = Module['_startup_key_misc'] = wasmExports['startup_key_misc'].value;
+  _startup_key_miscellaneous = Module['_startup_key_miscellaneous'] = wasmExports['startup_key_miscellaneous'].value;
+  _startup_key_mission = Module['_startup_key_mission'] = wasmExports['startup_key_mission'].value;
+  _startup_key_names = Module['_startup_key_names'] = wasmExports['startup_key_names'].value;
+  _startup_key_nationabbrev = Module['_startup_key_nationabbrev'] = wasmExports['startup_key_nationabbrev'].value;
+  _startup_key_nationality = Module['_startup_key_nationality'] = wasmExports['startup_key_nationality'].value;
+  _startup_key_orders_20af = Module['_startup_key_orders_20af'] = wasmExports['startup_key_orders_20af'].value;
+  _startup_key_orders_225d = Module['_startup_key_orders_225d'] = wasmExports['startup_key_orders_225d'].value;
+  _startup_key_other_names = Module['_startup_key_other_names'] = wasmExports['startup_key_other_names'].value;
+  _startup_key_pedia_20d3 = Module['_startup_key_pedia_20d3'] = wasmExports['startup_key_pedia_20d3'].value;
+  _startup_key_pedia_22ec = Module['_startup_key_pedia_22ec'] = wasmExports['startup_key_pedia_22ec'].value;
+  _startup_key_professions = Module['_startup_key_professions'] = wasmExports['startup_key_professions'].value;
+  _startup_key_reports = Module['_startup_key_reports'] = wasmExports['startup_key_reports'].value;
+  _startup_key_resource = Module['_startup_key_resource'] = wasmExports['startup_key_resource'].value;
+  _startup_key_route = Module['_startup_key_route'] = wasmExports['startup_key_route'].value;
+  _startup_key_scenario = Module['_startup_key_scenario'] = wasmExports['startup_key_scenario'].value;
+  _startup_key_seasons = Module['_startup_key_seasons'] = wasmExports['startup_key_seasons'].value;
+  _startup_key_trade = Module['_startup_key_trade'] = wasmExports['startup_key_trade'].value;
+  _startup_key_tribes = Module['_startup_key_tribes'] = wasmExports['startup_key_tribes'].value;
+  _startup_key_unforested = Module['_startup_key_unforested'] = wasmExports['startup_key_unforested'].value;
+  _startup_key_unit = Module['_startup_key_unit'] = wasmExports['startup_key_unit'].value;
+  _startup_key_values = Module['_startup_key_values'] = wasmExports['startup_key_values'].value;
+  _startup_key_viceroy = Module['_startup_key_viceroy'] = wasmExports['startup_key_viceroy'].value;
+  _startup_key_view = Module['_startup_key_view'] = wasmExports['startup_key_view'].value;
+  _startup_last_colony_viewed_word = Module['_startup_last_colony_viewed_word'] = wasmExports['startup_last_colony_viewed_word'].value;
+  _startup_last_tribe_viewed_word = Module['_startup_last_tribe_viewed_word'] = wasmExports['startup_last_tribe_viewed_word'].value;
+  _startup_last_unit_viewed_word = Module['_startup_last_unit_viewed_word'] = wasmExports['startup_last_unit_viewed_word'].value;
+  _startup_loadgame_key = Module['_startup_loadgame_key'] = wasmExports['startup_loadgame_key'].value;
+  _startup_map_cursor_layer_word = Module['_startup_map_cursor_layer_word'] = wasmExports['startup_map_cursor_layer_word'].value;
+  _startup_map_cursor_offset_word = Module['_startup_map_cursor_offset_word'] = wasmExports['startup_map_cursor_offset_word'].value;
+  _startup_map_filename_8554 = Module['_startup_map_filename_8554'] = wasmExports['startup_map_filename_8554'].value;
   _startup_map_fourth_layer_offset = Module['_startup_map_fourth_layer_offset'] = wasmExports['startup_map_fourth_layer_offset'].value;
   _startup_map_fourth_layer_segment = Module['_startup_map_fourth_layer_segment'] = wasmExports['startup_map_fourth_layer_segment'].value;
-  _game_random_seed = Module['_game_random_seed'] = wasmExports['game_random_seed'].value;
-  _save_inspect_mode = Module['_save_inspect_mode'] = wasmExports['save_inspect_mode'].value;
-  _save_read_mode = Module['_save_read_mode'] = wasmExports['save_read_mode'].value;
-  _startup_sound_options_byte = Module['_startup_sound_options_byte'] = wasmExports['startup_sound_options_byte'].value;
-  _startup_resource_counter_c_word = Module['_startup_resource_counter_c_word'] = wasmExports['startup_resource_counter_c_word'].value;
-  _game_options_low_byte = Module['_game_options_low_byte'] = wasmExports['game_options_low_byte'].value;
-  _startup_autoplay_flag_byte = Module['_startup_autoplay_flag_byte'] = wasmExports['startup_autoplay_flag_byte'].value;
-  _background_height = Module['_background_height'] = wasmExports['background_height'].value;
-  _background_stride = Module['_background_stride'] = wasmExports['background_stride'].value;
-  _background_offset = Module['_background_offset'] = wasmExports['background_offset'].value;
-  _background_segment = Module['_background_segment'] = wasmExports['background_segment'].value;
-  _opening_display_rows = Module['_opening_display_rows'] = wasmExports['opening_display_rows'].value;
-  _opening_display_stride = Module['_opening_display_stride'] = wasmExports['opening_display_stride'].value;
-  _startup_display_ptr_lo_word = Module['_startup_display_ptr_lo_word'] = wasmExports['startup_display_ptr_lo_word'].value;
-  _startup_display_ptr_hi_word = Module['_startup_display_ptr_hi_word'] = wasmExports['startup_display_ptr_hi_word'].value;
-  _nation_leader_key = Module['_nation_leader_key'] = wasmExports['nation_leader_key'].value;
-  _default_nation_name = Module['_default_nation_name'] = wasmExports['default_nation_name'].value;
-  _nation_intro_key = Module['_nation_intro_key'] = wasmExports['nation_intro_key'].value;
-  _nation_multi_key = Module['_nation_multi_key'] = wasmExports['nation_multi_key'].value;
-  _nation_multi_select_mask = Module['_nation_multi_select_mask'] = wasmExports['nation_multi_select_mask'].value;
-  _startup_head_flags_hi_byte = Module['_startup_head_flags_hi_byte'] = wasmExports['startup_head_flags_hi_byte'].value;
-  _terrain_name_at_offset = Module['_terrain_name_at_offset'] = wasmExports['terrain_name_at_offset'].value;
-  _terrain_movement_at_offset = Module['_terrain_movement_at_offset'] = wasmExports['terrain_movement_at_offset'].value;
-  _terrain_defense_at_offset = Module['_terrain_defense_at_offset'] = wasmExports['terrain_defense_at_offset'].value;
-  _terrain_rule_04_at_offset = Module['_terrain_rule_04_at_offset'] = wasmExports['terrain_rule_04_at_offset'].value;
-  _terrain_rule_05_at_offset = Module['_terrain_rule_05_at_offset'] = wasmExports['terrain_rule_05_at_offset'].value;
-  _terrain_cost_by_offset = Module['_terrain_cost_by_offset'] = wasmExports['terrain_cost_by_offset'].value;
-  _buildingrecord_unclassified_code_02_at_offset = Module['_buildingrecord_unclassified_code_02_at_offset'] = wasmExports['buildingrecord_unclassified_code_02_at_offset'].value;
-  _buildingrecord_prerequisite_flag_at_offset = Module['_buildingrecord_prerequisite_flag_at_offset'] = wasmExports['buildingrecord_prerequisite_flag_at_offset'].value;
-  _buildingrecord_next_flag_at_offset = Module['_buildingrecord_next_flag_at_offset'] = wasmExports['buildingrecord_next_flag_at_offset'].value;
-  _buildingrecord_cargo_map_index_at_offset = Module['_buildingrecord_cargo_map_index_at_offset'] = wasmExports['buildingrecord_cargo_map_index_at_offset'].value;
-  _startup_table_8f87_byte = Module['_startup_table_8f87_byte'] = wasmExports['startup_table_8f87_byte'].value;
-  _building_category_slots = Module['_building_category_slots'] = wasmExports['building_category_slots'].value;
-  _rule_link_flags_at_offset = Module['_rule_link_flags_at_offset'] = wasmExports['rule_link_flags_at_offset'].value;
-  _rule_link_kind_at_offset = Module['_rule_link_kind_at_offset'] = wasmExports['rule_link_kind_at_offset'].value;
-  _rule_link_successor_at_offset = Module['_rule_link_successor_at_offset'] = wasmExports['rule_link_successor_at_offset'].value;
-  _rule_link_extra_at_offset = Module['_rule_link_extra_at_offset'] = wasmExports['rule_link_extra_at_offset'].value;
-  _rule_link_category_at_offset = Module['_rule_link_category_at_offset'] = wasmExports['rule_link_category_at_offset'].value;
-  _startup_key_names = Module['_startup_key_names'] = wasmExports['startup_key_names'].value;
-  _startup_key_seasons = Module['_startup_key_seasons'] = wasmExports['startup_key_seasons'].value;
-  _startup_season_names_table = Module['_startup_season_names_table'] = wasmExports['startup_season_names_table'].value;
-  _startup_key_unforested = Module['_startup_key_unforested'] = wasmExports['startup_key_unforested'].value;
-  _startup_forested_21bf = Module['_startup_forested_21bf'] = wasmExports['startup_forested_21bf'].value;
+  _startup_map_overlay_count_buffer = Module['_startup_map_overlay_count_buffer'] = wasmExports['startup_map_overlay_count_buffer'].value;
+  _startup_map_scroll_cols_word = Module['_startup_map_scroll_cols_word'] = wasmExports['startup_map_scroll_cols_word'].value;
+  _startup_map_scroll_rows_word = Module['_startup_map_scroll_rows_word'] = wasmExports['startup_map_scroll_rows_word'].value;
+  _startup_map_surface_offset = Module['_startup_map_surface_offset'] = wasmExports['startup_map_surface_offset'].value;
+  _startup_map_surface_rows = Module['_startup_map_surface_rows'] = wasmExports['startup_map_surface_rows'].value;
+  _startup_map_surface_segment = Module['_startup_map_surface_segment'] = wasmExports['startup_map_surface_segment'].value;
+  _startup_map_surface_stride = Module['_startup_map_surface_stride'] = wasmExports['startup_map_surface_stride'].value;
+  _startup_nation_relations_table = Module['_startup_nation_relations_table'] = wasmExports['startup_nation_relations_table'].value;
+  _startup_opentile_key = Module['_startup_opentile_key'] = wasmExports['startup_opentile_key'].value;
   _startup_other_21c8 = Module['_startup_other_21c8'] = wasmExports['startup_other_21c8'].value;
-  _startup_key_other_names = Module['_startup_key_other_names'] = wasmExports['startup_key_other_names'].value;
   _startup_other_terrain_names_table = Module['_startup_other_terrain_names_table'] = wasmExports['startup_other_terrain_names_table'].value;
-  _startup_key_resource = Module['_startup_key_resource'] = wasmExports['startup_key_resource'].value;
+  _startup_palette_key = Module['_startup_palette_key'] = wasmExports['startup_palette_key'].value;
+  _startup_parch_key = Module['_startup_parch_key'] = wasmExports['startup_parch_key'].value;
+  _startup_price_accumulators_table = Module['_startup_price_accumulators_table'] = wasmExports['startup_price_accumulators_table'].value;
+  _startup_resource_counter_c_word = Module['_startup_resource_counter_c_word'] = wasmExports['startup_resource_counter_c_word'].value;
   _startup_resource_names_table = Module['_startup_resource_names_table'] = wasmExports['startup_resource_names_table'].value;
-  _resource_weights = Module['_resource_weights'] = wasmExports['resource_weights'].value;
-  _startup_key_country = Module['_startup_key_country'] = wasmExports['startup_key_country'].value;
-  _startup_country_names_table = Module['_startup_country_names_table'] = wasmExports['startup_country_names_table'].value;
-  _country_flags = Module['_country_flags'] = wasmExports['country_flags'].value;
-  _startup_key_nationality = Module['_startup_key_nationality'] = wasmExports['startup_key_nationality'].value;
-  _startup_key_nationabbrev = Module['_startup_key_nationabbrev'] = wasmExports['startup_key_nationabbrev'].value;
-  _nation_abbreviation_names = Module['_nation_abbreviation_names'] = wasmExports['nation_abbreviation_names'].value;
-  _startup_key_homeport = Module['_startup_key_homeport'] = wasmExports['startup_key_homeport'].value;
-  _home_port_names = Module['_home_port_names'] = wasmExports['home_port_names'].value;
-  _startup_key_colonyname = Module['_startup_key_colonyname'] = wasmExports['startup_key_colonyname'].value;
-  _startup_key_leadername_2218 = Module['_startup_key_leadername_2218'] = wasmExports['startup_key_leadername_2218'].value;
-  _nation_personality_second_at_offset = Module['_nation_personality_second_at_offset'] = wasmExports['nation_personality_second_at_offset'].value;
-  _nation_personality_third_at_offset = Module['_nation_personality_third_at_offset'] = wasmExports['nation_personality_third_at_offset'].value;
-  _startup_key_mission = Module['_startup_key_mission'] = wasmExports['startup_key_mission'].value;
-  _mission_names = Module['_mission_names'] = wasmExports['mission_names'].value;
-  _startup_key_difficulty = Module['_startup_key_difficulty'] = wasmExports['startup_key_difficulty'].value;
-  _difficulty_names = Module['_difficulty_names'] = wasmExports['difficulty_names'].value;
-  _startup_key_class = Module['_startup_key_class'] = wasmExports['startup_key_class'].value;
-  _class_name_id_at_offset = Module['_class_name_id_at_offset'] = wasmExports['class_name_id_at_offset'].value;
-  _class_value_at_offset = Module['_class_value_at_offset'] = wasmExports['class_value_at_offset'].value;
-  _startup_key_building = Module['_startup_key_building'] = wasmExports['startup_key_building'].value;
-  _building_name_id_at_offset = Module['_building_name_id_at_offset'] = wasmExports['building_name_id_at_offset'].value;
-  _building_hammer_cost_at_offset = Module['_building_hammer_cost_at_offset'] = wasmExports['building_hammer_cost_at_offset'].value;
-  _buildingrecord_tool_cost_base_at_offset = Module['_buildingrecord_tool_cost_base_at_offset'] = wasmExports['buildingrecord_tool_cost_base_at_offset'].value;
-  _buildingrecord_minimum_population_at_offset = Module['_buildingrecord_minimum_population_at_offset'] = wasmExports['buildingrecord_minimum_population_at_offset'].value;
-  _startup_table_8f8b_byte = Module['_startup_table_8f8b_byte'] = wasmExports['startup_table_8f8b_byte'].value;
-  _startup_key_scenario = Module['_startup_key_scenario'] = wasmExports['startup_key_scenario'].value;
+  _startup_save_extension = Module['_startup_save_extension'] = wasmExports['startup_save_extension'].value;
+  _startup_save_signature_text = Module['_startup_save_signature_text'] = wasmExports['startup_save_signature_text'].value;
+  _startup_savegame_key = Module['_startup_savegame_key'] = wasmExports['startup_savegame_key'].value;
+  _startup_season_names_table = Module['_startup_season_names_table'] = wasmExports['startup_season_names_table'].value;
+  _startup_show_all_nations_word = Module['_startup_show_all_nations_word'] = wasmExports['startup_show_all_nations_word'].value;
+  _startup_sound_key = Module['_startup_sound_key'] = wasmExports['startup_sound_key'].value;
+  _startup_sound_mode = Module['_startup_sound_mode'] = wasmExports['startup_sound_mode'].value;
+  _startup_sound_options_byte = Module['_startup_sound_options_byte'] = wasmExports['startup_sound_options_byte'].value;
+  _startup_sound_options_word = Module['_startup_sound_options_word'] = wasmExports['startup_sound_options_word'].value;
+  _startup_sound_word_260c = Module['_startup_sound_word_260c'] = wasmExports['startup_sound_word_260c'].value;
+  _startup_sound_word_260e = Module['_startup_sound_word_260e'] = wasmExports['startup_sound_word_260e'].value;
+  _startup_sound_word_2610 = Module['_startup_sound_word_2610'] = wasmExports['startup_sound_word_2610'].value;
+  _startup_sound_word_2612 = Module['_startup_sound_word_2612'] = wasmExports['startup_sound_word_2612'].value;
+  _startup_sound_word_2614 = Module['_startup_sound_word_2614'] = wasmExports['startup_sound_word_2614'].value;
+  _startup_sound_word_2616 = Module['_startup_sound_word_2616'] = wasmExports['startup_sound_word_2616'].value;
+  _startup_surface_8330 = Module['_startup_surface_8330'] = wasmExports['startup_surface_8330'].value;
+  _startup_table_2f7a_byte = Module['_startup_table_2f7a_byte'] = wasmExports['startup_table_2f7a_byte'].value;
+  _startup_table_5232_byte = Module['_startup_table_5232_byte'] = wasmExports['startup_table_5232_byte'].value;
+  _startup_table_5238_byte = Module['_startup_table_5238_byte'] = wasmExports['startup_table_5238_byte'].value;
+  _startup_table_523b_byte = Module['_startup_table_523b_byte'] = wasmExports['startup_table_523b_byte'].value;
+  _startup_table_523c_byte = Module['_startup_table_523c_byte'] = wasmExports['startup_table_523c_byte'].value;
+  _startup_table_523d_byte = Module['_startup_table_523d_byte'] = wasmExports['startup_table_523d_byte'].value;
   _startup_table_883a_byte = Module['_startup_table_883a_byte'] = wasmExports['startup_table_883a_byte'].value;
   _startup_table_883b_byte = Module['_startup_table_883b_byte'] = wasmExports['startup_table_883b_byte'].value;
-  _startup_key_professions = Module['_startup_key_professions'] = wasmExports['startup_key_professions'].value;
-  _profession_name_a_at_offset = Module['_profession_name_a_at_offset'] = wasmExports['profession_name_a_at_offset'].value;
-  _profession_name_b_at_offset = Module['_profession_name_b_at_offset'] = wasmExports['profession_name_b_at_offset'].value;
-  _profession_field_04_at_offset = Module['_profession_field_04_at_offset'] = wasmExports['profession_field_04_at_offset'].value;
-  _profession_field_06_at_offset = Module['_profession_field_06_at_offset'] = wasmExports['profession_field_06_at_offset'].value;
-  _startup_key_cargo = Module['_startup_key_cargo'] = wasmExports['startup_key_cargo'].value;
-  _cargo_resource_names = Module['_cargo_resource_names'] = wasmExports['cargo_resource_names'].value;
+  _startup_table_883c_byte = Module['_startup_table_883c_byte'] = wasmExports['startup_table_883c_byte'].value;
+  _startup_table_8f87_byte = Module['_startup_table_8f87_byte'] = wasmExports['startup_table_8f87_byte'].value;
+  _startup_table_8f8b_byte = Module['_startup_table_8f8b_byte'] = wasmExports['startup_table_8f8b_byte'].value;
+  _startup_table_9654_byte = Module['_startup_table_9654_byte'] = wasmExports['startup_table_9654_byte'].value;
+  _startup_table_9655_byte = Module['_startup_table_9655_byte'] = wasmExports['startup_table_9655_byte'].value;
+  _startup_table_9656_byte = Module['_startup_table_9656_byte'] = wasmExports['startup_table_9656_byte'].value;
+  _startup_table_9657_byte = Module['_startup_table_9657_byte'] = wasmExports['startup_table_9657_byte'].value;
   _startup_table_96fc_byte = Module['_startup_table_96fc_byte'] = wasmExports['startup_table_96fc_byte'].value;
   _startup_table_96fd_byte = Module['_startup_table_96fd_byte'] = wasmExports['startup_table_96fd_byte'].value;
   _startup_table_96fe_byte = Module['_startup_table_96fe_byte'] = wasmExports['startup_table_96fe_byte'].value;
@@ -11946,695 +12489,152 @@ function assignWasmExports(wasmExports) {
   _startup_table_9702_byte = Module['_startup_table_9702_byte'] = wasmExports['startup_table_9702_byte'].value;
   _startup_table_9703_byte = Module['_startup_table_9703_byte'] = wasmExports['startup_table_9703_byte'].value;
   _startup_table_9704_byte = Module['_startup_table_9704_byte'] = wasmExports['startup_table_9704_byte'].value;
-  _startup_table_2f7a_byte = Module['_startup_table_2f7a_byte'] = wasmExports['startup_table_2f7a_byte'].value;
-  _startup_key_unit = Module['_startup_key_unit'] = wasmExports['startup_key_unit'].value;
-  _unit_type_name_id_at_offset = Module['_unit_type_name_id_at_offset'] = wasmExports['unit_type_name_id_at_offset'].value;
-  _startup_table_5232_byte = Module['_startup_table_5232_byte'] = wasmExports['startup_table_5232_byte'].value;
-  _unittypeprops_move_budget_at_offset = Module['_unittypeprops_move_budget_at_offset'] = wasmExports['unittypeprops_move_budget_at_offset'].value;
-  _unittypeprops_combat_attack_base_at_offset = Module['_unittypeprops_combat_attack_base_at_offset'] = wasmExports['unittypeprops_combat_attack_base_at_offset'].value;
-  _unittypeprops_combat_defense_base_at_offset = Module['_unittypeprops_combat_defense_base_at_offset'] = wasmExports['unittypeprops_combat_defense_base_at_offset'].value;
-  _startup_table_5238_byte = Module['_startup_table_5238_byte'] = wasmExports['startup_table_5238_byte'].value;
-  _unittypeprops_construction_hammer_base_at_offset = Module['_unittypeprops_construction_hammer_base_at_offset'] = wasmExports['unittypeprops_construction_hammer_base_at_offset'].value;
-  _unittypeprops_construction_tool_base_at_offset = Module['_unittypeprops_construction_tool_base_at_offset'] = wasmExports['unittypeprops_construction_tool_base_at_offset'].value;
-  _startup_table_523b_byte = Module['_startup_table_523b_byte'] = wasmExports['startup_table_523b_byte'].value;
-  _startup_table_523c_byte = Module['_startup_table_523c_byte'] = wasmExports['startup_table_523c_byte'].value;
-  _startup_table_523d_byte = Module['_startup_table_523d_byte'] = wasmExports['startup_table_523d_byte'].value;
-  _startup_key_orders_225d = Module['_startup_key_orders_225d'] = wasmExports['startup_key_orders_225d'].value;
-  _order_names = Module['_order_names'] = wasmExports['order_names'].value;
-  _order_hotkeys = Module['_order_hotkeys'] = wasmExports['order_hotkeys'].value;
-  _startup_key_actions = Module['_startup_key_actions'] = wasmExports['startup_key_actions'].value;
-  _action_names = Module['_action_names'] = wasmExports['action_names'].value;
-  _startup_key_values = Module['_startup_key_values'] = wasmExports['startup_key_values'].value;
-  _value_names = Module['_value_names'] = wasmExports['value_names'].value;
-  _startup_key_attitude = Module['_startup_key_attitude'] = wasmExports['startup_key_attitude'].value;
-  _attitude_names = Module['_attitude_names'] = wasmExports['attitude_names'].value;
-  _startup_key_attitudinal = Module['_startup_key_attitudinal'] = wasmExports['startup_key_attitudinal'].value;
-  _attitudinal_names = Module['_attitudinal_names'] = wasmExports['attitudinal_names'].value;
-  _startup_key_levels = Module['_startup_key_levels'] = wasmExports['startup_key_levels'].value;
-  _level_name_a_at_offset = Module['_level_name_a_at_offset'] = wasmExports['level_name_a_at_offset'].value;
-  _level_name_b_at_offset = Module['_level_name_b_at_offset'] = wasmExports['level_name_b_at_offset'].value;
-  _level_name_c_at_offset = Module['_level_name_c_at_offset'] = wasmExports['level_name_c_at_offset'].value;
-  _startup_key_tribes = Module['_startup_key_tribes'] = wasmExports['startup_key_tribes'].value;
+  _startup_terrain_key = Module['_startup_terrain_key'] = wasmExports['startup_terrain_key'].value;
+  _startup_timer_high = Module['_startup_timer_high'] = wasmExports['startup_timer_high'].value;
+  _startup_visible_cols_buffer = Module['_startup_visible_cols_buffer'] = wasmExports['startup_visible_cols_buffer'].value;
+  _startup_visible_rows_buffer = Module['_startup_visible_rows_buffer'] = wasmExports['startup_visible_rows_buffer'].value;
+  _startup_woodtile_key = Module['_startup_woodtile_key'] = wasmExports['startup_woodtile_key'].value;
+  _startup_word_table_1e7e = Module['_startup_word_table_1e7e'] = wasmExports['startup_word_table_1e7e'].value;
+  _status_message_index = Module['_status_message_index'] = wasmExports['status_message_index'].value;
+  _system_allocation_name = Module['_system_allocation_name'] = wasmExports['system_allocation_name'].value;
+  _terrain_cost_by_offset = Module['_terrain_cost_by_offset'] = wasmExports['terrain_cost_by_offset'].value;
+  _terrain_cursor_offset = Module['_terrain_cursor_offset'] = wasmExports['terrain_cursor_offset'].value;
+  _terrain_cursor_segment = Module['_terrain_cursor_segment'] = wasmExports['terrain_cursor_segment'].value;
+  _terrain_defense_at_offset = Module['_terrain_defense_at_offset'] = wasmExports['terrain_defense_at_offset'].value;
+  _terrain_display_mode = Module['_terrain_display_mode'] = wasmExports['terrain_display_mode'].value;
+  _terrain_has_yield_by_offset = Module['_terrain_has_yield_by_offset'] = wasmExports['terrain_has_yield_by_offset'].value;
+  _terrain_label = Module['_terrain_label'] = wasmExports['terrain_label'].value;
+  _terrain_layer_offset = Module['_terrain_layer_offset'] = wasmExports['terrain_layer_offset'].value;
+  _terrain_layer_segment = Module['_terrain_layer_segment'] = wasmExports['terrain_layer_segment'].value;
+  _terrain_movement_at_offset = Module['_terrain_movement_at_offset'] = wasmExports['terrain_movement_at_offset'].value;
+  _terrain_name_at_offset = Module['_terrain_name_at_offset'] = wasmExports['terrain_name_at_offset'].value;
+  _terrain_resource_table = Module['_terrain_resource_table'] = wasmExports['terrain_resource_table'].value;
+  _terrain_rule_04_at_offset = Module['_terrain_rule_04_at_offset'] = wasmExports['terrain_rule_04_at_offset'].value;
+  _terrain_rule_05_at_offset = Module['_terrain_rule_05_at_offset'] = wasmExports['terrain_rule_05_at_offset'].value;
+  _terrain_source_height = Module['_terrain_source_height'] = wasmExports['terrain_source_height'].value;
+  _terrain_source_offset = Module['_terrain_source_offset'] = wasmExports['terrain_source_offset'].value;
+  _terrain_source_segment = Module['_terrain_source_segment'] = wasmExports['terrain_source_segment'].value;
+  _terrain_source_stride = Module['_terrain_source_stride'] = wasmExports['terrain_source_stride'].value;
+  _terrain_sprite_sheet_offset = Module['_terrain_sprite_sheet_offset'] = wasmExports['terrain_sprite_sheet_offset'].value;
+  _terrain_sprite_sheet_segment = Module['_terrain_sprite_sheet_segment'] = wasmExports['terrain_sprite_sheet_segment'].value;
+  _tile_bonus_cache = Module['_tile_bonus_cache'] = wasmExports['tile_bonus_cache'].value;
+  _tile_bonus_cache_valid = Module['_tile_bonus_cache_valid'] = wasmExports['tile_bonus_cache_valid'].value;
+  _tile_checker_phase = Module['_tile_checker_phase'] = wasmExports['tile_checker_phase'].value;
+  _tile_checker_phase_byte = Module['_tile_checker_phase_byte'] = wasmExports['tile_checker_phase_byte'].value;
+  _tile_owner_grid_a = Module['_tile_owner_grid_a'] = wasmExports['tile_owner_grid_a'].value;
+  _tile_owner_grid_b = Module['_tile_owner_grid_b'] = wasmExports['tile_owner_grid_b'].value;
+  _tile_pixel_height = Module['_tile_pixel_height'] = wasmExports['tile_pixel_height'].value;
+  _tile_pixel_width = Module['_tile_pixel_width'] = wasmExports['tile_pixel_width'].value;
+  _tile_pixel_x = Module['_tile_pixel_x'] = wasmExports['tile_pixel_x'].value;
+  _tile_pixel_y = Module['_tile_pixel_y'] = wasmExports['tile_pixel_y'].value;
+  _tile_sheet_offset = Module['_tile_sheet_offset'] = wasmExports['tile_sheet_offset'].value;
+  _tile_sheet_segment = Module['_tile_sheet_segment'] = wasmExports['tile_sheet_segment'].value;
+  _timer_callback_pending = Module['_timer_callback_pending'] = wasmExports['timer_callback_pending'].value;
+  _timer_callback_reentrant_count = Module['_timer_callback_reentrant_count'] = wasmExports['timer_callback_reentrant_count'].value;
+  _timer_callback_running = Module['_timer_callback_running'] = wasmExports['timer_callback_running'].value;
+  _timer_tick_hi = Module['_timer_tick_hi'] = wasmExports['timer_tick_hi'].value;
+  _timer_tick_lo = Module['_timer_tick_lo'] = wasmExports['timer_tick_lo'].value;
+  _tory_unrest_label = Module['_tory_unrest_label'] = wasmExports['tory_unrest_label'].value;
+  _trade_gold_by_nation = Module['_trade_gold_by_nation'] = wasmExports['trade_gold_by_nation'].value;
+  _trade_route_count = Module['_trade_route_count'] = wasmExports['trade_route_count'].value;
+  _trade_tons_by_nation = Module['_trade_tons_by_nation'] = wasmExports['trade_tons_by_nation'].value;
+  _tribe_colors = Module['_tribe_colors'] = wasmExports['tribe_colors'].value;
+  _tribe_count = Module['_tribe_count'] = wasmExports['tribe_count'].value;
+  _tribe_flags_by_offset = Module['_tribe_flags_by_offset'] = wasmExports['tribe_flags_by_offset'].value;
   _tribe_name_a_at_offset = Module['_tribe_name_a_at_offset'] = wasmExports['tribe_name_a_at_offset'].value;
   _tribe_name_b_at_offset = Module['_tribe_name_b_at_offset'] = wasmExports['tribe_name_b_at_offset'].value;
   _tribe_name_c_at_offset = Module['_tribe_name_c_at_offset'] = wasmExports['tribe_name_c_at_offset'].value;
-  _tribe_colors = Module['_tribe_colors'] = wasmExports['tribe_colors'].value;
-  _startup_key_founding = Module['_startup_key_founding'] = wasmExports['startup_key_founding'].value;
-  _father_category_names = Module['_father_category_names'] = wasmExports['father_category_names'].value;
-  _startup_key_fathers = Module['_startup_key_fathers'] = wasmExports['startup_key_fathers'].value;
-  _father_name_id_at_offset = Module['_father_name_id_at_offset'] = wasmExports['father_name_id_at_offset'].value;
-  _startup_table_9654_byte = Module['_startup_table_9654_byte'] = wasmExports['startup_table_9654_byte'].value;
-  _startup_table_9655_byte = Module['_startup_table_9655_byte'] = wasmExports['startup_table_9655_byte'].value;
-  _startup_table_9656_byte = Module['_startup_table_9656_byte'] = wasmExports['startup_table_9656_byte'].value;
-  _startup_table_9657_byte = Module['_startup_table_9657_byte'] = wasmExports['startup_table_9657_byte'].value;
-  _startup_key_colors = Module['_startup_key_colors'] = wasmExports['startup_key_colors'].value;
-  _startup_key_labels = Module['_startup_key_labels'] = wasmExports['startup_key_labels'].value;
-  _startup_key_info = Module['_startup_key_info'] = wasmExports['startup_key_info'].value;
-  _info_resource_names = Module['_info_resource_names'] = wasmExports['info_resource_names'].value;
-  _startup_key_misc = Module['_startup_key_misc'] = wasmExports['startup_key_misc'].value;
-  _misc_resource_names = Module['_misc_resource_names'] = wasmExports['misc_resource_names'].value;
-  _startup_key_route = Module['_startup_key_route'] = wasmExports['startup_key_route'].value;
-  _route_resource_names = Module['_route_resource_names'] = wasmExports['route_resource_names'].value;
-  _startup_key_cmisc = Module['_startup_key_cmisc'] = wasmExports['startup_key_cmisc'].value;
-  _colony_misc_names = Module['_colony_misc_names'] = wasmExports['colony_misc_names'].value;
-  _startup_key_ctitle = Module['_startup_key_ctitle'] = wasmExports['startup_key_ctitle'].value;
-  _colony_title_names = Module['_colony_title_names'] = wasmExports['colony_title_names'].value;
-  _startup_key_cmessage = Module['_startup_key_cmessage'] = wasmExports['startup_key_cmessage'].value;
-  _colony_message_names = Module['_colony_message_names'] = wasmExports['colony_message_names'].value;
-  _startup_key_eurolabel = Module['_startup_key_eurolabel'] = wasmExports['startup_key_eurolabel'].value;
-  _europe_label_names = Module['_europe_label_names'] = wasmExports['europe_label_names'].value;
-  _startup_key_pedia_22ec = Module['_startup_key_pedia_22ec'] = wasmExports['startup_key_pedia_22ec'].value;
-  _startup_key_miscellaneous = Module['_startup_key_miscellaneous'] = wasmExports['startup_key_miscellaneous'].value;
-  _pedia_misc_names = Module['_pedia_misc_names'] = wasmExports['pedia_misc_names'].value;
-  _startup_colony_flag_state_word = Module['_startup_colony_flag_state_word'] = wasmExports['startup_colony_flag_state_word'].value;
-  _startup_key_kinglss = Module['_startup_key_kinglss'] = wasmExports['startup_key_kinglss'].value;
-  _royal_background_surface = Module['_royal_background_surface'] = wasmExports['royal_background_surface'].value;
-  _royal_font_key = Module['_royal_font_key'] = wasmExports['royal_font_key'].value;
-  _startup_ds_1f56_byte = Module['_startup_ds_1f56_byte'] = wasmExports['startup_ds_1f56_byte'].value;
-  _startup_key_viceroy = Module['_startup_key_viceroy'] = wasmExports['startup_key_viceroy'].value;
-  _startup_map_filename_8554 = Module['_startup_map_filename_8554'] = wasmExports['startup_map_filename_8554'].value;
-  _startup_key_amer2_mp = Module['_startup_key_amer2_mp'] = wasmExports['startup_key_amer2_mp'].value;
-  _startup_head_save_slot_word = Module['_startup_head_save_slot_word'] = wasmExports['startup_head_save_slot_word'].value;
-  _startup_sound_options_word = Module['_startup_sound_options_word'] = wasmExports['startup_sound_options_word'].value;
-  _startup_forced_view_nation_word = Module['_startup_forced_view_nation_word'] = wasmExports['startup_forced_view_nation_word'].value;
-  _startup_last_colony_viewed_word = Module['_startup_last_colony_viewed_word'] = wasmExports['startup_last_colony_viewed_word'].value;
-  _startup_last_unit_viewed_word = Module['_startup_last_unit_viewed_word'] = wasmExports['startup_last_unit_viewed_word'].value;
-  _startup_nation_relations_table = Module['_startup_nation_relations_table'] = wasmExports['startup_nation_relations_table'].value;
-  _startup_show_all_nations_word = Module['_startup_show_all_nations_word'] = wasmExports['startup_show_all_nations_word'].value;
-  _startup_head_flags_lo_word = Module['_startup_head_flags_lo_word'] = wasmExports['startup_head_flags_lo_word'].value;
-  _rebel_sentiment_pct_word = Module['_rebel_sentiment_pct_word'] = wasmExports['rebel_sentiment_pct_word'].value;
-  _startup_last_tribe_viewed_word = Module['_startup_last_tribe_viewed_word'] = wasmExports['startup_last_tribe_viewed_word'].value;
-  _startup_price_accumulators_table = Module['_startup_price_accumulators_table'] = wasmExports['startup_price_accumulators_table'].value;
-  _startup_expeditionary_force_2_table = Module['_startup_expeditionary_force_2_table'] = wasmExports['startup_expeditionary_force_2_table'].value;
-  _startup_expeditionary_force_table = Module['_startup_expeditionary_force_table'] = wasmExports['startup_expeditionary_force_table'].value;
-  _extra_game_flags = Module['_extra_game_flags'] = wasmExports['extra_game_flags'].value;
-  _startup_expedition_man_o_war_word = Module['_startup_expedition_man_o_war_word'] = wasmExports['startup_expedition_man_o_war_word'].value;
-  _startup_artillery_count_total_word = Module['_startup_artillery_count_total_word'] = wasmExports['startup_artillery_count_total_word'].value;
-  _startup_ds_53de_word = Module['_startup_ds_53de_word'] = wasmExports['startup_ds_53de_word'].value;
-  _startup_ds_018c_word = Module['_startup_ds_018c_word'] = wasmExports['startup_ds_018c_word'].value;
-  _startup_map_cursor_offset_word = Module['_startup_map_cursor_offset_word'] = wasmExports['startup_map_cursor_offset_word'].value;
-  _startup_map_cursor_layer_word = Module['_startup_map_cursor_layer_word'] = wasmExports['startup_map_cursor_layer_word'].value;
-  _map_generation_error_code = Module['_map_generation_error_code'] = wasmExports['map_generation_error_code'].value;
-  _startup_map_surface_rows = Module['_startup_map_surface_rows'] = wasmExports['startup_map_surface_rows'].value;
-  _startup_map_surface_stride = Module['_startup_map_surface_stride'] = wasmExports['startup_map_surface_stride'].value;
-  _startup_map_surface_offset = Module['_startup_map_surface_offset'] = wasmExports['startup_map_surface_offset'].value;
-  _startup_map_surface_segment = Module['_startup_map_surface_segment'] = wasmExports['startup_map_surface_segment'].value;
-  _father_owners = Module['_father_owners'] = wasmExports['father_owners'].value;
-  _startup_indian_nation_count_byte = Module['_startup_indian_nation_count_byte'] = wasmExports['startup_indian_nation_count_byte'].value;
-  _startup_european_power_count_byte = Module['_startup_european_power_count_byte'] = wasmExports['startup_european_power_count_byte'].value;
-  _startup_table_883c_byte = Module['_startup_table_883c_byte'] = wasmExports['startup_table_883c_byte'].value;
-  _unit_order_at_offset = Module['_unit_order_at_offset'] = wasmExports['unit_order_at_offset'].value;
+  _tribe_plural_ids = Module['_tribe_plural_ids'] = wasmExports['tribe_plural_ids'].value;
+  _tribe_policy_bytes = Module['_tribe_policy_bytes'] = wasmExports['tribe_policy_bytes'].value;
+  _tribe_singular_ids = Module['_tribe_singular_ids'] = wasmExports['tribe_singular_ids'].value;
+  _tribe_title_ids = Module['_tribe_title_ids'] = wasmExports['tribe_title_ids'].value;
+  _turn = Module['_turn'] = wasmExports['turn'].value;
+  _turn_processing = Module['_turn_processing'] = wasmExports['turn_processing'].value;
+  _unit_artwork_bytes = Module['_unit_artwork_bytes'] = wasmExports['unit_artwork_bytes'].value;
+  _unit_attack_base_by_offset = Module['_unit_attack_base_by_offset'] = wasmExports['unit_attack_base_by_offset'].value;
+  _unit_cargo_at_offset = Module['_unit_cargo_at_offset'] = wasmExports['unit_cargo_at_offset'].value;
+  _unit_colony_by_offset = Module['_unit_colony_by_offset'] = wasmExports['unit_colony_by_offset'].value;
+  _unit_count = Module['_unit_count'] = wasmExports['unit_count'].value;
+  _unit_cycle_by_offset = Module['_unit_cycle_by_offset'] = wasmExports['unit_cycle_by_offset'].value;
   _unit_goto_x_at_offset = Module['_unit_goto_x_at_offset'] = wasmExports['unit_goto_x_at_offset'].value;
   _unit_goto_y_at_offset = Module['_unit_goto_y_at_offset'] = wasmExports['unit_goto_y_at_offset'].value;
+  _unit_order_at_offset = Module['_unit_order_at_offset'] = wasmExports['unit_order_at_offset'].value;
+  _unit_order_by_offset = Module['_unit_order_by_offset'] = wasmExports['unit_order_by_offset'].value;
+  _unit_prod_table = Module['_unit_prod_table'] = wasmExports['unit_prod_table'].value;
+  _unit_profession_by_offset = Module['_unit_profession_by_offset'] = wasmExports['unit_profession_by_offset'].value;
+  _unit_selection_mode = Module['_unit_selection_mode'] = wasmExports['unit_selection_mode'].value;
+  _unit_target_x_by_offset = Module['_unit_target_x_by_offset'] = wasmExports['unit_target_x_by_offset'].value;
+  _unit_target_y_by_offset = Module['_unit_target_y_by_offset'] = wasmExports['unit_target_y_by_offset'].value;
+  _unit_tile_x_bytes = Module['_unit_tile_x_bytes'] = wasmExports['unit_tile_x_bytes'].value;
+  _unit_tile_y_bytes = Module['_unit_tile_y_bytes'] = wasmExports['unit_tile_y_bytes'].value;
   _unit_type_at_offset = Module['_unit_type_at_offset'] = wasmExports['unit_type_at_offset'].value;
-  _unit_cargo_at_offset = Module['_unit_cargo_at_offset'] = wasmExports['unit_cargo_at_offset'].value;
-  _player_start_word_at_offset = Module['_player_start_word_at_offset'] = wasmExports['player_start_word_at_offset'].value;
-  _mouse_enabled = Module['_mouse_enabled'] = wasmExports['mouse_enabled'].value;
-  _startup_ds_0104_word = Module['_startup_ds_0104_word'] = wasmExports['startup_ds_0104_word'].value;
-  _startup_end_turn_flag_byte = Module['_startup_end_turn_flag_byte'] = wasmExports['startup_end_turn_flag_byte'].value;
-  _skip_intro_video = Module['_skip_intro_video'] = wasmExports['skip_intro_video'].value;
-  _startup_beginmenu_2345 = Module['_startup_beginmenu_2345'] = wasmExports['startup_beginmenu_2345'].value;
-  _startup_word_table_1e7e = Module['_startup_word_table_1e7e'] = wasmExports['startup_word_table_1e7e'].value;
-  _startup_america_234f = Module['_startup_america_234f'] = wasmExports['startup_america_234f'].value;
-  _custom_map_flag = Module['_custom_map_flag'] = wasmExports['custom_map_flag'].value;
-  _startup_ds_917a_word = Module['_startup_ds_917a_word'] = wasmExports['startup_ds_917a_word'].value;
-  _startup_ds_83a8_word = Module['_startup_ds_83a8_word'] = wasmExports['startup_ds_83a8_word'].value;
-  _startup_ds_8d80_word = Module['_startup_ds_8d80_word'] = wasmExports['startup_ds_8d80_word'].value;
-  _startup_timer_high = Module['_startup_timer_high'] = wasmExports['startup_timer_high'].value;
-  _saved_video_mode = Module['_saved_video_mode'] = wasmExports['saved_video_mode'].value;
-  _startup_palette_key = Module['_startup_palette_key'] = wasmExports['startup_palette_key'].value;
-  _startup_surface_8330 = Module['_startup_surface_8330'] = wasmExports['startup_surface_8330'].value;
-  _startup_ds_8334_word = Module['_startup_ds_8334_word'] = wasmExports['startup_ds_8334_word'].value;
-  _startup_ds_8336_word = Module['_startup_ds_8336_word'] = wasmExports['startup_ds_8336_word'].value;
-  _startup_font_intro = Module['_startup_font_intro'] = wasmExports['startup_font_intro'].value;
-  _startup_font_tiny = Module['_startup_font_tiny'] = wasmExports['startup_font_tiny'].value;
-  _startup_ds_14a8_word = Module['_startup_ds_14a8_word'] = wasmExports['startup_ds_14a8_word'].value;
-  _startup_ds_14a4_word = Module['_startup_ds_14a4_word'] = wasmExports['startup_ds_14a4_word'].value;
-  _startup_ds_14b4_word = Module['_startup_ds_14b4_word'] = wasmExports['startup_ds_14b4_word'].value;
-  _startup_ds_14ae_word = Module['_startup_ds_14ae_word'] = wasmExports['startup_ds_14ae_word'].value;
-  _startup_ds_14b6_word = Module['_startup_ds_14b6_word'] = wasmExports['startup_ds_14b6_word'].value;
-  _startup_ds_14b0_word = Module['_startup_ds_14b0_word'] = wasmExports['startup_ds_14b0_word'].value;
-  _startup_ds_14b8_word = Module['_startup_ds_14b8_word'] = wasmExports['startup_ds_14b8_word'].value;
-  _startup_ds_14b2_word = Module['_startup_ds_14b2_word'] = wasmExports['startup_ds_14b2_word'].value;
-  _startup_cursor_key = Module['_startup_cursor_key'] = wasmExports['startup_cursor_key'].value;
-  _startup_ds_083a_word = Module['_startup_ds_083a_word'] = wasmExports['startup_ds_083a_word'].value;
-  _startup_cursor_segment = Module['_startup_cursor_segment'] = wasmExports['startup_cursor_segment'].value;
-  _startup_gfx_rect_a = Module['_startup_gfx_rect_a'] = wasmExports['startup_gfx_rect_a'].value;
-  _startup_gfx_rect_a_flags_word = Module['_startup_gfx_rect_a_flags_word'] = wasmExports['startup_gfx_rect_a_flags_word'].value;
-  _startup_gfx_rect_a_ptr_word = Module['_startup_gfx_rect_a_ptr_word'] = wasmExports['startup_gfx_rect_a_ptr_word'].value;
-  _startup_gfx_rect_b = Module['_startup_gfx_rect_b'] = wasmExports['startup_gfx_rect_b'].value;
-  _startup_woodtile_key = Module['_startup_woodtile_key'] = wasmExports['startup_woodtile_key'].value;
-  _startup_parch_key = Module['_startup_parch_key'] = wasmExports['startup_parch_key'].value;
-  _startup_opentile_key = Module['_startup_opentile_key'] = wasmExports['startup_opentile_key'].value;
-  _startup_ds_9400_word = Module['_startup_ds_9400_word'] = wasmExports['startup_ds_9400_word'].value;
-  _startup_ds_9402_word = Module['_startup_ds_9402_word'] = wasmExports['startup_ds_9402_word'].value;
-  _startup_ds_9404_word = Module['_startup_ds_9404_word'] = wasmExports['startup_ds_9404_word'].value;
-  _startup_ds_9406_word = Module['_startup_ds_9406_word'] = wasmExports['startup_ds_9406_word'].value;
-  _startup_ds_14ba_word = Module['_startup_ds_14ba_word'] = wasmExports['startup_ds_14ba_word'].value;
-  _startup_gfx_state_ptrs_word = Module['_startup_gfx_state_ptrs_word'] = wasmExports['startup_gfx_state_ptrs_word'].value;
-  _startup_ds_082e_word = Module['_startup_ds_082e_word'] = wasmExports['startup_ds_082e_word'].value;
-  _startup_sound_key = Module['_startup_sound_key'] = wasmExports['startup_sound_key'].value;
-  _startup_sound_mode = Module['_startup_sound_mode'] = wasmExports['startup_sound_mode'].value;
-  _startup_ds_260a_word = Module['_startup_ds_260a_word'] = wasmExports['startup_ds_260a_word'].value;
-  _startup_sound_word_2616 = Module['_startup_sound_word_2616'] = wasmExports['startup_sound_word_2616'].value;
-  _startup_sound_word_2614 = Module['_startup_sound_word_2614'] = wasmExports['startup_sound_word_2614'].value;
-  _startup_sound_word_2612 = Module['_startup_sound_word_2612'] = wasmExports['startup_sound_word_2612'].value;
-  _startup_sound_word_2610 = Module['_startup_sound_word_2610'] = wasmExports['startup_sound_word_2610'].value;
-  _startup_sound_word_260e = Module['_startup_sound_word_260e'] = wasmExports['startup_sound_word_260e'].value;
-  _startup_sound_word_260c = Module['_startup_sound_word_260c'] = wasmExports['startup_sound_word_260c'].value;
-  _game_active_word = Module['_game_active_word'] = wasmExports['game_active_word'].value;
-  _load_good_key = Module['_load_good_key'] = wasmExports['load_good_key'].value;
-  _load_not_key = Module['_load_not_key'] = wasmExports['load_not_key'].value;
-  _load_old_key = Module['_load_old_key'] = wasmExports['load_old_key'].value;
-  _load_size_key = Module['_load_size_key'] = wasmExports['load_size_key'].value;
-  _save_mem_key = Module['_save_mem_key'] = wasmExports['save_mem_key'].value;
-  _resource_arena_remaining_low = Module['_resource_arena_remaining_low'] = wasmExports['resource_arena_remaining_low'].value;
-  _resource_arena_remaining_high = Module['_resource_arena_remaining_high'] = wasmExports['resource_arena_remaining_high'].value;
-  _resource_arena_base = Module['_resource_arena_base'] = wasmExports['resource_arena_base'].value;
-  _resource_arena_cursor = Module['_resource_arena_cursor'] = wasmExports['resource_arena_cursor'].value;
-  _resource_arena_load_count = Module['_resource_arena_load_count'] = wasmExports['resource_arena_load_count'].value;
-  _resource_arena_base_low = Module['_resource_arena_base_low'] = wasmExports['resource_arena_base_low'].value;
-  _resource_arena_cursor_low = Module['_resource_arena_cursor_low'] = wasmExports['resource_arena_cursor_low'].value;
-  _resource_arena_offer_low = Module['_resource_arena_offer_low'] = wasmExports['resource_arena_offer_low'].value;
-  _resource_arena_cursor_high = Module['_resource_arena_cursor_high'] = wasmExports['resource_arena_cursor_high'].value;
-  _resource_arena_offer_high = Module['_resource_arena_offer_high'] = wasmExports['resource_arena_offer_high'].value;
-  _resource_arena_offer_size_low = Module['_resource_arena_offer_size_low'] = wasmExports['resource_arena_offer_size_low'].value;
-  _resource_arena_offer_size_high = Module['_resource_arena_offer_size_high'] = wasmExports['resource_arena_offer_size_high'].value;
-  _resource_requested_bytes = Module['_resource_requested_bytes'] = wasmExports['resource_requested_bytes'].value;
-  _resource_arena_remaining = Module['_resource_arena_remaining'] = wasmExports['resource_arena_remaining'].value;
-  _resource_requested_bytes_low = Module['_resource_requested_bytes_low'] = wasmExports['resource_requested_bytes_low'].value;
-  _resource_requested_bytes_high = Module['_resource_requested_bytes_high'] = wasmExports['resource_requested_bytes_high'].value;
-  _resource_phys0_name = Module['_resource_phys0_name'] = wasmExports['resource_phys0_name'].value;
-  _resource_phys0_address = Module['_resource_phys0_address'] = wasmExports['resource_phys0_address'].value;
-  _resource_phys0_address_low = Module['_resource_phys0_address_low'] = wasmExports['resource_phys0_address_low'].value;
-  _resource_phys0_default = Module['_resource_phys0_default'] = wasmExports['resource_phys0_default'].value;
-  _resource_phys0_default_high = Module['_resource_phys0_default_high'] = wasmExports['resource_phys0_default_high'].value;
-  _resource_phys0_default_low = Module['_resource_phys0_default_low'] = wasmExports['resource_phys0_default_low'].value;
-  _resource_icons_name = Module['_resource_icons_name'] = wasmExports['resource_icons_name'].value;
-  _resource_icons_address = Module['_resource_icons_address'] = wasmExports['resource_icons_address'].value;
-  _resource_icons_address_low = Module['_resource_icons_address_low'] = wasmExports['resource_icons_address_low'].value;
-  _resource_building_name = Module['_resource_building_name'] = wasmExports['resource_building_name'].value;
-  _resource_building_address = Module['_resource_building_address'] = wasmExports['resource_building_address'].value;
-  _resource_building_address_low = Module['_resource_building_address_low'] = wasmExports['resource_building_address_low'].value;
-  _resource_context_code = Module['_resource_context_code'] = wasmExports['resource_context_code'].value;
-  _resource_default_extension = Module['_resource_default_extension'] = wasmExports['resource_default_extension'].value;
-  _resource_allocation_prefix = Module['_resource_allocation_prefix'] = wasmExports['resource_allocation_prefix'].value;
-  _resource_read_mode = Module['_resource_read_mode'] = wasmExports['resource_read_mode'].value;
-  _resource_load_status = Module['_resource_load_status'] = wasmExports['resource_load_status'].value;
-  _resource_arena_offer = Module['_resource_arena_offer'] = wasmExports['resource_arena_offer'].value;
-  _resource_arena_offer_size = Module['_resource_arena_offer_size'] = wasmExports['resource_arena_offer_size'].value;
-  _resource_palette_destination = Module['_resource_palette_destination'] = wasmExports['resource_palette_destination'].value;
-  _resource_table_extension = Module['_resource_table_extension'] = wasmExports['resource_table_extension'].value;
-  _resource_table_mode = Module['_resource_table_mode'] = wasmExports['resource_table_mode'].value;
-  _resource_palette_extension = Module['_resource_palette_extension'] = wasmExports['resource_palette_extension'].value;
-  _resource_palette_mode = Module['_resource_palette_mode'] = wasmExports['resource_palette_mode'].value;
-  _resource_blob_extension = Module['_resource_blob_extension'] = wasmExports['resource_blob_extension'].value;
-  _resource_blob_mode = Module['_resource_blob_mode'] = wasmExports['resource_blob_mode'].value;
-  _ovl28_filename = Module['_ovl28_filename'] = wasmExports['ovl28_filename'].value;
-  _ovl28_header_signature = Module['_ovl28_header_signature'] = wasmExports['ovl28_header_signature'].value;
-  _ovl28_new_header_signature = Module['_ovl28_new_header_signature'] = wasmExports['ovl28_new_header_signature'].value;
-  _ovl28_open_count = Module['_ovl28_open_count'] = wasmExports['ovl28_open_count'].value;
-  _ovl28_codec_kind = Module['_ovl28_codec_kind'] = wasmExports['ovl28_codec_kind'].value;
-  _ovl28_workspace_release_callback_low = Module['_ovl28_workspace_release_callback_low'] = wasmExports['ovl28_workspace_release_callback_low'].value;
-  _ovl28_workspace_release_callback_high = Module['_ovl28_workspace_release_callback_high'] = wasmExports['ovl28_workspace_release_callback_high'].value;
-  _ovl28_workspace_release_proc = Module['_ovl28_workspace_release_proc'] = wasmExports['ovl28_workspace_release_proc'].value;
-  __indirect_function_table = wasmExports['__indirect_function_table'];
-  _ovl28_workspace_release_callback = Module['_ovl28_workspace_release_callback'] = wasmExports['ovl28_workspace_release_callback'].value;
-  _ovl28_external_workspace = Module['_ovl28_external_workspace'] = wasmExports['ovl28_external_workspace'].value;
-  _ovl28_input_callback_high = Module['_ovl28_input_callback_high'] = wasmExports['ovl28_input_callback_high'].value;
-  _ovl28_input_callback_low = Module['_ovl28_input_callback_low'] = wasmExports['ovl28_input_callback_low'].value;
-  _ovl28_input_buffer = Module['_ovl28_input_buffer'] = wasmExports['ovl28_input_buffer'].value;
-  _ovl28_input_handle = Module['_ovl28_input_handle'] = wasmExports['ovl28_input_handle'].value;
-  _ovl28_output_callback_high = Module['_ovl28_output_callback_high'] = wasmExports['ovl28_output_callback_high'].value;
-  _ovl28_output_callback_low = Module['_ovl28_output_callback_low'] = wasmExports['ovl28_output_callback_low'].value;
-  _ovl28_output_buffer = Module['_ovl28_output_buffer'] = wasmExports['ovl28_output_buffer'].value;
-  _ovl28_output_handle = Module['_ovl28_output_handle'] = wasmExports['ovl28_output_handle'].value;
-  _ovl28_written_low = Module['_ovl28_written_low'] = wasmExports['ovl28_written_low'].value;
-  _ovl28_written_high = Module['_ovl28_written_high'] = wasmExports['ovl28_written_high'].value;
-  _ovl28_read_count_high = Module['_ovl28_read_count_high'] = wasmExports['ovl28_read_count_high'].value;
-  _ovl28_read_count_low = Module['_ovl28_read_count_low'] = wasmExports['ovl28_read_count_low'].value;
-  _ovl28_read_remaining = Module['_ovl28_read_remaining'] = wasmExports['ovl28_read_remaining'].value;
-  _ovl28_chunk_size = Module['_ovl28_chunk_size'] = wasmExports['ovl28_chunk_size'].value;
-  _ovl28_write_remaining = Module['_ovl28_write_remaining'] = wasmExports['ovl28_write_remaining'].value;
-  _ovl28_written = Module['_ovl28_written'] = wasmExports['ovl28_written'].value;
-  _ovl28_codec_decode_a_low = Module['_ovl28_codec_decode_a_low'] = wasmExports['ovl28_codec_decode_a_low'].value;
-  _ovl28_codec_decode_a_high = Module['_ovl28_codec_decode_a_high'] = wasmExports['ovl28_codec_decode_a_high'].value;
-  _ovl28_codec_decode_b_low = Module['_ovl28_codec_decode_b_low'] = wasmExports['ovl28_codec_decode_b_low'].value;
-  _ovl28_codec_decode_b_high = Module['_ovl28_codec_decode_b_high'] = wasmExports['ovl28_codec_decode_b_high'].value;
-  _ovl28_write_remaining_low = Module['_ovl28_write_remaining_low'] = wasmExports['ovl28_write_remaining_low'].value;
-  _ovl28_write_remaining_high = Module['_ovl28_write_remaining_high'] = wasmExports['ovl28_write_remaining_high'].value;
-  _ovl28_read_count = Module['_ovl28_read_count'] = wasmExports['ovl28_read_count'].value;
-  _ovl28_read_remaining_high = Module['_ovl28_read_remaining_high'] = wasmExports['ovl28_read_remaining_high'].value;
-  _ovl28_read_remaining_low = Module['_ovl28_read_remaining_low'] = wasmExports['ovl28_read_remaining_low'].value;
-  _ovl28_codec_encode_b_high = Module['_ovl28_codec_encode_b_high'] = wasmExports['ovl28_codec_encode_b_high'].value;
-  _ovl28_codec_encode_b_low = Module['_ovl28_codec_encode_b_low'] = wasmExports['ovl28_codec_encode_b_low'].value;
-  _ovl28_codec_encode_direct_low = Module['_ovl28_codec_encode_direct_low'] = wasmExports['ovl28_codec_encode_direct_low'].value;
-  _ovl28_codec_encode_direct_high = Module['_ovl28_codec_encode_direct_high'] = wasmExports['ovl28_codec_encode_direct_high'].value;
-  _ovl28_codec_encode_memory_high = Module['_ovl28_codec_encode_memory_high'] = wasmExports['ovl28_codec_encode_memory_high'].value;
-  _ovl28_codec_encode_a_high = Module['_ovl28_codec_encode_a_high'] = wasmExports['ovl28_codec_encode_a_high'].value;
-  _ovl28_codec_encode_memory_low = Module['_ovl28_codec_encode_memory_low'] = wasmExports['ovl28_codec_encode_memory_low'].value;
-  _ovl28_codec_encode_a_low = Module['_ovl28_codec_encode_a_low'] = wasmExports['ovl28_codec_encode_a_low'].value;
-  _ovl28_workspace_low = Module['_ovl28_workspace_low'] = wasmExports['ovl28_workspace_low'].value;
-  _ovl28_workspace_high = Module['_ovl28_workspace_high'] = wasmExports['ovl28_workspace_high'].value;
-  _ovl28_external_workspace_low = Module['_ovl28_external_workspace_low'] = wasmExports['ovl28_external_workspace_low'].value;
-  _ovl28_external_workspace_high = Module['_ovl28_external_workspace_high'] = wasmExports['ovl28_external_workspace_high'].value;
-  _ovl28_workspace_name = Module['_ovl28_workspace_name'] = wasmExports['ovl28_workspace_name'].value;
-  _ovl28_workspace = Module['_ovl28_workspace'] = wasmExports['ovl28_workspace'].value;
-  _ovl28_input_callback_fn = Module['_ovl28_input_callback_fn'] = wasmExports['ovl28_input_callback_fn'].value;
-  _ovl28_output_callback_fn = Module['_ovl28_output_callback_fn'] = wasmExports['ovl28_output_callback_fn'].value;
-  _ovl28_input_callback = Module['_ovl28_input_callback'] = wasmExports['ovl28_input_callback'].value;
-  _ovl28_output_callback = Module['_ovl28_output_callback'] = wasmExports['ovl28_output_callback'].value;
-  _ovl28_codec_state = Module['_ovl28_codec_state'] = wasmExports['ovl28_codec_state'].value;
-  _ovl28_codec_decode_a_fn = Module['_ovl28_codec_decode_a_fn'] = wasmExports['ovl28_codec_decode_a_fn'].value;
-  _ovl28_codec_decode_b_fn = Module['_ovl28_codec_decode_b_fn'] = wasmExports['ovl28_codec_decode_b_fn'].value;
-  _ovl28_codec_encode_a_fn = Module['_ovl28_codec_encode_a_fn'] = wasmExports['ovl28_codec_encode_a_fn'].value;
-  _ovl28_codec_encode_memory_fn = Module['_ovl28_codec_encode_memory_fn'] = wasmExports['ovl28_codec_encode_memory_fn'].value;
-  _ovl28_codec_encode_direct_fn = Module['_ovl28_codec_encode_direct_fn'] = wasmExports['ovl28_codec_encode_direct_fn'].value;
-  _ovl28_codec_encode_b_fn = Module['_ovl28_codec_encode_b_fn'] = wasmExports['ovl28_codec_encode_b_fn'].value;
-  _ovl29_lookup_mode = Module['_ovl29_lookup_mode'] = wasmExports['ovl29_lookup_mode'].value;
-  _ovl29_report_mode = Module['_ovl29_report_mode'] = wasmExports['ovl29_report_mode'].value;
-  _ovl29_line_delimiter = Module['_ovl29_line_delimiter'] = wasmExports['ovl29_line_delimiter'].value;
-  _ovl29_warn_special = Module['_ovl29_warn_special'] = wasmExports['ovl29_warn_special'].value;
-  _ovl29_error_prefix = Module['_ovl29_error_prefix'] = wasmExports['ovl29_error_prefix'].value;
-  _ovl29_module_prefix = Module['_ovl29_module_prefix'] = wasmExports['ovl29_module_prefix'].value;
-  _ovl29_data_prefix = Module['_ovl29_data_prefix'] = wasmExports['ovl29_data_prefix'].value;
-  _ovl29_separator = Module['_ovl29_separator'] = wasmExports['ovl29_separator'].value;
-  _ovl29_additional_error_text = Module['_ovl29_additional_error_text'] = wasmExports['ovl29_additional_error_text'].value;
-  _ovl29_has_alloc_failure = Module['_ovl29_has_alloc_failure'] = wasmExports['ovl29_has_alloc_failure'].value;
-  _ovl29_alloc_requested_lo = Module['_ovl29_alloc_requested_lo'] = wasmExports['ovl29_alloc_requested_lo'].value;
-  _ovl29_alloc_requested_hi = Module['_ovl29_alloc_requested_hi'] = wasmExports['ovl29_alloc_requested_hi'].value;
-  _ovl29_alloc_free_lo = Module['_ovl29_alloc_free_lo'] = wasmExports['ovl29_alloc_free_lo'].value;
-  _ovl29_alloc_free_hi = Module['_ovl29_alloc_free_hi'] = wasmExports['ovl29_alloc_free_hi'].value;
-  _ovl29_tried_to_allocate_prefix = Module['_ovl29_tried_to_allocate_prefix'] = wasmExports['ovl29_tried_to_allocate_prefix'].value;
-  _ovl29_bytes_when_only_infix = Module['_ovl29_bytes_when_only_infix'] = wasmExports['ovl29_bytes_when_only_infix'].value;
-  _ovl29_bytes_were_free_suffix = Module['_ovl29_bytes_were_free_suffix'] = wasmExports['ovl29_bytes_were_free_suffix'].value;
-  _ovl29_blank_report_line = Module['_ovl29_blank_report_line'] = wasmExports['ovl29_blank_report_line'].value;
-  _ovl29_recent_memory_check_prefix = Module['_ovl29_recent_memory_check_prefix'] = wasmExports['ovl29_recent_memory_check_prefix'].value;
-  _ovl29_recent_dos_error_prefix = Module['_ovl29_recent_dos_error_prefix'] = wasmExports['ovl29_recent_dos_error_prefix'].value;
-  _ovl29_last_dos_error = Module['_ovl29_last_dos_error'] = wasmExports['ovl29_last_dos_error'].value;
-  _ovl29_stack_use_indicator_prefix = Module['_ovl29_stack_use_indicator_prefix'] = wasmExports['ovl29_stack_use_indicator_prefix'].value;
-  _ovl29_blank_warning_line = Module['_ovl29_blank_warning_line'] = wasmExports['ovl29_blank_warning_line'].value;
-  _ovl29_warn_general = Module['_ovl29_warn_general'] = wasmExports['ovl29_warn_general'].value;
-  _ovl29_min_report_severity = Module['_ovl29_min_report_severity'] = wasmExports['ovl29_min_report_severity'].value;
-  _ovl29_errors_db = Module['_ovl29_errors_db'] = wasmExports['ovl29_errors_db'].value;
-  _ovl29_modules_db = Module['_ovl29_modules_db'] = wasmExports['ovl29_modules_db'].value;
-  _ovl30_use_fast_ports = Module['_ovl30_use_fast_ports'] = wasmExports['ovl30_use_fast_ports'].value;
-  _ovl30_word_0802 = Module['_ovl30_word_0802'] = wasmExports['ovl30_word_0802'].value;
-  _ovl30_word_0800 = Module['_ovl30_word_0800'] = wasmExports['ovl30_word_0800'].value;
-  _ovl30_word_0804 = Module['_ovl30_word_0804'] = wasmExports['ovl30_word_0804'].value;
-  _ovl30_word_0806 = Module['_ovl30_word_0806'] = wasmExports['ovl30_word_0806'].value;
-  _ovl30_tile_height = Module['_ovl30_tile_height'] = wasmExports['ovl30_tile_height'].value;
-  _ovl30_word_832c = Module['_ovl30_word_832c'] = wasmExports['ovl30_word_832c'].value;
-  _ovl30_tile_width = Module['_ovl30_tile_width'] = wasmExports['ovl30_tile_width'].value;
-  _ovl30_word_832a = Module['_ovl30_word_832a'] = wasmExports['ovl30_word_832a'].value;
-  _ovl30_font_offset = Module['_ovl30_font_offset'] = wasmExports['ovl30_font_offset'].value;
-  _ovl30_font_segment = Module['_ovl30_font_segment'] = wasmExports['ovl30_font_segment'].value;
-  _ovl30_tile_shift = Module['_ovl30_tile_shift'] = wasmExports['ovl30_tile_shift'].value;
-  _ovl30_word_0184 = Module['_ovl30_word_0184'] = wasmExports['ovl30_word_0184'].value;
-  _ovl30_label_surface_words = Module['_ovl30_label_surface_words'] = wasmExports['ovl30_label_surface_words'].value;
-  _ovl30_label_surface_descriptor = Module['_ovl30_label_surface_descriptor'] = wasmExports['ovl30_label_surface_descriptor'].value;
-  _ovl30_debug_value_y = Module['_ovl30_debug_value_y'] = wasmExports['ovl30_debug_value_y'].value;
-  _ovl30_debug_value_x = Module['_ovl30_debug_value_x'] = wasmExports['ovl30_debug_value_x'].value;
-  _ovl30_debug_value_z = Module['_ovl30_debug_value_z'] = wasmExports['ovl30_debug_value_z'].value;
-  _ovl30_debug_section = Module['_ovl30_debug_section'] = wasmExports['ovl30_debug_section'].value;
-  _ovl30_debug_file = Module['_ovl30_debug_file'] = wasmExports['ovl30_debug_file'].value;
-  _ovl30_log_written = Module['_ovl30_log_written'] = wasmExports['ovl30_log_written'].value;
-  _ovl30_log_create_filename = Module['_ovl30_log_create_filename'] = wasmExports['ovl30_log_create_filename'].value;
-  _ovl30_log_create_mode = Module['_ovl30_log_create_mode'] = wasmExports['ovl30_log_create_mode'].value;
-  _ovl30_log_append_filename = Module['_ovl30_log_append_filename'] = wasmExports['ovl30_log_append_filename'].value;
-  _ovl30_log_append_mode = Module['_ovl30_log_append_mode'] = wasmExports['ovl30_log_append_mode'].value;
-  _ovl30_log_format = Module['_ovl30_log_format'] = wasmExports['ovl30_log_format'].value;
-  _ovl30_palette_mode = Module['_ovl30_palette_mode'] = wasmExports['ovl30_palette_mode'].value;
-  _raw_timer_tick_lo = Module['_raw_timer_tick_lo'] = wasmExports['raw_timer_tick_lo'].value;
-  _raw_timer_tick_hi = Module['_raw_timer_tick_hi'] = wasmExports['raw_timer_tick_hi'].value;
-  _ovl30_cycle_table_header = Module['_ovl30_cycle_table_header'] = wasmExports['ovl30_cycle_table_header'].value;
-  _ovl30_cycle_mode = Module['_ovl30_cycle_mode'] = wasmExports['ovl30_cycle_mode'].value;
-  _ovl30_cycle_filename = Module['_ovl30_cycle_filename'] = wasmExports['ovl30_cycle_filename'].value;
-  _ovl30_cycle_table = Module['_ovl30_cycle_table'] = wasmExports['ovl30_cycle_table'].value;
-  _ovl30_loaded_segment = Module['_ovl30_loaded_segment'] = wasmExports['ovl30_loaded_segment'].value;
-  _ovl30_use_literal_path = Module['_ovl30_use_literal_path'] = wasmExports['ovl30_use_literal_path'].value;
-  _ovl30_palette_update_active = Module['_ovl30_palette_update_active'] = wasmExports['ovl30_palette_update_active'].value;
-  _preserved_rectangle_record = Module['_preserved_rectangle_record'] = wasmExports['preserved_rectangle_record'].value;
-  _preserve_allocation_name = Module['_preserve_allocation_name'] = wasmExports['preserve_allocation_name'].value;
-  _preserved_rectangle_address_low = Module['_preserved_rectangle_address_low'] = wasmExports['preserved_rectangle_address_low'].value;
-  _preserved_rectangle_address_high = Module['_preserved_rectangle_address_high'] = wasmExports['preserved_rectangle_address_high'].value;
-  _preserved_rectangle = Module['_preserved_rectangle'] = wasmExports['preserved_rectangle'].value;
-  _retain_preserved_rectangle = Module['_retain_preserved_rectangle'] = wasmExports['retain_preserved_rectangle'].value;
-  _allocation_callback_active = Module['_allocation_callback_active'] = wasmExports['allocation_callback_active'].value;
-  _conventional_free_bytes_low = Module['_conventional_free_bytes_low'] = wasmExports['conventional_free_bytes_low'].value;
-  _conventional_free_bytes_high = Module['_conventional_free_bytes_high'] = wasmExports['conventional_free_bytes_high'].value;
-  _extended_free_bytes_low = Module['_extended_free_bytes_low'] = wasmExports['extended_free_bytes_low'].value;
-  _memory_request_bytes = Module['_memory_request_bytes'] = wasmExports['memory_request_bytes'].value;
-  _extended_free_bytes_high = Module['_extended_free_bytes_high'] = wasmExports['extended_free_bytes_high'].value;
-  _conventional_initialized = Module['_conventional_initialized'] = wasmExports['conventional_initialized'].value;
-  _conventional_initial_free_high = Module['_conventional_initial_free_high'] = wasmExports['conventional_initial_free_high'].value;
-  _conventional_initial_free_low = Module['_conventional_initial_free_low'] = wasmExports['conventional_initial_free_low'].value;
-  _conventional_low_water_low = Module['_conventional_low_water_low'] = wasmExports['conventional_low_water_low'].value;
-  _conventional_low_water_high = Module['_conventional_low_water_high'] = wasmExports['conventional_low_water_high'].value;
-  _extended_initialized = Module['_extended_initialized'] = wasmExports['extended_initialized'].value;
-  _extended_initial_free_high = Module['_extended_initial_free_high'] = wasmExports['extended_initial_free_high'].value;
-  _extended_initial_free_low = Module['_extended_initial_free_low'] = wasmExports['extended_initial_free_low'].value;
-  _extended_low_water_low = Module['_extended_low_water_low'] = wasmExports['extended_low_water_low'].value;
-  _extended_low_water_high = Module['_extended_low_water_high'] = wasmExports['extended_low_water_high'].value;
-  _extended_low_water = Module['_extended_low_water'] = wasmExports['extended_low_water'].value;
-  _conventional_low_water = Module['_conventional_low_water'] = wasmExports['conventional_low_water'].value;
-  _allocation_failed = Module['_allocation_failed'] = wasmExports['allocation_failed'].value;
-  _system_allocation_name = Module['_system_allocation_name'] = wasmExports['system_allocation_name'].value;
-  _allocation_callback_address = Module['_allocation_callback_address'] = wasmExports['allocation_callback_address'].value;
-  _saved_conventional_low_water = Module['_saved_conventional_low_water'] = wasmExports['saved_conventional_low_water'].value;
-  _saved_extended_low_water = Module['_saved_extended_low_water'] = wasmExports['saved_extended_low_water'].value;
-  _seg000_text_buffer_descriptor = Module['_seg000_text_buffer_descriptor'] = wasmExports['seg000_text_buffer_descriptor'].value;
-  _seg000_text_buffer_entry_count = Module['_seg000_text_buffer_entry_count'] = wasmExports['seg000_text_buffer_entry_count'].value;
-  _sound_playing = Module['_sound_playing'] = wasmExports['sound_playing'].value;
-  _seg000_timed_input_deadline_high = Module['_seg000_timed_input_deadline_high'] = wasmExports['seg000_timed_input_deadline_high'].value;
-  _seg000_timed_input_deadline_low = Module['_seg000_timed_input_deadline_low'] = wasmExports['seg000_timed_input_deadline_low'].value;
-  _gfx_clip_left = Module['_gfx_clip_left'] = wasmExports['gfx_clip_left'].value;
-  _gfx_clip_top = Module['_gfx_clip_top'] = wasmExports['gfx_clip_top'].value;
-  _gfx_clip_right = Module['_gfx_clip_right'] = wasmExports['gfx_clip_right'].value;
-  _gfx_clip_bottom = Module['_gfx_clip_bottom'] = wasmExports['gfx_clip_bottom'].value;
-  _seg000_back_buffer_offset = Module['_seg000_back_buffer_offset'] = wasmExports['seg000_back_buffer_offset'].value;
-  _seg000_back_buffer_segment = Module['_seg000_back_buffer_segment'] = wasmExports['seg000_back_buffer_segment'].value;
-  _seg000_dialog_input_flag = Module['_seg000_dialog_input_flag'] = wasmExports['seg000_dialog_input_flag'].value;
-  _sound_mode = Module['_sound_mode'] = wasmExports['sound_mode'].value;
-  _seg000_dialog_text_buffer = Module['_seg000_dialog_text_buffer'] = wasmExports['seg000_dialog_text_buffer'].value;
-  _seg000_dialog_append_suffix = Module['_seg000_dialog_append_suffix'] = wasmExports['seg000_dialog_append_suffix'].value;
-  _seg000_timer_previous_buttons_low = Module['_seg000_timer_previous_buttons_low'] = wasmExports['seg000_timer_previous_buttons_low'].value;
-  _seg000_normal_font_offset = Module['_seg000_normal_font_offset'] = wasmExports['seg000_normal_font_offset'].value;
-  _seg000_normal_font_segment = Module['_seg000_normal_font_segment'] = wasmExports['seg000_normal_font_segment'].value;
-  _seg000_dispatch_suffix_62 = Module['_seg000_dispatch_suffix_62'] = wasmExports['seg000_dispatch_suffix_62'].value;
-  _seg000_dispatch_suffix_64 = Module['_seg000_dispatch_suffix_64'] = wasmExports['seg000_dispatch_suffix_64'].value;
-  _seg000_zero_pad_char = Module['_seg000_zero_pad_char'] = wasmExports['seg000_zero_pad_char'].value;
-  _seg000_format_render_text_suffix = Module['_seg000_format_render_text_suffix'] = wasmExports['seg000_format_render_text_suffix'].value;
-  _seg000_dialog_font_offset = Module['_seg000_dialog_font_offset'] = wasmExports['seg000_dialog_font_offset'].value;
-  _seg000_dialog_font_segment = Module['_seg000_dialog_font_segment'] = wasmExports['seg000_dialog_font_segment'].value;
-  _seg000_default_text_foreground = Module['_seg000_default_text_foreground'] = wasmExports['seg000_default_text_foreground'].value;
-  _seg000_default_text_background = Module['_seg000_default_text_background'] = wasmExports['seg000_default_text_background'].value;
-  _seg000_font_table = Module['_seg000_font_table'] = wasmExports['seg000_font_table'].value;
-  _seg000_default_font_resource = Module['_seg000_default_font_resource'] = wasmExports['seg000_default_font_resource'].value;
-  _seg000_dispatch_suffix_50 = Module['_seg000_dispatch_suffix_50'] = wasmExports['seg000_dispatch_suffix_50'].value;
-  _seg000_font_secondary_resource = Module['_seg000_font_secondary_resource'] = wasmExports['seg000_font_secondary_resource'].value;
-  _seg000_sprite_table_segment = Module['_seg000_sprite_table_segment'] = wasmExports['seg000_sprite_table_segment'].value;
-  _seg000_sprite_table_offset = Module['_seg000_sprite_table_offset'] = wasmExports['seg000_sprite_table_offset'].value;
-  _seg000_scrollbar_number_indicators = Module['_seg000_scrollbar_number_indicators'] = wasmExports['seg000_scrollbar_number_indicators'].value;
-  _seg000_scrollbar_list_count = Module['_seg000_scrollbar_list_count'] = wasmExports['seg000_scrollbar_list_count'].value;
-  _seg000_display_list_counts = Module['_seg000_display_list_counts'] = wasmExports['seg000_display_list_counts'].value;
-  _seg000_display_list_entries = Module['_seg000_display_list_entries'] = wasmExports['seg000_display_list_entries'].value;
-  _seg000_display_list_secondary = Module['_seg000_display_list_secondary'] = wasmExports['seg000_display_list_secondary'].value;
-  _seg000_back_surface = Module['_seg000_back_surface'] = wasmExports['seg000_back_surface'].value;
-  _seg000_unit_type_info = Module['_seg000_unit_type_info'] = wasmExports['seg000_unit_type_info'].value;
-  _seg000_unit_order_badge_chars = Module['_seg000_unit_order_badge_chars'] = wasmExports['seg000_unit_order_badge_chars'].value;
-  _seg000_view_nation_word = Module['_seg000_view_nation_word'] = wasmExports['seg000_view_nation_word'].value;
-  _seg000_unit_render_show_all = Module['_seg000_unit_render_show_all'] = wasmExports['seg000_unit_render_show_all'].value;
-  _seg000_game_options_high = Module['_seg000_game_options_high'] = wasmExports['seg000_game_options_high'].value;
-  _seg000_unit_render_display_flags = Module['_seg000_unit_render_display_flags'] = wasmExports['seg000_unit_render_display_flags'].value;
-  _seg000_nation_colors = Module['_seg000_nation_colors'] = wasmExports['seg000_nation_colors'].value;
-  _seg000_tribe_nations = Module['_seg000_tribe_nations'] = wasmExports['seg000_tribe_nations'].value;
-  _seg000_tribes = Module['_seg000_tribes'] = wasmExports['seg000_tribes'].value;
-  _seg000_zoom_shift = Module['_seg000_zoom_shift'] = wasmExports['seg000_zoom_shift'].value;
-  _seg000_tile_width = Module['_seg000_tile_width'] = wasmExports['seg000_tile_width'].value;
-  _seg000_tribe_colors = Module['_seg000_tribe_colors'] = wasmExports['seg000_tribe_colors'].value;
-  _seg000_colonies = Module['_seg000_colonies'] = wasmExports['seg000_colonies'].value;
-  _seg000_game_options_low = Module['_seg000_game_options_low'] = wasmExports['seg000_game_options_low'].value;
-  _seg000_tile_height = Module['_seg000_tile_height'] = wasmExports['seg000_tile_height'].value;
-  _seg000_cursor_grid_offset_x = Module['_seg000_cursor_grid_offset_x'] = wasmExports['seg000_cursor_grid_offset_x'].value;
-  _seg000_animation_render_scale = Module['_seg000_animation_render_scale'] = wasmExports['seg000_animation_render_scale'].value;
-  _seg000_cursor_grid_offset_y = Module['_seg000_cursor_grid_offset_y'] = wasmExports['seg000_cursor_grid_offset_y'].value;
-  _seg000_anim_save_surface = Module['_seg000_anim_save_surface'] = wasmExports['seg000_anim_save_surface'].value;
-  _music_change_pending = Module['_music_change_pending'] = wasmExports['music_change_pending'].value;
-  _seg000_music_requested_track = Module['_seg000_music_requested_track'] = wasmExports['seg000_music_requested_track'].value;
-  _seg000_music_phase_seed = Module['_seg000_music_phase_seed'] = wasmExports['seg000_music_phase_seed'].value;
-  _seg000_turn_exit_flag = Module['_seg000_turn_exit_flag'] = wasmExports['seg000_turn_exit_flag'].value;
-  _music_tempo = Module['_music_tempo'] = wasmExports['music_tempo'].value;
-  _seg000_music_tempo_seed = Module['_seg000_music_tempo_seed'] = wasmExports['seg000_music_tempo_seed'].value;
-  _seg000_music_saved_era = Module['_seg000_music_saved_era'] = wasmExports['seg000_music_saved_era'].value;
-  _music_next_era = Module['_music_next_era'] = wasmExports['music_next_era'].value;
-  _seg000_midi_enabled = Module['_seg000_midi_enabled'] = wasmExports['seg000_midi_enabled'].value;
-  _seg000_turn_attack_pending = Module['_seg000_turn_attack_pending'] = wasmExports['seg000_turn_attack_pending'].value;
-  _seg000_intro_filename_prefix = Module['_seg000_intro_filename_prefix'] = wasmExports['seg000_intro_filename_prefix'].value;
-  _seg000_intro_zero_digit = Module['_seg000_intro_zero_digit'] = wasmExports['seg000_intro_zero_digit'].value;
-  _seg000_intro_surface = Module['_seg000_intro_surface'] = wasmExports['seg000_intro_surface'].value;
-  _seg000_intro_difficulty_resources = Module['_seg000_intro_difficulty_resources'] = wasmExports['seg000_intro_difficulty_resources'].value;
-  _seg000_intro_nation_resources = Module['_seg000_intro_nation_resources'] = wasmExports['seg000_intro_nation_resources'].value;
-  _seg000_intro_text_filename = Module['_seg000_intro_text_filename'] = wasmExports['seg000_intro_text_filename'].value;
-  _seg000_intro_record_name = Module['_seg000_intro_record_name'] = wasmExports['seg000_intro_record_name'].value;
-  _seg000_intro_caption_buffer = Module['_seg000_intro_caption_buffer'] = wasmExports['seg000_intro_caption_buffer'].value;
-  _seg000_intro_display_enabled = Module['_seg000_intro_display_enabled'] = wasmExports['seg000_intro_display_enabled'].value;
-  _seg000_intro_style_flags = Module['_seg000_intro_style_flags'] = wasmExports['seg000_intro_style_flags'].value;
-  _seg000_intro_display_restore = Module['_seg000_intro_display_restore'] = wasmExports['seg000_intro_display_restore'].value;
-  _seg000_intro_dialog_prefix = Module['_seg000_intro_dialog_prefix'] = wasmExports['seg000_intro_dialog_prefix'].value;
-  _seg000_intro_text_x = Module['_seg000_intro_text_x'] = wasmExports['seg000_intro_text_x'].value;
-  _seg000_intro_text_y = Module['_seg000_intro_text_y'] = wasmExports['seg000_intro_text_y'].value;
-  _seg000_mouse_present_display = Module['_seg000_mouse_present_display'] = wasmExports['seg000_mouse_present_display'].value;
-  _seg000_intro_last_tick_low = Module['_seg000_intro_last_tick_low'] = wasmExports['seg000_intro_last_tick_low'].value;
-  _seg000_intro_last_tick_high = Module['_seg000_intro_last_tick_high'] = wasmExports['seg000_intro_last_tick_high'].value;
-  _seg000_intro_slide_count = Module['_seg000_intro_slide_count'] = wasmExports['seg000_intro_slide_count'].value;
-  _seg000_intro_done = Module['_seg000_intro_done'] = wasmExports['seg000_intro_done'].value;
-  _seg000_event_flag_bytes = Module['_seg000_event_flag_bytes'] = wasmExports['seg000_event_flag_bytes'].value;
-  _seg000_timer_animation_enabled = Module['_seg000_timer_animation_enabled'] = wasmExports['seg000_timer_animation_enabled'].value;
-  _seg000_wrapped_text_prompt = Module['_seg000_wrapped_text_prompt'] = wasmExports['seg000_wrapped_text_prompt'].value;
-  _seg000_dispatch_suffix_52 = Module['_seg000_dispatch_suffix_52'] = wasmExports['seg000_dispatch_suffix_52'].value;
-  _seg000_dispatch_suffix_55 = Module['_seg000_dispatch_suffix_55'] = wasmExports['seg000_dispatch_suffix_55'].value;
-  _seg000_dispatch_suffix_58 = Module['_seg000_dispatch_suffix_58'] = wasmExports['seg000_dispatch_suffix_58'].value;
-  _seg000_dispatch_suffix_5c = Module['_seg000_dispatch_suffix_5c'] = wasmExports['seg000_dispatch_suffix_5c'].value;
-  _seg000_dispatch_suffix_5e = Module['_seg000_dispatch_suffix_5e'] = wasmExports['seg000_dispatch_suffix_5e'].value;
-  _seg000_dispatch_suffix_60 = Module['_seg000_dispatch_suffix_60'] = wasmExports['seg000_dispatch_suffix_60'].value;
-  _seg000_dispatch_suffix_66 = Module['_seg000_dispatch_suffix_66'] = wasmExports['seg000_dispatch_suffix_66'].value;
-  _seg000_dispatch_suffix_68 = Module['_seg000_dispatch_suffix_68'] = wasmExports['seg000_dispatch_suffix_68'].value;
-  _seg000_dispatch_suffix_6a = Module['_seg000_dispatch_suffix_6a'] = wasmExports['seg000_dispatch_suffix_6a'].value;
-  _ocean_event_flag = Module['_ocean_event_flag'] = wasmExports['ocean_event_flag'].value;
-  _census_flag_b = Module['_census_flag_b'] = wasmExports['census_flag_b'].value;
-  _player_status_table2 = Module['_player_status_table2'] = wasmExports['player_status_table2'].value;
-  _occupation_building_chain_slot = Module['_occupation_building_chain_slot'] = wasmExports['occupation_building_chain_slot'].value;
-  _building_type_table = Module['_building_type_table'] = wasmExports['building_type_table'].value;
-  _player_status_table = Module['_player_status_table'] = wasmExports['player_status_table'].value;
-  _signed_lookup_02ca = Module['_signed_lookup_02ca'] = wasmExports['signed_lookup_02ca'].value;
+  _unit_type_by_offset = Module['_unit_type_by_offset'] = wasmExports['unit_type_by_offset'].value;
+  _unit_type_bytes = Module['_unit_type_bytes'] = wasmExports['unit_type_bytes'].value;
+  _unit_type_name_id_at_offset = Module['_unit_type_name_id_at_offset'] = wasmExports['unit_type_name_id_at_offset'].value;
+  _unit_x_by_offset = Module['_unit_x_by_offset'] = wasmExports['unit_x_by_offset'].value;
+  _unit_y_by_offset = Module['_unit_y_by_offset'] = wasmExports['unit_y_by_offset'].value;
+  _unittypeprops_combat_attack_base_at_offset = Module['_unittypeprops_combat_attack_base_at_offset'] = wasmExports['unittypeprops_combat_attack_base_at_offset'].value;
+  _unittypeprops_combat_defense_base_at_offset = Module['_unittypeprops_combat_defense_base_at_offset'] = wasmExports['unittypeprops_combat_defense_base_at_offset'].value;
+  _unittypeprops_construction_hammer_base_at_offset = Module['_unittypeprops_construction_hammer_base_at_offset'] = wasmExports['unittypeprops_construction_hammer_base_at_offset'].value;
+  _unittypeprops_construction_tool_base_at_offset = Module['_unittypeprops_construction_tool_base_at_offset'] = wasmExports['unittypeprops_construction_tool_base_at_offset'].value;
+  _unittypeprops_move_budget_at_offset = Module['_unittypeprops_move_budget_at_offset'] = wasmExports['unittypeprops_move_budget_at_offset'].value;
+  _unknown_profession_format = Module['_unknown_profession_format'] = wasmExports['unknown_profession_format'].value;
+  _value_names = Module['_value_names'] = wasmExports['value_names'].value;
+  _veteran_label = Module['_veteran_label'] = wasmExports['veteran_label'].value;
+  _view_mask = Module['_view_mask'] = wasmExports['view_mask'].value;
+  _view_nation_word = Module['_view_nation_word'] = wasmExports['view_nation_word'].value;
+  _viewport_bottom = Module['_viewport_bottom'] = wasmExports['viewport_bottom'].value;
+  _viewport_left = Module['_viewport_left'] = wasmExports['viewport_left'].value;
+  _viewport_right = Module['_viewport_right'] = wasmExports['viewport_right'].value;
+  _viewport_target_x = Module['_viewport_target_x'] = wasmExports['viewport_target_x'].value;
+  _viewport_target_y = Module['_viewport_target_y'] = wasmExports['viewport_target_y'].value;
+  _viewport_tile_x_adjust = Module['_viewport_tile_x_adjust'] = wasmExports['viewport_tile_x_adjust'].value;
+  _viewport_tile_y_adjust = Module['_viewport_tile_y_adjust'] = wasmExports['viewport_tile_y_adjust'].value;
+  _viewport_top = Module['_viewport_top'] = wasmExports['viewport_top'].value;
+  _viewport_x = Module['_viewport_x'] = wasmExports['viewport_x'].value;
+  _viewport_y = Module['_viewport_y'] = wasmExports['viewport_y'].value;
+  _visibility_cursor_offset = Module['_visibility_cursor_offset'] = wasmExports['visibility_cursor_offset'].value;
+  _visibility_cursor_segment = Module['_visibility_cursor_segment'] = wasmExports['visibility_cursor_segment'].value;
+  _visibility_layer_offset = Module['_visibility_layer_offset'] = wasmExports['visibility_layer_offset'].value;
+  _visibility_layer_segment = Module['_visibility_layer_segment'] = wasmExports['visibility_layer_segment'].value;
+  _visit_unit_type_attack_by_offset = Module['_visit_unit_type_attack_by_offset'] = wasmExports['visit_unit_type_attack_by_offset'].value;
+  _visit_unit_type_by_offset = Module['_visit_unit_type_by_offset'] = wasmExports['visit_unit_type_by_offset'].value;
+  _wagon_train_limit_by_nation = Module['_wagon_train_limit_by_nation'] = wasmExports['wagon_train_limit_by_nation'].value;
+  _wood_panel_resource = Module['_wood_panel_resource'] = wasmExports['wood_panel_resource'].value;
+  _woodcut_display_flag = Module['_woodcut_display_flag'] = wasmExports['woodcut_display_flag'].value;
+  _woodcut_extension = Module['_woodcut_extension'] = wasmExports['woodcut_extension'].value;
+  _woodcut_file_prefix = Module['_woodcut_file_prefix'] = wasmExports['woodcut_file_prefix'].value;
+  _woodcut_font_name = Module['_woodcut_font_name'] = wasmExports['woodcut_font_name'].value;
+  _woodcut_frame_name = Module['_woodcut_frame_name'] = wasmExports['woodcut_frame_name'].value;
+  _woodcut_nameplate_name = Module['_woodcut_nameplate_name'] = wasmExports['woodcut_nameplate_name'].value;
+  _woodcut_option_byte = Module['_woodcut_option_byte'] = wasmExports['woodcut_option_byte'].value;
+  _woodcut_palette_offset = Module['_woodcut_palette_offset'] = wasmExports['woodcut_palette_offset'].value;
+  _woodcut_palette_segment = Module['_woodcut_palette_segment'] = wasmExports['woodcut_palette_segment'].value;
+  _woodcut_text_file = Module['_woodcut_text_file'] = wasmExports['woodcut_text_file'].value;
+  _woodcut_text_section = Module['_woodcut_text_section'] = wasmExports['woodcut_text_section'].value;
+  _woodcut_title_separator = Module['_woodcut_title_separator'] = wasmExports['woodcut_title_separator'].value;
+  _woodcut_year = Module['_woodcut_year'] = wasmExports['woodcut_year'].value;
+  _worker_assignment_best_score = Module['_worker_assignment_best_score'] = wasmExports['worker_assignment_best_score'].value;
+  _worker_assignment_best_yield = Module['_worker_assignment_best_yield'] = wasmExports['worker_assignment_best_yield'].value;
+  _x_offsets = Module['_x_offsets'] = wasmExports['x_offsets'].value;
+  _y_offsets = Module['_y_offsets'] = wasmExports['y_offsets'].value;
+  _year = Module['_year'] = wasmExports['year'].value;
   _sprite_resource = Module['_sprite_resource'] = wasmExports['sprite_resource'].value;
-  _tile_owner_grid_b = Module['_tile_owner_grid_b'] = wasmExports['tile_owner_grid_b'].value;
-  _seg003_viewport_cursor_visibility = Module['_seg003_viewport_cursor_visibility'] = wasmExports['seg003_viewport_cursor_visibility'].value;
-  _seg003_viewport_cursor_game_mode = Module['_seg003_viewport_cursor_game_mode'] = wasmExports['seg003_viewport_cursor_game_mode'].value;
-  _seg003_turn_display_word = Module['_seg003_turn_display_word'] = wasmExports['seg003_turn_display_word'].value;
-  _seg003_unit_render_view_nation = Module['_seg003_unit_render_view_nation'] = wasmExports['seg003_unit_render_view_nation'].value;
-  _seg003_unit_render_show_all = Module['_seg003_unit_render_show_all'] = wasmExports['seg003_unit_render_show_all'].value;
-  _seg003_cursor_grid_offset_x = Module['_seg003_cursor_grid_offset_x'] = wasmExports['seg003_cursor_grid_offset_x'].value;
-  _seg003_animation_tile_width = Module['_seg003_animation_tile_width'] = wasmExports['seg003_animation_tile_width'].value;
-  _seg003_cursor_grid_offset_y = Module['_seg003_cursor_grid_offset_y'] = wasmExports['seg003_cursor_grid_offset_y'].value;
-  _seg003_animation_tile_height = Module['_seg003_animation_tile_height'] = wasmExports['seg003_animation_tile_height'].value;
-  _seg003_back_surface = Module['_seg003_back_surface'] = wasmExports['seg003_back_surface'].value;
-  _seg003_front_surface = Module['_seg003_front_surface'] = wasmExports['seg003_front_surface'].value;
-  _seg003_viewport_cursor_zoom = Module['_seg003_viewport_cursor_zoom'] = wasmExports['seg003_viewport_cursor_zoom'].value;
-  _seg003_sprite_table_offset = Module['_seg003_sprite_table_offset'] = wasmExports['seg003_sprite_table_offset'].value;
-  _seg003_sprite_table_segment = Module['_seg003_sprite_table_segment'] = wasmExports['seg003_sprite_table_segment'].value;
-  _seg003_turn_viewport_cache_y = Module['_seg003_turn_viewport_cache_y'] = wasmExports['seg003_turn_viewport_cache_y'].value;
-  _seg003_turn_viewport_cache_x = Module['_seg003_turn_viewport_cache_x'] = wasmExports['seg003_turn_viewport_cache_x'].value;
-  _seg003_back_buffer_segment = Module['_seg003_back_buffer_segment'] = wasmExports['seg003_back_buffer_segment'].value;
-  _seg003_back_buffer_offset = Module['_seg003_back_buffer_offset'] = wasmExports['seg003_back_buffer_offset'].value;
-  _seg003_display_screen_arg0 = Module['_seg003_display_screen_arg0'] = wasmExports['seg003_display_screen_arg0'].value;
-  _seg003_display_screen_arg1 = Module['_seg003_display_screen_arg1'] = wasmExports['seg003_display_screen_arg1'].value;
-  _seg003_unit_type_name_table = Module['_seg003_unit_type_name_table'] = wasmExports['seg003_unit_type_name_table'].value;
-  _seg003_dispatch_table_words = Module['_seg003_dispatch_table_words'] = wasmExports['seg003_dispatch_table_words'].value;
-  _seg003_unit_info_nation_index_word = Module['_seg003_unit_info_nation_index_word'] = wasmExports['seg003_unit_info_nation_index_word'].value;
-  _seg003_unit_info_nation_text_ids = Module['_seg003_unit_info_nation_text_ids'] = wasmExports['seg003_unit_info_nation_text_ids'].value;
-  _decimal_zero_padding = Module['_decimal_zero_padding'] = wasmExports['decimal_zero_padding'].value;
-  _seg003_format_locale_mode = Module['_seg003_format_locale_mode'] = wasmExports['seg003_format_locale_mode'].value;
-  _seg003_format_directory = Module['_seg003_format_directory'] = wasmExports['seg003_format_directory'].value;
-  _seg003_path_backslash_b = Module['_seg003_path_backslash_b'] = wasmExports['seg003_path_backslash_b'].value;
-  _seg003_timer_animation_enabled = Module['_seg003_timer_animation_enabled'] = wasmExports['seg003_timer_animation_enabled'].value;
-  _seg003_timer_frame_skip_counter = Module['_seg003_timer_frame_skip_counter'] = wasmExports['seg003_timer_frame_skip_counter'].value;
-  _seg003_timer_animation_mode = Module['_seg003_timer_animation_mode'] = wasmExports['seg003_timer_animation_mode'].value;
-  _palette_update_active = Module['_palette_update_active'] = wasmExports['palette_update_active'].value;
-  _seg003_num_active_timer_slots = Module['_seg003_num_active_timer_slots'] = wasmExports['seg003_num_active_timer_slots'].value;
-  _seg003_timer_slot_timestamps = Module['_seg003_timer_slot_timestamps'] = wasmExports['seg003_timer_slot_timestamps'].value;
-  _seg003_timer_slots = Module['_seg003_timer_slots'] = wasmExports['seg003_timer_slots'].value;
-  _seg003_palette_anim_segment = Module['_seg003_palette_anim_segment'] = wasmExports['seg003_palette_anim_segment'].value;
-  _seg003_palette_anim_offset = Module['_seg003_palette_anim_offset'] = wasmExports['seg003_palette_anim_offset'].value;
-  _seg003_palette_rotate_scratch = Module['_seg003_palette_rotate_scratch'] = wasmExports['seg003_palette_rotate_scratch'].value;
-  _seg003_timer_palette_entry_count = Module['_seg003_timer_palette_entry_count'] = wasmExports['seg003_timer_palette_entry_count'].value;
-  _seg003_vga_palette_burst_limit = Module['_seg003_vga_palette_burst_limit'] = wasmExports['seg003_vga_palette_burst_limit'].value;
-  _sound_tick_flag = Module['_sound_tick_flag'] = wasmExports['sound_tick_flag'].value;
-  _seg003_timer_divider_0376 = Module['_seg003_timer_divider_0376'] = wasmExports['seg003_timer_divider_0376'].value;
-  _timer_callback_pending = Module['_timer_callback_pending'] = wasmExports['timer_callback_pending'].value;
-  _seg003_timer_divider_0377 = Module['_seg003_timer_divider_0377'] = wasmExports['seg003_timer_divider_0377'].value;
-  _music_tick_flag = Module['_music_tick_flag'] = wasmExports['music_tick_flag'].value;
-  _timer_tick_hi = Module['_timer_tick_hi'] = wasmExports['timer_tick_hi'].value;
-  _timer_tick_lo = Module['_timer_tick_lo'] = wasmExports['timer_tick_lo'].value;
-  _seg003_timer_callback_enabled = Module['_seg003_timer_callback_enabled'] = wasmExports['seg003_timer_callback_enabled'].value;
-  _timer_callback_running = Module['_timer_callback_running'] = wasmExports['timer_callback_running'].value;
-  _timer_callback_reentrant_count = Module['_timer_callback_reentrant_count'] = wasmExports['timer_callback_reentrant_count'].value;
-  _seg003_timer_saved_interrupt_ss = Module['_seg003_timer_saved_interrupt_ss'] = wasmExports['seg003_timer_saved_interrupt_ss'].value;
-  _seg003_timer_saved_callback_ss = Module['_seg003_timer_saved_callback_ss'] = wasmExports['seg003_timer_saved_callback_ss'].value;
-  _seg003_timer_saved_interrupt_sp = Module['_seg003_timer_saved_interrupt_sp'] = wasmExports['seg003_timer_saved_interrupt_sp'].value;
-  _seg003_timer_saved_callback_sp = Module['_seg003_timer_saved_callback_sp'] = wasmExports['seg003_timer_saved_callback_sp'].value;
-  _seg003_timer_byte_0378 = Module['_seg003_timer_byte_0378'] = wasmExports['seg003_timer_byte_0378'].value;
-  _seg003_active_timer_offset = Module['_seg003_active_timer_offset'] = wasmExports['seg003_active_timer_offset'].value;
-  _seg003_active_timer_segment = Module['_seg003_active_timer_segment'] = wasmExports['seg003_active_timer_segment'].value;
-  _seg003_timer_install_flag = Module['_seg003_timer_install_flag'] = wasmExports['seg003_timer_install_flag'].value;
-  _seg003_timer_callback_segment = Module['_seg003_timer_callback_segment'] = wasmExports['seg003_timer_callback_segment'].value;
-  _seg003_timer_callback_offset = Module['_seg003_timer_callback_offset'] = wasmExports['seg003_timer_callback_offset'].value;
-  _seg003_custom_cursor_mode = Module['_seg003_custom_cursor_mode'] = wasmExports['seg003_custom_cursor_mode'].value;
-  _mouse_capture_busy = Module['_mouse_capture_busy'] = wasmExports['mouse_capture_busy'].value;
-  _seg003_mouse_present_word = Module['_seg003_mouse_present_word'] = wasmExports['seg003_mouse_present_word'].value;
-  _scaled_cursor_x = Module['_scaled_cursor_x'] = wasmExports['scaled_cursor_x'].value;
-  _cursor_nibble_0590 = Module['_cursor_nibble_0590'] = wasmExports['cursor_nibble_0590'].value;
-  _seg003_cursor_skip_x = Module['_seg003_cursor_skip_x'] = wasmExports['seg003_cursor_skip_x'].value;
-  _seg003_cursor_visible_x = Module['_seg003_cursor_visible_x'] = wasmExports['seg003_cursor_visible_x'].value;
-  _scaled_cursor_y = Module['_scaled_cursor_y'] = wasmExports['scaled_cursor_y'].value;
-  _cursor_nibble_0592 = Module['_cursor_nibble_0592'] = wasmExports['cursor_nibble_0592'].value;
-  _seg003_cursor_skip_y = Module['_seg003_cursor_skip_y'] = wasmExports['seg003_cursor_skip_y'].value;
-  _seg003_cursor_visible_y = Module['_seg003_cursor_visible_y'] = wasmExports['seg003_cursor_visible_y'].value;
-  _seg003_cursor_visible_height = Module['_seg003_cursor_visible_height'] = wasmExports['seg003_cursor_visible_height'].value;
-  _seg003_cursor_visible_width = Module['_seg003_cursor_visible_width'] = wasmExports['seg003_cursor_visible_width'].value;
-  _seg003_cursor_saved_segment = Module['_seg003_cursor_saved_segment'] = wasmExports['seg003_cursor_saved_segment'].value;
-  _seg003_cursor_saved_offset = Module['_seg003_cursor_saved_offset'] = wasmExports['seg003_cursor_saved_offset'].value;
-  _seg003_cursor_sprite_offset = Module['_seg003_cursor_sprite_offset'] = wasmExports['seg003_cursor_sprite_offset'].value;
-  _seg003_cursor_saved_x = Module['_seg003_cursor_saved_x'] = wasmExports['seg003_cursor_saved_x'].value;
-  _seg003_cursor_shape_mask = Module['_seg003_cursor_shape_mask'] = wasmExports['seg003_cursor_shape_mask'].value;
-  _seg003_cursor_surface = Module['_seg003_cursor_surface'] = wasmExports['seg003_cursor_surface'].value;
-  _seg003_mouse_video_mode_word = Module['_seg003_mouse_video_mode_word'] = wasmExports['seg003_mouse_video_mode_word'].value;
-  _seg003_mouse_init_byte_05ab = Module['_seg003_mouse_init_byte_05ab'] = wasmExports['seg003_mouse_init_byte_05ab'].value;
-  _mouse_deferred_mode = Module['_mouse_deferred_mode'] = wasmExports['mouse_deferred_mode'].value;
-  _cursor_button_mask = Module['_cursor_button_mask'] = wasmExports['cursor_button_mask'].value;
-  _seg003_mouse_coord_x_shift = Module['_seg003_mouse_coord_x_shift'] = wasmExports['seg003_mouse_coord_x_shift'].value;
-  _seg003_mouse_coord_y_shift = Module['_seg003_mouse_coord_y_shift'] = wasmExports['seg003_mouse_coord_y_shift'].value;
-  _seg003_cursor_custom_disabled = Module['_seg003_cursor_custom_disabled'] = wasmExports['seg003_cursor_custom_disabled'].value;
-  _cursor_show_entry_offset = Module['_cursor_show_entry_offset'] = wasmExports['cursor_show_entry_offset'].value;
-  _cursor_hide_entry_offset = Module['_cursor_hide_entry_offset'] = wasmExports['cursor_hide_entry_offset'].value;
-  _cursor_save_entry_offset = Module['_cursor_save_entry_offset'] = wasmExports['cursor_save_entry_offset'].value;
-  _cursor_restore_entry_offset = Module['_cursor_restore_entry_offset'] = wasmExports['cursor_restore_entry_offset'].value;
-  _cursor_update_entry_offset = Module['_cursor_update_entry_offset'] = wasmExports['cursor_update_entry_offset'].value;
-  _seg003_mouse_event_lock = Module['_seg003_mouse_event_lock'] = wasmExports['seg003_mouse_event_lock'].value;
-  _seg003_mouse_deferred_raw_x = Module['_seg003_mouse_deferred_raw_x'] = wasmExports['seg003_mouse_deferred_raw_x'].value;
-  _mouse_deferred_dirty = Module['_mouse_deferred_dirty'] = wasmExports['mouse_deferred_dirty'].value;
-  _seg003_mouse_deferred_raw_y = Module['_seg003_mouse_deferred_raw_y'] = wasmExports['seg003_mouse_deferred_raw_y'].value;
-  _seg003_cursor_save_buffer_segment = Module['_seg003_cursor_save_buffer_segment'] = wasmExports['seg003_cursor_save_buffer_segment'].value;
-  _seg003_cursor_save_buffer_offset = Module['_seg003_cursor_save_buffer_offset'] = wasmExports['seg003_cursor_save_buffer_offset'].value;
-  _seg003_cursor_scanline_stride = Module['_seg003_cursor_scanline_stride'] = wasmExports['seg003_cursor_scanline_stride'].value;
-  _draw_rect_left = Module['_draw_rect_left'] = wasmExports['draw_rect_left'].value;
-  _draw_rect_top = Module['_draw_rect_top'] = wasmExports['draw_rect_top'].value;
-  _draw_rect_right = Module['_draw_rect_right'] = wasmExports['draw_rect_right'].value;
-  _draw_rect_bottom = Module['_draw_rect_bottom'] = wasmExports['draw_rect_bottom'].value;
-  _seg003_draw_rect_video_offset = Module['_seg003_draw_rect_video_offset'] = wasmExports['seg003_draw_rect_video_offset'].value;
-  _seg003_draw_rect_video_column = Module['_seg003_draw_rect_video_column'] = wasmExports['seg003_draw_rect_video_column'].value;
-  _draw_origin_x = Module['_draw_origin_x'] = wasmExports['draw_origin_x'].value;
-  _draw_origin_y = Module['_draw_origin_y'] = wasmExports['draw_origin_y'].value;
-  _seg003_draw_origin_linear_offset = Module['_seg003_draw_origin_linear_offset'] = wasmExports['seg003_draw_origin_linear_offset'].value;
-  _seg003_cursor_buffer_start = Module['_seg003_cursor_buffer_start'] = wasmExports['seg003_cursor_buffer_start'].value;
-  _seg003_cursor_saved_screen_offset = Module['_seg003_cursor_saved_screen_offset'] = wasmExports['seg003_cursor_saved_screen_offset'].value;
-  _seg003_cursor_saved_sprite_offset = Module['_seg003_cursor_saved_sprite_offset'] = wasmExports['seg003_cursor_saved_sprite_offset'].value;
-  _seg003_cursor_saved_dimensions = Module['_seg003_cursor_saved_dimensions'] = wasmExports['seg003_cursor_saved_dimensions'].value;
-  _prev_mouse_y = Module['_prev_mouse_y'] = wasmExports['prev_mouse_y'].value;
-  _prev_mouse_x = Module['_prev_mouse_x'] = wasmExports['prev_mouse_x'].value;
-  _mouse_button_state = Module['_mouse_button_state'] = wasmExports['mouse_button_state'].value;
-  _mouse_pressed_latch = Module['_mouse_pressed_latch'] = wasmExports['mouse_pressed_latch'].value;
-  _mouse_sample_tick = Module['_mouse_sample_tick'] = wasmExports['mouse_sample_tick'].value;
-  _seg003_stack_bottom_ptr = Module['_seg003_stack_bottom_ptr'] = wasmExports['seg003_stack_bottom_ptr'].value;
-  _seg003_crt_transfer_mode_word = Module['_seg003_crt_transfer_mode_word'] = wasmExports['seg003_crt_transfer_mode_word'].value;
-  _seg003_path_backslash_a = Module['_seg003_path_backslash_a'] = wasmExports['seg003_path_backslash_a'].value;
-  _seg003_cursor_cached_x = Module['_seg003_cursor_cached_x'] = wasmExports['seg003_cursor_cached_x'].value;
-  _seg003_cursor_cached_y = Module['_seg003_cursor_cached_y'] = wasmExports['seg003_cursor_cached_y'].value;
-  _seg003_save_slot_cursor = Module['_seg003_save_slot_cursor'] = wasmExports['seg003_save_slot_cursor'].value;
-  _seg003_save_filename_template = Module['_seg003_save_filename_template'] = wasmExports['seg003_save_filename_template'].value;
-  _seg003_save_slot_in_use = Module['_seg003_save_slot_in_use'] = wasmExports['seg003_save_slot_in_use'].value;
-  _seg003_save_write_mode = Module['_seg003_save_write_mode'] = wasmExports['seg003_save_write_mode'].value;
-  _seg003_save_read_mode = Module['_seg003_save_read_mode'] = wasmExports['seg003_save_read_mode'].value;
-  _seg003_numeric_prefix_char_class = Module['_seg003_numeric_prefix_char_class'] = wasmExports['seg003_numeric_prefix_char_class'].value;
-  _seg003_font_palette = Module['_seg003_font_palette'] = wasmExports['seg003_font_palette'].value;
-  _seg003_primary_clip_height = Module['_seg003_primary_clip_height'] = wasmExports['seg003_primary_clip_height'].value;
-  _seg003_primary_clip_stride = Module['_seg003_primary_clip_stride'] = wasmExports['seg003_primary_clip_stride'].value;
-  _seg003_primary_clip_offset = Module['_seg003_primary_clip_offset'] = wasmExports['seg003_primary_clip_offset'].value;
-  _seg003_primary_clip_segment = Module['_seg003_primary_clip_segment'] = wasmExports['seg003_primary_clip_segment'].value;
-  _raw_byte_0383 = Module['_raw_byte_0383'] = wasmExports['raw_byte_0383'].value;
-  _raw_byte_0584 = Module['_raw_byte_0584'] = wasmExports['raw_byte_0584'].value;
-  _seg003_file_extension_separator = Module['_seg003_file_extension_separator'] = wasmExports['seg003_file_extension_separator'].value;
-  _seg004_ds_memory = Module['_seg004_ds_memory'] = wasmExports['seg004_ds_memory'].value;
-  _seg004_vga_framebuffer = Module['_seg004_vga_framebuffer'] = wasmExports['seg004_vga_framebuffer'].value;
-  _crt_device_hook_signature = Module['_crt_device_hook_signature'] = wasmExports['crt_device_hook_signature'].value;
-  _seg004_ctrl_break_saved = Module['_seg004_ctrl_break_saved'] = wasmExports['seg004_ctrl_break_saved'].value;
-  _seg004_ctrl_break_irq = Module['_seg004_ctrl_break_irq'] = wasmExports['seg004_ctrl_break_irq'].value;
-  _crt_buffer_info = Module['_crt_buffer_info'] = wasmExports['crt_buffer_info'].value;
-  _crt_streams = Module['_crt_streams'] = wasmExports['crt_streams'].value;
-  _crt_dos_handle_limit = Module['_crt_dos_handle_limit'] = wasmExports['crt_dos_handle_limit'].value;
-  _crt_dos_error_byte = Module['_crt_dos_error_byte'] = wasmExports['crt_dos_error_byte'].value;
-  _crt_handle_flags = Module['_crt_handle_flags'] = wasmExports['crt_handle_flags'].value;
-  _crt_dos_major_version = Module['_crt_dos_major_version'] = wasmExports['crt_dos_major_version'].value;
-  _seg004_dos_errno_map = Module['_seg004_dos_errno_map'] = wasmExports['seg004_dos_errno_map'].value;
-  _seg004_tmp_dir_prefix = Module['_seg004_tmp_dir_prefix'] = wasmExports['seg004_tmp_dir_prefix'].value;
-  _seg004_tmp_separator = Module['_seg004_tmp_separator'] = wasmExports['seg004_tmp_separator'].value;
-  _crt_errno_word = Module['_crt_errno_word'] = wasmExports['crt_errno_word'].value;
-  _crt_stream_counter = Module['_crt_stream_counter'] = wasmExports['crt_stream_counter'].value;
-  _seg004_printf_state_table = Module['_seg004_printf_state_table'] = wasmExports['seg004_printf_state_table'].value;
-  _seg004_null_string_len = Module['_seg004_null_string_len'] = wasmExports['seg004_null_string_len'].value;
-  _seg004_null_string = Module['_seg004_null_string'] = wasmExports['seg004_null_string'].value;
-  _crt_environment_vector = Module['_crt_environment_vector'] = wasmExports['crt_environment_vector'].value;
-  _seg004_near_heap = Module['_seg004_near_heap'] = wasmExports['seg004_near_heap'].value;
-  _crt_random_state_lo = Module['_crt_random_state_lo'] = wasmExports['crt_random_state_lo'].value;
-  _crt_random_state_hi = Module['_crt_random_state_hi'] = wasmExports['crt_random_state_hi'].value;
-  _seg004_device_name_table = Module['_seg004_device_name_table'] = wasmExports['seg004_device_name_table'].value;
-  _seg004_c_file_info_prefix = Module['_seg004_c_file_info_prefix'] = wasmExports['seg004_c_file_info_prefix'].value;
-  _bios_video_mode = Module['_bios_video_mode'] = wasmExports['bios_video_mode'].value;
-  _numeric_prefix_char_class = Module['_numeric_prefix_char_class'] = wasmExports['numeric_prefix_char_class'].value;
-  _crt_environment_vector_offset = Module['_crt_environment_vector_offset'] = wasmExports['crt_environment_vector_offset'].value;
   _seg005_heap_limit = Module['_seg005_heap_limit'] = wasmExports['seg005_heap_limit'].value;
-  _seg005_heap_min_block_size = Module['_seg005_heap_min_block_size'] = wasmExports['seg005_heap_min_block_size'].value;
-  _seg005_crt_stack_limit = Module['_seg005_crt_stack_limit'] = wasmExports['seg005_crt_stack_limit'].value;
-  _seg005_dos_version_major = Module['_seg005_dos_version_major'] = wasmExports['seg005_dos_version_major'].value;
-  _seg005_crt_fmode_flags = Module['_seg005_crt_fmode_flags'] = wasmExports['seg005_crt_fmode_flags'].value;
-  _seg005_crt_umask = Module['_seg005_crt_umask'] = wasmExports['seg005_crt_umask'].value;
-  _seg005_crt_dos_errno = Module['_seg005_crt_dos_errno'] = wasmExports['seg005_crt_dos_errno'].value;
-  _seg005_crt_dos_handle_limit = Module['_seg005_crt_dos_handle_limit'] = wasmExports['seg005_crt_dos_handle_limit'].value;
-  _seg005_crt_handle_flags = Module['_seg005_crt_handle_flags'] = wasmExports['seg005_crt_handle_flags'].value;
-  _seg005_crt_errno = Module['_seg005_crt_errno'] = wasmExports['seg005_crt_errno'].value;
-  _seg005_path_env_name = Module['_seg005_path_env_name'] = wasmExports['seg005_path_env_name'].value;
-  _seg005_path_separator = Module['_seg005_path_separator'] = wasmExports['seg005_path_separator'].value;
-  _seg005_file_extensions = Module['_seg005_file_extensions'] = wasmExports['seg005_file_extensions'].value;
-  _seg005_comspec_env_name = Module['_seg005_comspec_env_name'] = wasmExports['seg005_comspec_env_name'].value;
-  _seg005_crt_environ = Module['_seg005_crt_environ'] = wasmExports['seg005_crt_environ'].value;
-  _seg005_crt_inherit_handles = Module['_seg005_crt_inherit_handles'] = wasmExports['seg005_crt_inherit_handles'].value;
-  _seg005_crt_env_file_info_prefix = Module['_seg005_crt_env_file_info_prefix'] = wasmExports['seg005_crt_env_file_info_prefix'].value;
-  _seg005_cmd_switch_prefix = Module['_seg005_cmd_switch_prefix'] = wasmExports['seg005_cmd_switch_prefix'].value;
-  _seg005_crt_psp_segment = Module['_seg005_crt_psp_segment'] = wasmExports['seg005_crt_psp_segment'].value;
-  _seg005_exec_saved_mcb = Module['_seg005_exec_saved_mcb'] = wasmExports['seg005_exec_saved_mcb'].value;
-  _seg005_exec_env_size = Module['_seg005_exec_env_size'] = wasmExports['seg005_exec_env_size'].value;
-  _seg005_ctrlc_vector_seg = Module['_seg005_ctrlc_vector_seg'] = wasmExports['seg005_ctrlc_vector_seg'].value;
-  _seg005_ctrlc_vector_off = Module['_seg005_ctrlc_vector_off'] = wasmExports['seg005_ctrlc_vector_off'].value;
-  _seg005_dos_version_minor = Module['_seg005_dos_version_minor'] = wasmExports['seg005_dos_version_minor'].value;
+  _crt_environment_vector = Module['_crt_environment_vector'] = wasmExports['crt_environment_vector'].value;
+  _seg003_stack_bottom_ptr = Module['_seg003_stack_bottom_ptr'] = wasmExports['seg003_stack_bottom_ptr'].value;
   _seg005_exec_env_copy = Module['_seg005_exec_env_copy'] = wasmExports['seg005_exec_env_copy'].value;
-  _seg005_exec_child_segment = Module['_seg005_exec_child_segment'] = wasmExports['seg005_exec_child_segment'].value;
-  _seg005_overlay_mcb_owner = Module['_seg005_overlay_mcb_owner'] = wasmExports['seg005_overlay_mcb_owner'].value;
-  _seg005_overlay_exec_load_seg = Module['_seg005_overlay_exec_load_seg'] = wasmExports['seg005_overlay_exec_load_seg'].value;
-  _seg005_overlay_exec_reloc_seg = Module['_seg005_overlay_exec_reloc_seg'] = wasmExports['seg005_overlay_exec_reloc_seg'].value;
-  _driver_setup_flag = Module['_driver_setup_flag'] = wasmExports['driver_setup_flag'].value;
-  _seg005_driver_vector_table = Module['_seg005_driver_vector_table'] = wasmExports['seg005_driver_vector_table'].value;
-  _atexit_pending_flag = Module['_atexit_pending_flag'] = wasmExports['atexit_pending_flag'].value;
-  _atexit_handler_count = Module['_atexit_handler_count'] = wasmExports['atexit_handler_count'].value;
-  _seg005_atexit_table = Module['_seg005_atexit_table'] = wasmExports['seg005_atexit_table'].value;
-  _seg005_audio_device_table = Module['_seg005_audio_device_table'] = wasmExports['seg005_audio_device_table'].value;
-  _seg005_audio_read_remaining = Module['_seg005_audio_read_remaining'] = wasmExports['seg005_audio_read_remaining'].value;
-  _seg005_audio_read_total = Module['_seg005_audio_read_total'] = wasmExports['seg005_audio_read_total'].value;
-  _seg005_audio_read_ptr = Module['_seg005_audio_read_ptr'] = wasmExports['seg005_audio_read_ptr'].value;
-  _seg005_audio_write_remaining = Module['_seg005_audio_write_remaining'] = wasmExports['seg005_audio_write_remaining'].value;
-  _seg005_audio_written = Module['_seg005_audio_written'] = wasmExports['seg005_audio_written'].value;
+  _seg005_crt_environ = Module['_seg005_crt_environ'] = wasmExports['seg005_crt_environ'].value;
+  _current_nation = Module['_current_nation'] = wasmExports['current_nation'].value;
+  _ovl05_nation_stats = Module['_ovl05_nation_stats'] = wasmExports['ovl05_nation_stats'].value;
+  _current_colony = Module['_current_colony'] = wasmExports['current_colony'].value;
+  _current_tribe = Module['_current_tribe'] = wasmExports['current_tribe'].value;
+  _ovl05_village_row_ptr = Module['_ovl05_village_row_ptr'] = wasmExports['ovl05_village_row_ptr'].value;
+  _current_native_nation = Module['_current_native_nation'] = wasmExports['current_native_nation'].value;
+  _dialog_key_override_value = Module['_dialog_key_override_value'] = wasmExports['dialog_key_override_value'].value;
+  _ovl24_text_cursor = Module['_ovl24_text_cursor'] = wasmExports['ovl24_text_cursor'].value;
   _seg005_audio_write_ptr = Module['_seg005_audio_write_ptr'] = wasmExports['seg005_audio_write_ptr'].value;
-  _sound_channel_mask = Module['_sound_channel_mask'] = wasmExports['sound_channel_mask'].value;
-  _sound_driver_active = Module['_sound_driver_active'] = wasmExports['sound_driver_active'].value;
-  _sound_music_entry_offset = Module['_sound_music_entry_offset'] = wasmExports['sound_music_entry_offset'].value;
-  _seg005_sound_music_entry_seg = Module['_seg005_sound_music_entry_seg'] = wasmExports['seg005_sound_music_entry_seg'].value;
-  _sound_sfx_entry_offset = Module['_sound_sfx_entry_offset'] = wasmExports['sound_sfx_entry_offset'].value;
-  _seg005_sound_sfx_entry_seg = Module['_seg005_sound_sfx_entry_seg'] = wasmExports['seg005_sound_sfx_entry_seg'].value;
-  _seg005_sound_status_entry_seg = Module['_seg005_sound_status_entry_seg'] = wasmExports['seg005_sound_status_entry_seg'].value;
-  _sound_effect_timer = Module['_sound_effect_timer'] = wasmExports['sound_effect_timer'].value;
-  _sound_effect_id = Module['_sound_effect_id'] = wasmExports['sound_effect_id'].value;
-  _sound_status_entry_offset = Module['_sound_status_entry_offset'] = wasmExports['sound_status_entry_offset'].value;
-  _seg005_xms_available = Module['_seg005_xms_available'] = wasmExports['seg005_xms_available'].value;
-  _seg005_xms_init_done = Module['_seg005_xms_init_done'] = wasmExports['seg005_xms_init_done'].value;
-  _seg005_xms_entry_offset = Module['_seg005_xms_entry_offset'] = wasmExports['seg005_xms_entry_offset'].value;
-  _seg005_xms_entry_segment = Module['_seg005_xms_entry_segment'] = wasmExports['seg005_xms_entry_segment'].value;
-  _seg005_xms_version = Module['_seg005_xms_version'] = wasmExports['seg005_xms_version'].value;
-  _seg005_xms_slot_b = Module['_seg005_xms_slot_b'] = wasmExports['seg005_xms_slot_b'].value;
-  _seg005_xms_slot_a = Module['_seg005_xms_slot_a'] = wasmExports['seg005_xms_slot_a'].value;
-  _seg005_xms_slot_mode = Module['_seg005_xms_slot_mode'] = wasmExports['seg005_xms_slot_mode'].value;
-  _seg005_xms_handle_count = Module['_seg005_xms_handle_count'] = wasmExports['seg005_xms_handle_count'].value;
-  _seg005_xms_handle_table = Module['_seg005_xms_handle_table'] = wasmExports['seg005_xms_handle_table'].value;
-  _seg005_xms_umb_base = Module['_seg005_xms_umb_base'] = wasmExports['seg005_xms_umb_base'].value;
+  _seg005_audio_read_ptr = Module['_seg005_audio_read_ptr'] = wasmExports['seg005_audio_read_ptr'].value;
 }
 
 var wasmImports = {
