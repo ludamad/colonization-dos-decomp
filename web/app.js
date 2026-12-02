@@ -2,8 +2,10 @@
 (function () {
   'use strict';
 
+  const BUILD_VER = '20261202c';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
+  const DB_SAVES = 'saves';
 
   const PATCHES = {
     null: { name: 'Vanilla', bps: null },
@@ -24,18 +26,101 @@
     bar.classList.toggle('err', !!isErr);
   }
 
-  /* ── IndexedDB Cache ─────────────────────────────────────────────────── */
+  /* ── IndexedDB Cache (game assets + persistent .SAV/.CFG) ────────────── */
   function openDB() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB) return resolve(null);
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains(DB_STORE)) {
           req.result.createObjectStore(DB_STORE);
         }
+        if (!req.result.objectStoreNames.contains(DB_SAVES)) {
+          req.result.createObjectStore(DB_SAVES);
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
+    });
+  }
+
+  function isSaveFile(name) {
+    const up = name.toUpperCase();
+    return up.endsWith('.SAV') || up.endsWith('.CFG');
+  }
+
+  async function loadSavesFromDB() {
+    const out = new Map();
+    try {
+      const db = await openDB();
+      if (!db) return out;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_SAVES, 'readonly');
+        const cur = tx.objectStore(DB_SAVES).openCursor();
+        cur.onsuccess = (e) => {
+          const c = e.target.result;
+          if (c) {
+            out.set(c.key, c.value instanceof Uint8Array ? c.value : new Uint8Array(c.value));
+            c.continue();
+          } else {
+            resolve();
+          }
+        };
+        cur.onerror = () => reject(cur.error);
+      });
+    } catch (_) {}
+    return out;
+  }
+
+  async function persistSaveFile(name, bytes) {
+    try {
+      const db = await openDB();
+      if (!db) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(DB_SAVES, 'readwrite');
+        tx.objectStore(DB_SAVES).put(bytes.slice(), name.toUpperCase());
+        tx.oncomplete = resolve;
+        tx.onerror = resolve;
+      });
+    } catch (_) {}
+  }
+
+  function quickHash(u8) {
+    let h = u8.length >>> 0;
+    for (let i = 0; i < u8.length; i += 7) {
+      h = (Math.imul(h, 31) + u8[i]) >>> 0;
+    }
+    return h + ':' + u8.length;
+  }
+
+  function startSaveSync(mod) {
+    const lastHashes = new Map();
+    const scanAndPersist = () => {
+      try {
+        const entries = mod.FS.readdir('/game');
+        for (const name of entries) {
+          if (name === '.' || name === '..' || !isSaveFile(name)) continue;
+          const up = name.toUpperCase();
+          const data = mod.FS.readFile('/game/' + name);
+          const h = quickHash(data);
+          if (lastHashes.get(up) !== h) {
+            lastHashes.set(up, h);
+            persistSaveFile(up, data);
+          }
+        }
+      } catch (_) {}
+    };
+    // Seed hashes with initial restored files so we only write new changes
+    try {
+      for (const name of mod.FS.readdir('/game')) {
+        if (name === '.' || name === '..' || !isSaveFile(name)) continue;
+        lastHashes.set(name.toUpperCase(), quickHash(mod.FS.readFile('/game/' + name)));
+      }
+    } catch (_) {}
+    setInterval(scanAndPersist, 2000);
+    window.addEventListener('beforeunload', scanAndPersist);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') scanAndPersist();
     });
   }
 
@@ -197,7 +282,7 @@
       const mod = await window.CreateColonizeNative39({
         canvas,
         noInitialRun: true,
-        locateFile: (p) => 'dist/' + p,
+        locateFile: (p) => 'dist/' + p + '?v=' + BUILD_VER,
         print: (txt) => console.log('[native39]', txt),
         printErr: (txt) => console.warn('[native39]', txt)
       });
@@ -206,6 +291,12 @@
       for (const [name, data] of uploadedFiles.entries()) {
         mod.FS.writeFile('/game/' + name, data);
       }
+      // Overlay persisted browser saves (.SAV / .CFG, including Autosave)
+      const savedGames = await loadSavesFromDB();
+      for (const [name, data] of savedGames.entries()) {
+        mod.FS.writeFile('/game/' + name, data);
+      }
+      startSaveSync(mod);
 
       $('uploadGate').classList.add('hidden');
       $('gameShell').classList.remove('hidden');
