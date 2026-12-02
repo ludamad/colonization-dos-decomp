@@ -44,7 +44,7 @@ void native39_set_difficulty(int diff) {
 
 static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase,
                                     int *out_in_recruit, int *out_in_col_buy,
-                                    int *out_in_father) {
+                                    int *out_in_father, int *out_in_tax) {
     uint16_t year = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Au);
     uint16_t unit_count = rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
     void *frames[28];
@@ -57,6 +57,7 @@ static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase,
     if (out_in_recruit) *out_in_recruit = 0;
     if (out_in_col_buy) *out_in_col_buy = 0;
     if (out_in_father) *out_in_father = 0;
+    if (out_in_tax) *out_in_tax = 0;
     if (year == 0 || unit_count == 0) {
         if (s_target_difficulty > 0) {
             nf = backtrace(frames, 28);
@@ -88,6 +89,9 @@ static Native39Screen detect_screen(const char **out_sym, int *out_in_purchase,
             }
             if (strstr(s, "select_founding_father")) {
                 if (out_in_father) *out_in_father = 1;
+            }
+            if (strstr(s, "handle_tax_options")) {
+                if (out_in_tax) *out_in_tax = 1;
             }
             if (!saw_dialog && (strstr(s, "run_loaded_dialog") || strstr(s, "ovl01_show_unit_tutorial") ||
                                 strstr(s, "ovl_23") || strstr(s, "run_dialog"))) {
@@ -359,9 +363,12 @@ static int find_europe_port_ship(int nation, int *out_free_holds, int *out_cargo
 
 static int colony_sellable_stock(int col_idx) {
     const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)col_idx * COLONY_STRIDE;
+    /* NationRecord.boycott_bitmap at +0x20 (ovl_04_europe_market.c:5743) */
+    uint16_t boycott = rd16(g_dos_ds + DS_NATIONS_BASE + (uint32_t)c[0x1Au] * NATION_STRIDE + 0x20u);
     int g, total = 0;
     for (g = 1; g <= 13; ++g) {
         if (g == 5 || g == 8) continue; /* keep lumber and horses */
+        if ((boycott & (uint16_t)(1u << g)) != 0u) continue; /* NEVER try to sell boycotted goods in Europe! */
         total += (int)rd16s(c + 0x9Au + (uint32_t)g * 2u);
     }
     return total;
@@ -699,6 +706,7 @@ static int s_pending_col_build_downs = 0; /* >1: send K_DOWN; ==1: send K_ENTER 
 static int s_colony_changed_bld = 0;
 static int s_pending_col_abandon = 0; /* 1: send Down; 2: send Enter ("Abandon colony?" confirm) */
 static int s_pending_father_downs = -1; /* >=0: navigate Founding Father dialog to Political/Military (avoid La Salle!) */
+static int s_pending_tax_party = 0;     /* 1: Boston Tea Party Down sent, next poll Enter */
 static int s_pending_sail_eu = 0;
 static int s_decl_step = 0; /* 0=idle, 1=click menu item, 2=down, 3=enter */
 static int s_last_unit = -1;
@@ -1080,10 +1088,12 @@ static int find_best_colony_sellable_good(int col_idx, int min_qty) {
         0   /* 15=Muskets */
     };
     const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)col_idx * COLONY_STRIDE;
+    uint16_t boycott = rd16(g_dos_ds + DS_NATIONS_BASE + (uint32_t)c[0x1Au] * NATION_STRIDE + 0x20u);
     int g, best_g = -1, best_val = 0;
     for (g = 1; g <= 13; ++g) {
         int qty, v;
         if (val_weight[g] <= 0) continue;
+        if ((boycott & (uint16_t)(1u << g)) != 0u) continue; /* Skip boycotted goods! */
         qty = (int)rd16s(c + 0x9Au + (uint32_t)g * 2u);
         if (qty < min_qty) continue;
         if (qty > 100) qty = 100;
@@ -1136,8 +1146,8 @@ int native39_autoplay_decide_event(
     uint16_t *out_x2, uint16_t *out_y2)
 {
     const char *caller_sym = "";
-    int in_purchase = 0, in_recruit = 0, in_col_buy = 0, in_father = 0;
-    Native39Screen scr = detect_screen(&caller_sym, &in_purchase, &in_recruit, &in_col_buy, &in_father);
+    int in_purchase = 0, in_recruit = 0, in_col_buy = 0, in_father = 0, in_tax = 0;
+    Native39Screen scr = detect_screen(&caller_sym, &in_purchase, &in_recruit, &in_col_buy, &in_father, &in_tax);
     uint16_t year = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Au);
     uint16_t turn = rd16(g_dos_ds + DS_HEAD_BASE + 0x1Eu);
     int16_t active_u = rd16s(g_dos_ds + DS_HEAD_BASE + 0x22u);
@@ -1388,6 +1398,31 @@ int native39_autoplay_decide_event(
                     return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, ix, iy, ox, oy);
                 }
             }
+            /* Grandmaster In-Colony Dragoon Re-Arming: if warehouse has >=50 Horses (good 8, x=161)
+             * and a dismounted Soldier (ut=3 or 9) is outside the colony, drag Horses onto that unit
+             * in hit_region 0 (12+slot*16, 146) to IMMEDIATELY remount it into a 4-MP Dragoon!
+             * Also arm unarmed non-Statesman Colonists (ut=0) with >=50 Muskets (good 15, x=294) during War! */
+            if (cur_col == prim_col && s_colony_steps <= 6) {
+                int hors_have = rd16s(c + 0x9Au + 8u * 2u);
+                int musk_have = rd16s(c + 0x9Au + 15u * 2u);
+                if (hors_have >= 50 || (indep_war && musk_have >= 50)) {
+                    int slot_o = 0, ui_o;
+                    for (ui_o = 0; ui_o < (int)unit_count && ui_o < 300 && slot_o < 7; ++ui_o) {
+                        const uint8_t *ou = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui_o * UNIT_STRIDE;
+                        if ((int)(ou[3] & 0x0Fu) != nation || (int)ou[0] != (int)c[0] || (int)ou[1] != (int)c[1]) continue;
+                        if (n39_is_ship_type(ou[2])) continue;
+                        if (hors_have >= 50 && (ou[2] == 3u || ou[2] == 9u)) {
+                            return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2,
+                                             161, 189, (uint16_t)(12 + slot_o * 16), 146);
+                        }
+                        if (indep_war && musk_have >= 50 && ou[2] == 0u && ou[0x17u] != 17u) {
+                            return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2,
+                                             294, 189, (uint16_t)(12 + slot_o * 16), 146);
+                        }
+                        slot_o++;
+                    }
+                }
+            }
             /* Always allow at least 1 Town Hall worker (center tile feeds 1-2 colonists free!),
              * and allow additional indoor workers whenever food_stock >= 20 and >= half stay outdoors. */
             int food_safe_indoor = (pop <= 2) || (food_stock >= 20 && outdoor_cnt >= (pop + 1) / 2);
@@ -1431,8 +1466,10 @@ int native39_autoplay_decide_event(
                     return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, wx, wy, bx, by);
                 }
             }
-            /* Unload imported Tools (good 14) from ship into Capital warehouse BEFORE loading trade cargo! */
+            /* Unload imported Tools (14), Horses (8), Muskets (15), or any stuck Boycotted good
+             * from ship into Capital warehouse BEFORE loading trade cargo! */
             if (cur_col == prim_col && s_colony_loaded_ship == 0) {
+                uint16_t boycott_c = rd16(nat_rec + 0x20u);
                 for (i = 0; i < (int)unit_count && i < 300; ++i) {
                     const uint8_t *su = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
                     if ((int)(su[3] & 0x0Fu) == nation && n39_is_ship_type(su[2]) &&
@@ -1441,11 +1478,54 @@ int native39_autoplay_decide_event(
                         for (h = 0; h < (int)su[0x0C] && h < 6; ++h) {
                             uint8_t nib = (h & 1) ? ((su[0x0Du + (uint32_t)(h >> 1)] >> 4) & 0x0Fu)
                                                   : (su[0x0Du + (uint32_t)(h >> 1)] & 0x0Fu);
-                            if (nib == 14u) { has_tools = 1; break; }
+                            if (nib == 14u || nib == 8u || nib == 15u || (boycott_c & (uint16_t)(1u << nib)) != 0u) {
+                                has_tools = 1;
+                                break;
+                            }
                         }
                         if (has_tools) {
                             *out_key = (uint16_t)'u'; /* ovl_02:7386 ship_action_u: unload all ship cargo to warehouse */
                             return 1;
+                        }
+                    }
+                }
+            }
+            /* Ocean Fisherman Food Shield: if Docks (bid 6) are built and we are at War (or Food < 30),
+             * ensure at least 1 worker is fishing on an Ocean tile (unblockable by REF land units!)
+             * so our Capital never starves to Pop=1 and keeps cranking Liberty Bells for Foreign Intervention! */
+            if (cur_col == prim_col && (c[0x84u] & (1u << 6)) != 0u && pop >= 2 &&
+                (indep_war || rd16s(c + 0x9Au) < 30) && s_colony_steps <= 6) {
+                int w_f = 0, h_f = 0;
+                const uint8_t *terr_f = n39_get_terrain_ptr(&w_f, &h_f);
+                if (terr_f) {
+                    int has_fisher = 0, free_ocean_slot = -1, land_worker_slot = -1, fi;
+                    for (fi = 0; fi < 8; ++fi) {
+                        int fdx = (int)(int8_t)g_dos_ds[DS_COLONY_DX + (uint32_t)fi];
+                        int fdy = (int)(int8_t)g_dos_ds[DS_COLONY_DY + (uint32_t)fi];
+                        int fx = (int)c[0] + fdx, fy = (int)c[1] + fdy;
+                        int8_t widx = (int8_t)c[0x70u + (uint32_t)fi];
+                        if (n39_tile_is_ocean(terr_f, w_f, h_f, fx, fy)) {
+                            if (widx >= 0 && widx < pop) has_fisher = 1;
+                            else if (free_ocean_slot < 0) free_ocean_slot = fi;
+                        } else if (widx >= 0 && widx < pop && land_worker_slot < 0) {
+                            land_worker_slot = fi;
+                        }
+                    }
+                    if (!has_fisher && free_ocean_slot >= 0) {
+                        int odx = (int)(int8_t)g_dos_ds[DS_COLONY_DX + (uint32_t)free_ocean_slot];
+                        int ody = (int)(int8_t)g_dos_ds[DS_COLONY_DY + (uint32_t)free_ocean_slot];
+                        uint16_t ox = (uint16_t)(260 + odx * 24), oy = (uint16_t)(68 + ody * 24);
+                        uint16_t sx = 0, sy = 0;
+                        if (land_worker_slot >= 0) {
+                            int ldx = (int)(int8_t)g_dos_ds[DS_COLONY_DX + (uint32_t)land_worker_slot];
+                            int ldy = (int)(int8_t)g_dos_ds[DS_COLONY_DY + (uint32_t)land_worker_slot];
+                            sx = (uint16_t)(260 + ldx * 24);
+                            sy = (uint16_t)(68 + ldy * 24);
+                        } else {
+                            (void)find_colony_indoor_worker_xy(cur_col, 17, &sx, &sy);
+                        }
+                        if (sx > 0 && sy > 0) {
+                            return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, sx, sy, ox, oy);
                         }
                     }
                 }
@@ -1483,8 +1563,8 @@ int native39_autoplay_decide_event(
                 /* Opening Build Order (controlled by NN rush_pol before Year 1570):
                  *   RushEcon (2): Lumber Mill(36) -> Printing Press(19) -> Stockade(0) -> Fort(1)...
                  *   Defense (0/1): Stockade(0) -> Fort(1) -> Printing Press(19) -> Newspaper(20)... */
-                static const int bld_prio_econ[8] = {36, 19, 0, 1, 20, 18, 15, 2};
-                static const int bld_prio_def[8]  = {0, 1, 19, 20, 18, 15, 2, 36};
+                static const int bld_prio_econ[11] = {36, 19, 0, 1, 20, 18, 15, 2, 3, 42, 6};
+                static const int bld_prio_def[11]  = {0, 1, 19, 20, 18, 15, 2, 36, 3, 42, 6};
                 const int *bld_prio = (year < 1570u && rush_pol == 2) ? bld_prio_econ : bld_prio_def;
                 int8_t bld_cur = (int8_t)c[0x94u];
                 int total_items = 0, per_page, pi, r, want_row = -1, want_id = -1, cur_row = -1;
@@ -1497,10 +1577,10 @@ int native39_autoplay_decide_event(
                     int16_t rid = find_nth_active_colony((int16_t)r);
                     if ((int)rid == (int)bld_cur && cur_row < 0) cur_row = r;
                 }
-                for (pi = 0; pi < 8 && want_row < 0; ++pi) {
+                for (pi = 0; pi < 11 && want_row < 0; ++pi) {
                     int bid = bld_prio[pi];
                     /* 1994 check_unit_buildable:821 keeps building_in_production visible even after completion! */
-                    if ((c[0x84u + (uint32_t)(bid >> 3)] & (1u << (bid & 7))) != 0u) continue;
+                    if (bid < 42 && (c[0x84u + (uint32_t)(bid >> 3)] & (1u << (bid & 7))) != 0u) continue;
                     for (r = 0; r < per_page; ++r) {
                         int16_t rid = find_nth_active_colony((int16_t)r);
                         if ((int)rid == bid) { want_row = r; want_id = bid; break; }
@@ -1686,7 +1766,7 @@ int native39_autoplay_decide_event(
                 int do_stoch = (in_child && (native39_mcts_playout_rand() % 100u) < 15u);
                 double art_cap = n39_mlp_is_loaded() ? 28.0 : W->art_target;
                 int can_art = ((double)art_cnt < art_cap && dock_cnt < 16 && gold >= art_cost);
-                int can_rec = (gold >= rec_cost && dock_cnt < 4);
+                int can_rec = (gold >= rec_cost && dock_cnt < 4 && (tot_pop_now < 8 || mil_cnt >= 10));
                 int can_ship = (gold >= 1000 && n39_count_my_ships(nation) < 4);
                 int pi_pick = (!do_stoch && (W->use_learned_policy || n39_mlp_is_loaded()))
                                   ? n39_policy_pick_europe(nation, can_art, can_rec, can_ship)
@@ -1805,18 +1885,33 @@ int native39_autoplay_decide_event(
                     return emit_click(out_kind, out_x1, out_y1, cx_d, cy_d);
                 }
             }
-            /* Step B4: Grandmaster Tools Import! If Capital is building Fort(1)/Fortress(2)/Press(19)/
-             * Newspaper(20)/CustomHouse(18) and needs Tools (commodity 14: 200 for Fortress once Warehouse
-             * is built, 100 for others), buy 100 Tools (~100-200g!) into a free hold! */
+            /* Step B4: Grandmaster Strategic Imports!
+             *   1. Tools (commodity 14, x=275) for Fort/Fortress/Press/Newspaper/CustomHouse
+             *   2. Muskets (commodity 15, x=294) & Horses (commodity 8, x=161) war stockpile
+             *      so colonists auto-arm on defense & dismounted Dragoons can re-mount! */
             if (!s_europe_bought_tools && prim_col >= 0 && free_holds > dock_cnt && gold >= 250) {
                 const uint8_t *pc_t = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
+                uint16_t boycott_e = rd16(nat_rec + 0x20u);
                 int b_t = (int)(int8_t)pc_t[0x94u];
                 int tools_have = rd16s(pc_t + 0x9Au + 14u * 2u);
-                int tools_need = (b_t == 2) ? 200 : 100;
-                if ((b_t == 1 || b_t == 2 || b_t == 18 || b_t == 19 || b_t == 20) && tools_have < tools_need) {
+                int tools_need = (b_t == 2) ? 200 : ((b_t == 42) ? 40 : 100);
+                if ((boycott_e & (1u << 14)) == 0u &&
+                    (b_t == 1 || b_t == 2 || b_t == 18 || b_t == 19 || b_t == 20 || b_t == 42) && tools_have < tools_need) {
                     s_europe_bought_tools = 1;
                     /* Europe Market commodity 14 (Tools) = (14*19+9, 189) = (275, 189) -> Ship Cargo Box (170, 170) */
                     return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 275, 189, 170, 170);
+                }
+                if (n39_policy_gene(nation, 1) && art_cnt >= 4 && gold >= 1200 && (tot_pop_now >= 6 || year >= 1620u)) {
+                    int musk_have = rd16s(pc_t + 0x9Au + 15u * 2u);
+                    int hors_have = rd16s(pc_t + 0x9Au + 8u * 2u);
+                    if (musk_have < 200 && (boycott_e & (1u << 15)) == 0u) {
+                        s_europe_bought_tools = 1;
+                        return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 294, 189, 170, 170);
+                    }
+                    if (hors_have < 200 && (boycott_e & (1u << 8)) == 0u) {
+                        s_europe_bought_tools = 1;
+                        return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 161, 189, 170, 170);
+                    }
                 }
             }
             /* Step C: Sail ship back to New World! (ovl_04:europe_routine_2a92 automatically boards
@@ -1949,6 +2044,7 @@ int native39_autoplay_decide_event(
                 return 1;
             }
             s_pending_col_abandon = 0;
+    s_pending_tax_party = 0;
             *out_key = K_ENTER;
             return 1;
         }
@@ -1962,6 +2058,21 @@ int native39_autoplay_decide_event(
             *out_key = K_ENTER;
             return 1;
         }
+        if (in_tax && prim_col >= 0 &&
+            (g_dos_ds[DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE + 0x86u] & 0x04u) != 0u &&
+            (int)(int8_t)nat_rec[1] >= 15) {
+            /* Once Capital has a Custom House (bid 18: 0x86 & 0x04), boycotts are bypassed automatically!
+             * Hold a Boston Tea Party on every tax hike >= 15% for FREE tax freeze + FREE Rebel Sentiment! */
+            if (!s_pending_tax_party) {
+                s_pending_tax_party = 1;
+                *out_key = K_DOWN;
+                return 1;
+            }
+            s_pending_tax_party = 0;
+            *out_key = K_ENTER;
+            return 1;
+        }
+        s_pending_tax_party = 0;
         if (s_expect_landfall_dialog && s_landfall_step == 0) {
             /* RULE: Landfall needs Down then Enter in two separate steps */
             s_landfall_step = 1;
@@ -2044,6 +2155,7 @@ int native39_autoplay_decide_event(
     s_pending_col_build_ups = 0;
     s_pending_col_build_downs = 0;
     s_pending_col_abandon = 0;
+    s_pending_tax_party = 0;
 
     if (s_pending_sail_eu) {
         s_pending_sail_eu = 0;
@@ -2296,7 +2408,7 @@ int native39_autoplay_decide_event(
                     for (h_t = 0; h_t < (int)u[0x0C] && h_t < 6; ++h_t) {
                         uint8_t nib = (h_t & 1) ? ((u[0x0Du + (uint32_t)(h_t >> 1)] >> 4) & 0x0Fu)
                                                 : (u[0x0Du + (uint32_t)(h_t >> 1)] & 0x0Fu);
-                        if (nib == 14u) { has_t = 1; break; }
+                        if (nib == 14u || nib == 8u || nib == 15u) { has_t = 1; break; }
                     }
                     if (has_t) {
                         *out_key = K_ENTER;
@@ -2605,6 +2717,14 @@ int native39_autoplay_decide_event(
             int damaged = ((uflags & 0x08u) != 0);
             int in_any_col = (n39_colony_at(ux, uy, nation) >= 0);
             int in_prim_col = (prim_col >= 0 && ux == cx && uy == cy);
+            /* Open capital colony to immediately remount dismounted Soldiers (ut=3/9) on >=50 Horses! */
+            if (in_prim_col && (utype == 3u || utype == 9u) && s_last_colony_turn != (int)turn) {
+                const uint8_t *pc_h = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
+                if (rd16s(pc_h + 0x9Au + 8u * 2u) >= 50) {
+                    *out_key = K_ENTER;
+                    return 1;
+                }
+            }
             int eff_posture = combat_posture;
             int i;
 
@@ -3128,7 +3248,7 @@ int native39_unit_auto_decide_event(
     *out_x1 = *out_y1 = *out_x2 = *out_y2 = 0;
 
     uauto_prune_stale();
-    scr = detect_screen(&caller_sym, &in_purchase, &in_recruit, &in_col_buy, NULL);
+    scr = detect_screen(&caller_sym, &in_purchase, &in_recruit, &in_col_buy, NULL, NULL);
     if (scr == SCR_PRE_GAME) return 0;
 
     nation = n39_human_nation();
