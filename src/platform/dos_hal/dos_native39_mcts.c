@@ -331,6 +331,9 @@ int n39_mlp_version(void) {
     return s_mlp.loaded;
 }
 
+static double s_knobs[N39_NUM_KNOBS];
+static int    s_knobs_loaded = 0;
+
 int native39_load_mlp(const char *path) {
     FILE *fp;
     char hdr[64];
@@ -398,6 +401,18 @@ int native39_load_mlp(const char *path) {
                 if (fscanf(fp, "%lf", &s_mlp.v2_w3[i][j]) != 1) { fclose(fp); return -1; }
         for (i = 0; i < N39_MLP2_OUT; ++i)
             if (fscanf(fp, "%lf", &s_mlp.v2_b3[i]) != 1) { fclose(fp); return -1; }
+        /* Optional trailing KNOBS line: 12 unconstrained floats mapped via sigmoid to [lo, hi] */
+        {
+            char ktag[32];
+            s_knobs_loaded = 0;
+            if (fscanf(fp, "%31s", ktag) == 1 && strcmp(ktag, "KNOBS") == 0) {
+                int ok_k = 1;
+                for (i = 0; i < N39_NUM_KNOBS; ++i) {
+                    if (fscanf(fp, "%lf", &s_knobs[i]) != 1) { ok_k = 0; break; }
+                }
+                if (ok_k) s_knobs_loaded = 1;
+            }
+        }
         fclose(fp);
         s_mlp.loaded = 2;
         return 0;
@@ -738,6 +753,18 @@ int n39_policy_pick_rush_buy(int nation) {
         return n39_pick_from_logits(out + 16, NULL, 3, 1);
     }
     return -1;
+}
+
+double n39_knob(int idx, double lo, double hi, double def_val) {
+    if (!s_knobs_loaded || idx < 0 || idx >= N39_NUM_KNOBS) return def_val;
+    {
+        double z = s_knobs[idx];
+        double sig;
+        if (z > 12.0) sig = 1.0;
+        else if (z < -12.0) sig = 0.0;
+        else sig = 1.0 / (1.0 + exp(-z));
+        return lo + (hi - lo) * sig;
+    }
 }
 
 int n39_policy_gene(int nation, int gene_idx) {

@@ -267,11 +267,30 @@ def save_mlp_v2(path: str, mlp: Dict[str, np.ndarray], comment: str = "") -> Non
                     fp.write(" ".join(f"{v:.6f}" for v in row) + "\n")
             else:
                 fp.write(" ".join(f"{v:.6f}" for v in arr) + "\n")
+        if "knobs" in mlp and mlp["knobs"] is not None:
+            fp.write("KNOBS " + " ".join(f"{float(v):.6f}" for v in mlp["knobs"]) + "\n")
     os.replace(tmp, path)
+
+
+DEFAULT_KNOBS_LOGIT = np.array([
+    -1.0116,  # K0 trade_goods_min_gold: 350 in [150, 900]
+    -0.2231,  # K1 village_wealth_weight: 16 in [0, 36]
+    -1.0986,  # K2 dragoon_arm_min_gold: 350 in [200, 800]
+     0.0000,  # K3 dragoon_target_cnt: 16 in [4, 28]
+    -0.6931,  # K4 recruit_pop_cap: 8 in [4, 16]
+     0.0000,  # K5 docks_before_fortress: 0.5 in [0, 1]
+     1.0000,  # K6 scout_explore_enable: 0.73 in [0, 1]
+    -0.2231,  # K7 muskets_import_gold: 1200 in [400, 2200]
+    -1.9459,  # K8 tea_party_tax_thresh: 15 in [10, 50]
+    -0.1823,  # K9 expand_max_rebel: 45 in [20, 75]
+     0.0000,  # K10 decl_min_mil_scale: 1.0 in [0.5, 1.5]
+    -0.6931,  # K11 wakeup_fort_thresh: 6 in [3, 12]
+], dtype=np.float64)
 
 
 def load_mlp_v2(path: str) -> Dict[str, np.ndarray]:
     nums: List[float] = []
+    knobs = DEFAULT_KNOBS_LOGIT.copy()
     blend = 0.35
     with open(path, "r") as fp:
         hdr_done = False
@@ -284,6 +303,10 @@ def load_mlp_v2(path: str) -> Dict[str, np.ndarray]:
                 assert p[0] == "N39_MLP_V2" and int(p[1]) == N_IN and int(p[2]) == N_H1 and int(p[3]) == N_H2 and int(p[4]) == N_OUT
                 blend = float(p[5])
                 hdr_done = True
+            elif s.startswith("KNOBS "):
+                kv = [float(x) for x in s.split()[1:]]
+                if len(kv) == len(DEFAULT_KNOBS_LOGIT):
+                    knobs = np.array(kv, dtype=np.float64)
             else:
                 nums.extend(float(x) for x in s.split())
     idx = 0
@@ -293,7 +316,7 @@ def load_mlp_v2(path: str) -> Dict[str, np.ndarray]:
     b2 = np.array(nums[idx:idx + N_H2]); idx += N_H2
     W3 = np.array(nums[idx:idx + N_OUT * N_H2]).reshape(N_OUT, N_H2); idx += N_OUT * N_H2
     b3 = np.array(nums[idx:idx + N_OUT])
-    return {"W1": W1, "b1": b1, "W2": W2, "b2": b2, "W3": W3, "b3": b3, "value_blend": np.array([blend])}
+    return {"W1": W1, "b1": b1, "W2": W2, "b2": b2, "W3": W3, "b3": b3, "value_blend": np.array([blend]), "knobs": knobs}
 
 
 def score_game(won: int, turn: int, pop: int, ff: int) -> float:

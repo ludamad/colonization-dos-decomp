@@ -227,6 +227,8 @@ int  n39_policy_should_declare(int nation);
 int  n39_policy_pick_colonist_focus(int nation); /* -1=default, 0=Bells, 1=Hammers, 2=Growth */
 int  n39_policy_pick_rush_buy(int nation);       /* -1=default, 0=HoldGold, 1=RushDefense, 2=RushEcon */
 int  n39_policy_gene(int nation, int gene_idx);  /* 0..2 -> MLP V2 out[19..21] >= 0.0 (default 1) */
+#define N39_NUM_KNOBS 12
+double n39_knob(int idx, double lo, double hi, double def_val); /* Auto-tuned continuous/binary strategy knob */
 double n39_explore_eps(void);
 
 #endif /* DOS_NATIVE39_AI_H */

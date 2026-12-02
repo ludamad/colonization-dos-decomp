@@ -1095,10 +1095,11 @@ static int find_coastal_peaceful_village(const uint8_t *terr, int w, int h, int 
         {
             /* Worth sailing farther for rich Inca(4)/Aztec(5) cities, tribal capitals, and fresh villages! */
             int d = abs(vx - from_x) + abs(vy - from_y);
+            int vw = (int)n39_knob(1, 0.0, 36.0, 16.0);
             int sc = (int)tr[4] * 2 - d;
-            if (tr[2] == 4u || tr[2] == 5u) sc += 16; /* Inca / Aztec high-wealth cities */
-            if ((tr[3] & 0x01u) != 0u) sc += 8;       /* Tribal capital */
-            if ((tr[3] & 0x80u) == 0u) sc += 6;       /* Unvisited / fresh */
+            if (tr[2] == 4u || tr[2] == 5u) sc += vw;       /* Inca / Aztec high-wealth cities */
+            if ((tr[3] & 0x01u) != 0u) sc += vw / 2;        /* Tribal capital */
+            if ((tr[3] & 0x80u) == 0u) sc += vw / 3;        /* Unvisited / fresh */
             if (sc > best_sc) {
                 best_sc = sc;
                 *out_vx = vx;
@@ -1396,7 +1397,8 @@ int native39_autoplay_decide_event(
                             ref_m_w++;
                         }
                     }
-                    if (fort_mil > 6 && (interv_w || ref_m_w <= mil_cnt + 12)) {
+                    int wk_th = (int)(n39_knob(11, 3.0, 12.0, 6.0) + 0.5);
+                    if (fort_mil > wk_th && (interv_w || ref_m_w <= mil_cnt + 12)) {
                         /* ovl_02:4989 requires clicking the same unit TWICE (click 1 selects, click 2 opens menu -> Enter activates)! */
                         int u_slot = (s_colony_steps - 1) / 2;
                         return emit_click(out_kind, out_x1, out_y1, (uint16_t)(12 + u_slot * 16), 146);
@@ -1617,8 +1619,9 @@ int native39_autoplay_decide_event(
                 static const int bld_prio_def[11]  = {0, 1, 19, 20, 18, 6, 15, 2, 36, 3, 42};
                 static const int bld_prio_hi[11]   = {0, 1, 19, 20, 18, 15, 2, 36, 3, 6, 42};
                 int diff_b = (int)g_dos_ds[0x53A6u];
+                int docks_early = (n39_knob(5, 0.0, 1.0, (diff_b >= 3) ? 0.0 : 1.0) >= 0.5) ? 1 : 0;
                 const int *bld_prio = (year < 1570u && rush_pol == 2) ? bld_prio_econ
-                                    : ((diff_b >= 3) ? bld_prio_hi : bld_prio_def);
+                                    : (docks_early ? bld_prio_def : bld_prio_hi);
                 int8_t bld_cur = (int8_t)c[0x94u];
                 int total_items = 0, per_page, pi, r, want_row = -1, want_id = -1, cur_row = -1;
                 for (r = 0; r < 40; ++r) {
@@ -1746,7 +1749,9 @@ int native39_autoplay_decide_event(
              * immigrants/soldiers into 4-MP Hit-and-Run Dragoons (~250-400g!) BEFORE buying
              * expensive 700-1400g Artillery #3+ so we slaughter every 6-unit REF beachhead! */
             if (dock_cnt > 0 && s_europe_arm_tries < 8 && prim_col >= 0 &&
-                art_cnt >= 2 && (tot_pop_now >= 5 || year >= 1580u) && drag_cnt < 16 && gold >= 350) {
+                art_cnt >= 2 && (tot_pop_now >= 5 || year >= 1580u) &&
+                drag_cnt < (int)(n39_knob(3, 4.0, 28.0, 16.0) + 0.5) &&
+                gold >= (int32_t)n39_knob(2, 200.0, 800.0, 350.0)) {
                 int arm_slot = -1, arm_act = -1;
                 if (find_europe_dock_armable(nation, 1, 1, &arm_slot, &arm_act) >= 0) {
                     uint16_t cx_d = (arm_slot < 3) ? (uint16_t)(233 + arm_slot * 17 + 8)
@@ -1819,7 +1824,7 @@ int native39_autoplay_decide_event(
                 int do_stoch = (in_child && (native39_mcts_playout_rand() % 100u) < 15u);
                 double art_cap = n39_mlp_is_loaded() ? 28.0 : W->art_target;
                 int can_art = ((double)art_cnt < art_cap && dock_cnt < 16 && gold >= art_cost);
-                int can_rec = (gold >= rec_cost && dock_cnt < 4 && (tot_pop_now < 8 || mil_cnt >= 10));
+                int can_rec = (gold >= rec_cost && dock_cnt < 4 && (tot_pop_now < (int)(n39_knob(4, 4.0, 16.0, 8.0) + 0.5) || mil_cnt >= 10));
                 int can_ship = (gold >= 1000 && n39_count_my_ships(nation) < 4);
                 int pi_pick = (!do_stoch && (W->use_learned_policy || n39_mlp_is_loaded()))
                                   ? n39_policy_pick_europe(nation, can_art, can_rec, can_ship)
@@ -1954,7 +1959,8 @@ int native39_autoplay_decide_event(
                     /* Europe Market commodity 14 (Tools) = (14*19+9, 189) = (275, 189) -> Ship Cargo Box (170, 170) */
                     return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 275, 189, 170, 170);
                 }
-                if (n39_policy_gene(nation, 1) && art_cnt >= 4 && gold >= 1200 && (tot_pop_now >= 6 || year >= 1620u)) {
+                if (n39_policy_gene(nation, 1) && art_cnt >= 4 &&
+                    gold >= (int32_t)n39_knob(7, 400.0, 2200.0, 1200.0) && (tot_pop_now >= 6 || year >= 1620u)) {
                     int musk_have = rd16s(pc_t + 0x9Au + 15u * 2u);
                     int hors_have = rd16s(pc_t + 0x9Au + 8u * 2u);
                     if (musk_have < 200 && (boycott_e & (1u << 15)) == 0u) {
@@ -1967,7 +1973,8 @@ int native39_autoplay_decide_event(
                     }
                 }
                 /* Gene 2: Coastal Indian Village Trade Goods (cid 13, x=256, 100-200g -> +400..1200g TAX-FREE!) */
-                if (n39_policy_gene(nation, 2) && year < 1640u && gold >= 350 &&
+                if (n39_policy_gene(nation, 2) && year < 1640u &&
+                    gold >= (int32_t)n39_knob(0, 150.0, 900.0, 350.0) &&
                     (boycott_e & (1u << 13)) == 0u) {
                     int w_v = 0, h_v = 0, vx_v = 0, vy_v = 0;
                     const uint8_t *terr_v = n39_get_terrain_ptr(&w_v, &h_v);
@@ -2123,7 +2130,7 @@ int native39_autoplay_decide_event(
         }
         if (in_tax && prim_col >= 0 &&
             (g_dos_ds[DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE + 0x86u] & 0x04u) != 0u &&
-            (int)(int8_t)nat_rec[1] >= 15) {
+            (int)(int8_t)nat_rec[1] >= (int)n39_knob(8, 10.0, 50.0, 15.0)) {
             /* Once Capital has a Custom House (bid 18: 0x86 & 0x04), boycotts are bypassed automatically!
              * Hold a Boston Tea Party on every tax hike >= 15% for FREE tax freeze + FREE Rebel Sentiment! */
             if (!s_pending_tax_party) {
@@ -2244,7 +2251,10 @@ int native39_autoplay_decide_event(
             if (mlp_decl >= 0) {
                 int has_fortress = ((c[0x84u] & 0x04u) != 0);
                 int diff_d = (int)g_dos_ds[0x53A6u];
-                int min_safe_mil = (diff_d >= 4) ? (has_fortress ? 16 : 18) : ((diff_d >= 3) ? 12 : ((diff_d >= 2) ? 9 : 6));
+                double d_sc = n39_knob(10, 0.5, 1.5, 1.0);
+                int base_safe = (diff_d >= 4) ? (has_fortress ? 16 : 18) : ((diff_d >= 3) ? 12 : ((diff_d >= 2) ? 9 : 6));
+                int min_safe_mil = (int)(base_safe * d_sc + 0.5);
+                if (min_safe_mil < 3) min_safe_mil = 3;
                 int force_mil = 6 + diff_d * 3; /* D1:9, D2:12, D3:15, D4:18 */
                 ready = mlp_decl;
                 /* On D1..D4 (Explorer..Viceroy), declaring without a Fort/Fortress or sufficient garrison is suicide! */
@@ -2691,7 +2701,8 @@ int native39_autoplay_decide_event(
             } else if (prim_col >= 0) {
                 int here_col = n39_colony_at(ux, uy, nation);
                 int is_statesman = (u[0x17u] == 17u);
-                int want_expand = (!indep_war && !is_statesman && ncols < 3 && rebel_pct < 45u &&
+                int want_expand = (!indep_war && !is_statesman && ncols < 3 &&
+                                   rebel_pct < (uint16_t)n39_knob(9, 20.0, 75.0, 45.0) &&
                                    (((!mcts_on || in_child) && (n39_weights()->use_learned_policy || n39_mlp_is_loaded()) &&
                                      n39_policy_should_expand(nation)) ||
                                     (in_child && (native39_mcts_playout_rand() % 100u) < 15u)));
@@ -2794,7 +2805,7 @@ int native39_autoplay_decide_event(
             }
             /* Active Fog-of-War Exploration: once local villages & rumors are visited, push into
              * unexplored land tiles (Layer D bit 1<<(4+nation) == 0) to reveal distant villages & Silver! */
-            if (vtx < 0) {
+            if (vtx < 0 && n39_knob(6, 0.0, 1.0, 1.0) >= 0.5) {
                 const uint8_t *vis_d = (const uint8_t *)dos_hal_read_far_slot(0x0168u);
                 uint8_t exp_bit = (uint8_t)(1u << (4 + nation));
                 if (vis_d) {
@@ -2879,7 +2890,7 @@ int native39_autoplay_decide_event(
                         else if (king_nation >= 0 && uo_u == (int)king_nation &&
                                  (fu[2] == 6u || fu[2] == 8u || fu[2] == 11u)) ref_m_u++;
                     }
-                    if (fort_u > 6 && (interv_u || ref_m_u <= mil_cnt + 12)) {
+                    if (fort_u > (int)(n39_knob(11, 3.0, 12.0, 6.0) + 0.5) && (interv_u || ref_m_u <= mil_cnt + 12)) {
                         *out_key = K_ENTER;
                         return 1;
                     }

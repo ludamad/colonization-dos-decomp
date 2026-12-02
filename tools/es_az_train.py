@@ -213,8 +213,9 @@ def eval_batch(binary: str, mlp_path: str, seeds: List[int], diff: int,
 
 
 def pack_policy_theta(mlp: Dict[str, np.ndarray]) -> np.ndarray:
-    """Pack policy + strategy-gene output head W3[2:22, :] + b3[2:22] (980 params) into flat vector."""
-    return np.concatenate([mlp["W3"][2:22, :].ravel(), mlp["b3"][2:22].ravel()])
+    """Pack policy + strategy-gene head W3[2:22]+b3[2:22] (980) + 12 Strategy Knobs = 992 params."""
+    knobs = mlp.get("knobs", az.DEFAULT_KNOBS_LOGIT).astype(np.float64)
+    return np.concatenate([mlp["W3"][2:22, :].ravel(), mlp["b3"][2:22].ravel(), knobs.ravel()])
 
 
 def unpack_policy_theta(base_mlp: Dict[str, np.ndarray], theta: np.ndarray) -> Dict[str, np.ndarray]:
@@ -222,6 +223,7 @@ def unpack_policy_theta(base_mlp: Dict[str, np.ndarray], theta: np.ndarray) -> D
     n_w = 20 * az.N_H2
     mlp["W3"][2:22, :] = theta[:n_w].reshape(20, az.N_H2)
     mlp["b3"][2:22] = theta[n_w:n_w + 20]
+    mlp["knobs"] = np.clip(theta[n_w + 20:n_w + 32], -4.0, 4.0)
     return mlp
 
 
@@ -286,6 +288,7 @@ def main() -> int:
     ap.add_argument("--binary", default="./out/colonize_native39")
     ap.add_argument("--difficulty", default="explorer", help="discoverer|explorer|conquistador|governor|viceroy (0..4)")
     ap.add_argument("--mode", default="war", choices=["war", "1650", "1550"], help="war=full game to 1850, 1650=Year-1650 midgame, 1550=Year-1550 opening")
+    ap.add_argument("--algo", default="pbt", choices=["pbt", "es"], help="pbt=4-archetype PBT, es=Common-Random-Numbers Antithetic OpenAI-ES")
     ap.add_argument("--resume", default="", help="Initial V2 MLP checkpoint")
     ap.add_argument("--out", default="tapes/policy_mlp_v2.txt")
     ap.add_argument("--gens", type=int, default=8, help="PBT/ES generations")
@@ -326,6 +329,110 @@ def main() -> int:
 
         seed_cursor = args.seed_offset
         worst_pool: Dict[int, float] = {}  # Persistent Worst-Map Training Pool: seed -> leader_fit (never Val/Test!)
+
+        if args.algo == "es":
+            # Common-Random-Numbers Antithetic OpenAI-ES (rank-normalized, separate fast step size for 12 Strategy Knobs!)
+            theta = pack_policy_theta(champ_mlp)
+            mom = np.zeros_like(theta)
+            n_mlp = 20 * az.N_H2 + 20  # 980 neural policy/gene params
+            K_pairs = 6
+            for gen in range(1, args.gens + 1):
+                gt0 = time.time()
+                ranked_worst = sorted(worst_pool.items(), key=lambda kv: kv[1])
+                mined_maps = [s for s, _ in ranked_worst[:min(2, len(ranked_worst))]]
+                mined_pairs = []
+                for ms in mined_maps:
+                    mined_pairs.append((ms, gen * 1009 + ms * 7 + 1))
+                    mined_pairs.append((ms, gen * 1009 + ms * 7 + 2))
+                n_fresh = max(2, args.seeds_per_gen - len(mined_pairs))
+                fresh_pairs = [(s, 0) for s in range(seed_cursor, seed_cursor + n_fresh)]
+                batch_pairs = mined_pairs + fresh_pairs
+                seed_cursor += n_fresh
+                sig_mlp = args.sigma * (0.95 ** (gen - 1))
+                sig_knobs = 0.40 * (0.95 ** (gen - 1))
+
+                eps_list = [rng.normal(0.0, 1.0, size=theta.shape) for _ in range(K_pairs)]
+                sig_vec = np.empty_like(theta)
+                sig_vec[:n_mlp] = sig_mlp
+                sig_vec[n_mlp:] = sig_knobs
+
+                cands_th = []
+                cand_paths = []
+                for k_i, eps in enumerate(eps_list):
+                    for sgn, tag in ((+1.0, "p"), (-1.0, "m")):
+                        th_c = theta + sgn * sig_vec * eps
+                        cands_th.append(th_c)
+                        cp = os.path.join(tmpdir, f"es_g{gen}_k{k_i}_{tag}.txt")
+                        az.save_mlp_v2(cp, unpack_policy_theta(base_mlp, th_c))
+                        cand_paths.append(cp)
+
+                all_jobs = [(args.binary, ms, diff, cp, args.max_turns, args.timeout, args.mode, rs)
+                            for cp in cand_paths for (ms, rs) in batch_pairs]
+                with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
+                    all_res = list(ex.map(run_eval_game, all_jobs))
+
+                B = len(batch_pairs)
+                fits = np.zeros(2 * K_pairs, dtype=np.float64)
+                tot_wins = 0
+                for ci in range(2 * K_pairs):
+                    chunk = all_res[ci * B:(ci + 1) * B]
+                    fits[ci] = float(np.mean([r["fit"] for r in chunk]))
+                    tot_wins += sum(1 for r in chunk if r["won"])
+                # Update persistent worst-map pool from best candidate on this batch
+                best_ci = int(np.argmax(fits))
+                for r in all_res[best_ci * B:(best_ci + 1) * B]:
+                    ms = int(r["seed"])
+                    worst_pool[ms] = min(worst_pool.get(ms, 1e9), float(r["fit"]))
+
+                # Rank-normalize utilities into [-0.5, +0.5] (standard OpenAI-ES robustness against outliers!)
+                order = np.argsort(fits)
+                ranks = np.empty(2 * K_pairs, dtype=np.float64)
+                ranks[order] = np.linspace(-0.5, 0.5, 2 * K_pairs)
+                grad = np.zeros_like(theta)
+                for k_i, eps in enumerate(eps_list):
+                    grad += (ranks[2 * k_i] - ranks[2 * k_i + 1]) * eps
+                grad /= float(K_pairs)
+
+                lr_vec = np.empty_like(theta)
+                lr_vec[:n_mlp] = sig_mlp * 0.65
+                lr_vec[n_mlp:] = 0.35 * (0.95 ** (gen - 1))
+                mom = 0.5 * mom + 0.5 * grad
+                theta = theta + lr_vec * mom
+                theta[n_mlp:] = np.clip(theta[n_mlp:], -4.0, 4.0)
+
+                k_sig = 1.0 / (1.0 + np.exp(-theta[n_mlp:]))
+                print(
+                    f"[CRN-ES Gen {gen:2d}/{args.gens} | {time.time()-gt0:4.1f}s] "
+                    f"PopWins={tot_wins}/{len(all_res)} | FitRange=[{fits.min():+.0f}, {fits.max():+.0f}] "
+                    f"| K: TG={150+750*k_sig[0]:.0f}g VW={36*k_sig[1]:.0f} Drg={200+600*k_sig[2]:.0f}g "
+                    f"Dck={k_sig[5]:.2f} Sc={k_sig[6]:.2f} ExpR={20+55*k_sig[9]:.0f}% DclS={0.5+k_sig[10]:.2f}",
+                    flush=True,
+                )
+
+                if gen % 2 == 0 or gen == args.gens:
+                    rmlp = unpack_policy_theta(base_mlp, theta)
+                    rp = os.path.join(tmpdir, f"es_val_g{gen}.txt")
+                    az.save_mlp_v2(rp, rmlp)
+                    ev = eval_batch(args.binary, rp, val_seeds, diff, args.workers, args.max_turns, args.timeout, args.mode)
+                    print("  " + fmt_stats(f"Val(ES_g{gen})", ev), flush=True)
+                    if args.mode in ("1550", "1650"):
+                        better = ev["mean_fit"] > best_va["mean_fit"] + 4.0
+                    else:
+                        better = (ev["wins"] > best_va["wins"]) or (
+                            ev["wins"] == best_va["wins"] and ev["mean_fit"] > best_va["mean_fit"] + 4.0
+                        )
+                    if better:
+                        champ_mlp, best_va = rmlp, ev
+                        az.save_mlp_v2(
+                            args.out, champ_mlp,
+                            f"CRN-ES D{diff} ({diff_name}) Champion (Gen {gen})\n{fmt_stats('Val', best_va)}"
+                        )
+                        print(f"  >>> PROMOTED ES_g{gen} -> {args.out} ({best_va['wins']}/{best_va['total']} wins, AvgYr={best_va['mean_win_year']:.1f}, Fit={best_va['mean_fit']:+.1f})!", flush=True)
+
+            print(f"\n=== Final CRN-ES Champion D{diff} ({diff_name}) ({args.out}) ===")
+            print("  " + fmt_stats(f"Val({len(val_seeds)})", best_va))
+            return 0
+
         for gen in range(1, args.gens + 1):
             gt0 = time.time()
             # Stratified Worst-Map + Multi-RNG Mining: take up to 2 persistent lowest-fitness
