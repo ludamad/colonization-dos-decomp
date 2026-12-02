@@ -1079,7 +1079,7 @@ static int find_richest_coastal_colony(const uint8_t *terr, int w, int h, int na
 static int find_coastal_peaceful_village(const uint8_t *terr, int w, int h, int nation,
                                          int from_x, int from_y, int *out_vx, int *out_vy) {
     int tcount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
-    int ti, best_d = 9999, found = 0;
+    int ti, best_sc = -99999, found = 0;
     if (tcount > 71) tcount = 71;
     for (ti = 0; ti < tcount; ++ti) {
         const uint8_t *tr = g_dos_ds + DS_TRIBES_BASE + (uint32_t)ti * TRIBE_STRIDE;
@@ -1093,9 +1093,14 @@ static int find_coastal_peaceful_village(const uint8_t *terr, int w, int h, int 
         }
         if (!coastal) continue;
         {
+            /* Worth sailing farther for rich Inca(4)/Aztec(5) cities, tribal capitals, and fresh villages! */
             int d = abs(vx - from_x) + abs(vy - from_y);
-            if (d < best_d) {
-                best_d = d;
+            int sc = (int)tr[4] * 2 - d;
+            if (tr[2] == 4u || tr[2] == 5u) sc += 16; /* Inca / Aztec high-wealth cities */
+            if ((tr[3] & 0x01u) != 0u) sc += 8;       /* Tribal capital */
+            if ((tr[3] & 0x80u) == 0u) sc += 6;       /* Unvisited / fresh */
+            if (sc > best_sc) {
+                best_sc = sc;
                 *out_vx = vx;
                 *out_vy = vy;
                 found = 1;
@@ -1610,7 +1615,10 @@ int native39_autoplay_decide_event(
                  *   Defense (0/1): Stockade(0) -> Fort(1) -> Printing Press(19) -> Newspaper(20)... */
                 static const int bld_prio_econ[11] = {36, 19, 0, 1, 20, 18, 6, 15, 2, 3, 42};
                 static const int bld_prio_def[11]  = {0, 1, 19, 20, 18, 6, 15, 2, 36, 3, 42};
-                const int *bld_prio = (year < 1570u && rush_pol == 2) ? bld_prio_econ : bld_prio_def;
+                static const int bld_prio_hi[11]   = {0, 1, 19, 20, 18, 15, 2, 36, 3, 6, 42};
+                int diff_b = (int)g_dos_ds[0x53A6u];
+                const int *bld_prio = (year < 1570u && rush_pol == 2) ? bld_prio_econ
+                                    : ((diff_b >= 3) ? bld_prio_hi : bld_prio_def);
                 int8_t bld_cur = (int8_t)c[0x94u];
                 int total_items = 0, per_page, pi, r, want_row = -1, want_id = -1, cur_row = -1;
                 for (r = 0; r < 40; ++r) {
@@ -2754,8 +2762,8 @@ int native39_autoplay_decide_event(
             int tcount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
             int vtx = -1, vty = -1, best_vd = 9999, ti, rx, ry;
             if (u[0x17u] == 19u) {
-                for (ry = (uy > 14 ? uy - 14 : 1); ry <= (uy + 14 < h - 1 ? uy + 14 : h - 2); ++ry) {
-                    for (rx = (ux > 14 ? ux - 14 : 1); rx <= (ux + 14 < w - 1 ? ux + 14 : w - 2); ++rx) {
+                for (ry = (uy > 24 ? uy - 24 : 1); ry <= (uy + 24 < h - 1 ? uy + 24 : h - 2); ++ry) {
+                    for (rx = (ux > 24 ? ux - 24 : 1); rx <= (ux + 24 < w - 1 ? ux + 24 : w - 2); ++rx) {
                         if (n39_tile_is_land(terr, w, h, rx, ry) &&
                             !n39_foreign_unit_or_tribe_at(rx, ry, nation) &&
                             check_tile_has_rumor((int16_t)rx, (int16_t)ry) != 0) {
@@ -2781,6 +2789,28 @@ int native39_autoplay_decide_event(
                         best_vd = d + 2;
                         vtx = (int)tr[0];
                         vty = (int)tr[1];
+                    }
+                }
+            }
+            /* Active Fog-of-War Exploration: once local villages & rumors are visited, push into
+             * unexplored land tiles (Layer D bit 1<<(4+nation) == 0) to reveal distant villages & Silver! */
+            if (vtx < 0) {
+                const uint8_t *vis_d = (const uint8_t *)dos_hal_read_far_slot(0x0168u);
+                uint8_t exp_bit = (uint8_t)(1u << (4 + nation));
+                if (vis_d) {
+                    for (ry = (uy > 20 ? uy - 20 : 2); ry <= (uy + 20 < h - 2 ? uy + 20 : h - 3); ry += 2) {
+                        for (rx = (ux > 20 ? ux - 20 : 2); rx <= (ux + 20 < w - 2 ? ux + 20 : w - 3); rx += 2) {
+                            if ((vis_d[ry * w + rx] & exp_bit) == 0u &&
+                                n39_tile_is_land(terr, w, h, rx, ry) &&
+                                (terr[ry * w + rx] & 0x1Fu) != 0x18u) {
+                                int d = abs(rx - ux) + abs(ry - uy);
+                                if (d > 1 && d < best_vd) {
+                                    best_vd = d;
+                                    vtx = rx;
+                                    vty = ry;
+                                }
+                            }
+                        }
                     }
                 }
             }
