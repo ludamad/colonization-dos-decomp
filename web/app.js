@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202g';
+  const BUILD_VER = '20261202h';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
@@ -629,13 +629,16 @@
 
       const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(seed)];
       if (autoSlot !== null) {
+        mod.ccall('native39_set_muted', null, ['number'], [1]);
         showCurtain(remoteSave ? 'Loading shared save...' : 'Resuming saved game...');
-        window.__colOnScriptDone = () => {
+        const finishLoad = () => {
           if (curtainFallback) clearTimeout(curtainFallback);
+          mod.ccall('native39_set_muted', null, ['number'], [0]);
           hideCurtain();
           canvas.focus({ preventScroll: true });
         };
-        curtainFallback = setTimeout(hideCurtain, 2500);
+        window.__colOnScriptDone = finishLoad;
+        curtainFallback = setTimeout(finishLoad, 2500);
         args.push('--key-delay', '0', '--keys', buildAutoLoadKeys(autoSlot));
       }
       mod.callMain(args);
@@ -743,18 +746,19 @@
             mod.FS.writeFile('/game/' + name, data);
           }
 
-          const initKeys = [];
+          const loadKeys = [];
+          const recentInputs = [];
           if (msg.ckpt && msg.ckpt.b64) {
             const slot = Number(msg.ckpt.slot ?? 8);
             mod.FS.writeFile(`/game/COLONY0${slot}.SAV`, base64ToBytes(msg.ckpt.b64));
-            initKeys.push(...buildAutoLoadKeys(slot).split(','));
+            loadKeys.push(...buildAutoLoadKeys(slot).split(','));
           }
           if (Array.isArray(msg.inputs)) {
             for (const item of msg.inputs) {
-              if (item && item.tok) initKeys.push(item.tok);
+              if (item && item.tok) recentInputs.push(item.tok);
             }
           }
-          while (queuedTokens.length) initKeys.push(queuedTokens.shift());
+          while (queuedTokens.length) recentInputs.push(queuedTokens.shift());
 
           mod.ccall('native39_set_spectator', null, ['number'], [1]);
 
@@ -762,14 +766,24 @@
           $('gameShell').classList.remove('hidden');
 
           const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(msg.seed || 1)];
-          if (initKeys.length) {
-            showCurtain(`Syncing to ${hostName}'s game...`);
-            const fb = setTimeout(hideCurtain, 2500);
-            window.__colOnScriptDone = () => {
+          if (loadKeys.length) {
+            mod.ccall('native39_set_muted', null, ['number'], [1]);
+            showCurtain(`Loading ${hostName}'s save...`);
+            const finishSpecLoad = () => {
               clearTimeout(fb);
+              mod.ccall('native39_set_muted', null, ['number'], [0]);
               hideCurtain();
+              // Now visibly replay inputs since the last save!
+              for (const tok of recentInputs) {
+                mod.ccall('native39_inject_token', null, ['string'], [tok]);
+              }
+              recentInputs.length = 0;
             };
-            args.push('--key-delay', '0', '--keys', initKeys.join(','));
+            const fb = setTimeout(finishSpecLoad, 2500);
+            window.__colOnScriptDone = finishSpecLoad;
+            args.push('--key-delay', '0', '--keys', loadKeys.join(','));
+          } else if (recentInputs.length) {
+            args.push('--key-delay', '20', '--keys', recentInputs.join(','));
           }
           mod.callMain(args);
         } catch (err) {

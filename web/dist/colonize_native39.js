@@ -8548,6 +8548,7 @@ var _free,
   _native39_inject_token,
   _main,
   _malloc,
+  _native39_set_muted,
   __emscripten_timeout,
   __emscripten_stack_restore,
   __emscripten_stack_alloc,
@@ -10646,6 +10647,7 @@ function assignWasmExports(wasmExports) {
   _native39_inject_token = Module['_native39_inject_token'] = wasmExports['native39_inject_token'];
   _main = Module['_main'] = wasmExports['__main_argc_argv'];
   _malloc = wasmExports['malloc'];
+  _native39_set_muted = Module['_native39_set_muted'] = wasmExports['native39_set_muted'];
   __emscripten_timeout = wasmExports['_emscripten_timeout'];
   __emscripten_stack_restore = wasmExports['_emscripten_stack_restore'];
   __emscripten_stack_alloc = wasmExports['_emscripten_stack_alloc'];
