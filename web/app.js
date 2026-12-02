@@ -5,6 +5,11 @@
   'use strict';
 
   const STOCK_SHA256 = 'a17ed64c27671e5e95236e54a7ddc85803a96ba822fbed05e1dad34d3917e2e3';
+  const PATCH_NOTES = {
+    null: 'Original 1994 rules, 100/200/300 warehouses, no patches.',
+    minimal: '8 bug fixes only (route deletion, domestic boycott, cargo overflow, zero-stop guard).',
+    full: 'Bug fixes, colony automation menu, auto-wired trade routes, 200/400/600 warehouses.'
+  };
   const UNIT_NAMES = {
     0: 'Colonist', 1: 'Soldier', 2: 'Pioneer', 3: 'Missionary', 4: 'Dragoon',
     5: 'Scout', 12: 'Wagon Train', 13: 'Caravel', 14: 'Merchantman', 15: 'Galleon',
@@ -63,27 +68,24 @@
     const hash = await sha256Hex(buf);
     uploadedExeBytes = buf;
     const exactStock = (hash === STOCK_SHA256);
-    $('dropTitle').textContent = file.name + ' (' + buf.length.toLocaleString() + ' bytes) loaded';
-    $('dropHint').textContent = exactStock
-      ? 'Exact 1994 stock VICEROY.EXE verified (SHA-256: ' + hash.slice(0, 16) + '...)'
-      : 'MZ executable verified (SHA-256: ' + hash.slice(0, 16) + '...)';
-    $('exeStatus').textContent = exactStock ? 'VICEROY.EXE Verified (1994 Stock)' : 'VICEROY.EXE Loaded';
-    $('exeStatus').classList.add('ok');
+    $('dropzone').classList.add('loaded');
+    $('dropTitle').textContent = file.name + ' (' + buf.length.toLocaleString() + ' B)';
+    $('dropHint').textContent = exactStock ? '1994 stock verified' : 'SHA-256 ' + hash.slice(0, 12);
     $('btnPlayWasm').disabled = false;
     $('btnDownloadDos').disabled = !exactStock && selectedPatchSet !== 'null';
-    $('gateMsg').textContent = exactStock
-      ? 'Ready to launch WebAssembly engine or download patched 16-bit DOS EXE.'
-      : 'Ready to launch WebAssembly engine (note: BPS DOS patching requires exact stock 494,910-byte VICEROY.EXE).';
+    $('gateMsg').textContent = '';
   }
 
   function updatePatchSelection(patch) {
     selectedPatchSet = patch;
-    document.querySelectorAll('.patch-card').forEach((el) => {
+    document.querySelectorAll('#patchGrid .seg-btn').forEach((el) => {
       el.classList.toggle('selected', el.dataset.patch === patch);
     });
-    const labelMap = { null: 'Null (Vanilla 1994)', minimal: 'Minimal (Bug Fixes)', full: 'Full Automation' };
-    $('patchStatus').textContent = 'Patch Set: ' + (labelMap[patch] || patch);
+    $('patchNote').textContent = PATCH_NOTES[patch] || '';
     $('livePatchSwitch').value = patch;
+    if (uploadedExeBytes) {
+      $('btnDownloadDos').disabled = false;
+    }
   }
 
   async function loadWasmModule(patchSet) {
@@ -132,9 +134,9 @@
     if (selectedUnitId < 0 && state.units.length > 0) selectedUnitId = state.selectedUnit;
     if (selectedColonyId >= state.colonies.length) selectedColonyId = 0;
 
-    $('hudYear').textContent = ((state.turn % 2 === 0) ? 'Spring ' : 'Autumn ') + state.year + ' (T' + state.turn + ')';
-    $('hudGold').textContent = 'Gold: ' + state.gold;
-    $('hudCap').textContent = 'Warehouse Cap: ' + state.warehouseCap0;
+    $('hudYear').textContent = ((state.turn % 2 === 0) ? 'Spring ' : 'Autumn ') + state.year;
+    $('hudGold').textContent = String(state.gold);
+    $('hudCap').textContent = String(state.warehouseCap0);
 
     renderColonyList();
     renderRouteList();
@@ -144,15 +146,13 @@
 
   function renderColonyList() {
     const el = $('colonyList');
-    $('colonyCount').textContent = '(' + state.colonies.length + ')';
+    $('colonyCount').textContent = String(state.colonies.length);
     el.innerHTML = '';
     state.colonies.forEach((c) => {
       const div = document.createElement('div');
       div.className = 'list-item' + (c.id === selectedColonyId ? ' active' : '');
-      const badge = state.patchSet === 'full' ? '<span class="hud-badge">' + formatBadge(c.aux_8f) + '</span>' : '';
-      div.innerHTML =
-        '<div><strong>' + c.name + '</strong> <span style="color:#b8a88c;">pop ' + c.pop + ' &bull; ' + c.hammers + 'h</span></div>' +
-        badge;
+      const badge = state.patchSet === 'full' ? '<span class="tag">' + formatBadge(c.aux_8f) + '</span>' : '';
+      div.innerHTML = '<span>' + c.name + ' <span class="tag">(' + c.pop + ')</span></span>' + badge;
       div.onclick = () => {
         selectedColonyId = c.id;
         renderColonyList();
@@ -168,10 +168,10 @@
 
   function renderRouteList() {
     const el = $('routeList');
-    $('routeCount').textContent = '(' + state.routes.length + ')';
+    $('routeCount').textContent = String(state.routes.length);
     el.innerHTML = '';
     if (state.routes.length === 0) {
-      el.innerHTML = '<div style="font-size:12px;color:#b8a88c;">No active routes. Press <b>t</b> (or Auto-Wire) in Full Automation mode.</div>';
+      el.innerHTML = '<div class="tag">None</div>';
       return;
     }
     state.routes.forEach((r) => {
@@ -365,8 +365,14 @@
     handleExeFile(e.dataTransfer.files[0]);
   };
 
-  document.querySelectorAll('.patch-card').forEach((card) => {
-    card.onclick = () => updatePatchSelection(card.dataset.patch);
+  document.querySelectorAll('#patchGrid .seg-btn').forEach((btn) => {
+    btn.onclick = () => updatePatchSelection(btn.dataset.patch);
+  });
+
+  document.querySelectorAll('#autoModal .check-row').forEach((row) => {
+    row.onmouseenter = () => {
+      if (row.dataset.tip) $('modalTip').textContent = row.dataset.tip;
+    };
   });
 
   $('btnPlayWasm').onclick = () => launchGame(selectedPatchSet);
