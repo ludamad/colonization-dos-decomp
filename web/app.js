@@ -8,7 +8,7 @@
   const PATCHES = {
     null: { name: 'Vanilla', bps: null },
     minimal: { name: 'Fixes', bps: 'patches/minimal.bps' },
-    full: { name: 'Full Auto', bps: 'patches/full.bps' }
+    full: { name: 'Enhanced', bps: 'patches/full.bps' }
   };
 
   let selectedPatch = 'full';
