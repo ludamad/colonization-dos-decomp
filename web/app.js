@@ -1,46 +1,144 @@
-/* web/app.js — Launcher for the REAL 37-module Native39 SDL2 Colonization WASM build.
- * Mounts the user's 1994 Colonization folder/ZIP into Emscripten's /game FS
- * and invokes callMain(['--mode', 'boot', '--data-dir', '/game', '--scale', '3']).
- */
+/* web/app.js — Minimal Icon Launcher + IndexedDB Cache for Native39 SDL2 WASM */
 (function () {
   'use strict';
 
+  const DB_NAME = 'colonize_native39_cache';
+  const DB_STORE = 'files';
+
   const PATCHES = {
-    null: {
-      name: 'Vanilla',
-      bps: null,
-      note: 'Original 1994 rules and limits. Unmodified stock behavior.'
-    },
-    minimal: {
-      name: 'Bug Fixes',
-      bps: 'patches/minimal.bps',
-      note: '8 verified 1994 bug fixes only. Zero balance or automation changes.'
-    },
-    full: {
-      name: 'Full Automation',
-      bps: 'patches/full.bps',
-      note: 'Bug fixes, Colony Automation Menu (g), Auto-Wire Trade Routes (t), 200/400/600 warehouses.'
-    }
+    null: { name: 'Vanilla', bps: null },
+    minimal: { name: 'Fixes', bps: 'patches/minimal.bps' },
+    full: { name: 'Full Auto', bps: 'patches/full.bps' }
   };
 
   let selectedPatch = 'full';
   let uploadedFiles = new Map(); // UPPERCASE_NAME -> Uint8Array
   let stockExeBytes = null;
+  let defaultTip = 'Drop your 1994 Colonization folder or ZIP to play.';
 
   const $ = (id) => document.getElementById(id);
-  const DEFAULT_TIP = 'Click the game screen to focus keyboard &amp; mouse. Hover any hotkey above for details.';
 
-  function setError(msg) {
-    $('gateMsg').textContent = msg || '';
+  function setTip(msg, isErr) {
+    const bar = $('tipBar');
+    bar.textContent = msg || defaultTip;
+    bar.classList.toggle('err', !!isErr);
   }
 
+  /* ── IndexedDB Cache ─────────────────────────────────────────────────── */
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return resolve(null);
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(DB_STORE)) {
+          req.result.createObjectStore(DB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveFilesToCache(filesMap) {
+    try {
+      const db = await openDB();
+      if (!db) return;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        const store = tx.objectStore(DB_STORE);
+        store.clear();
+        for (const [name, data] of filesMap.entries()) {
+          store.put(data, name);
+        }
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {}
+  }
+
+  async function loadFilesFromCache() {
+    try {
+      const db = await openDB();
+      if (!db) return false;
+      const entries = await new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, 'readonly');
+        const store = tx.objectStore(DB_STORE);
+        const out = [];
+        const cur = store.openCursor();
+        cur.onsuccess = (e) => {
+          const c = e.target.result;
+          if (c) {
+            out.push([c.key, c.value instanceof Uint8Array ? c.value : new Uint8Array(c.value)]);
+            c.continue();
+          } else {
+            resolve(out);
+          }
+        };
+        cur.onerror = () => reject(cur.error);
+      });
+      if (!entries.length) return false;
+      uploadedFiles = new Map();
+      stockExeBytes = null;
+      for (const [name, data] of entries) {
+        uploadedFiles.set(name, data);
+        if (name === 'VICEROY.EXE') stockExeBytes = data;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function clearCache() {
+    uploadedFiles = new Map();
+    stockExeBytes = null;
+    try {
+      const db = await openDB();
+      if (db) {
+        await new Promise((resolve) => {
+          const tx = db.transaction(DB_STORE, 'readwrite');
+          tx.objectStore(DB_STORE).clear();
+          tx.oncomplete = resolve;
+          tx.onerror = resolve;
+        });
+      }
+    } catch (_) {}
+    refreshAssetStatus(false);
+    setTip('Cleared cached game files.');
+  }
+
+  /* ── Asset Ingestion ─────────────────────────────────────────────────── */
   function hasFullGameFolder() {
     return !!(stockExeBytes && uploadedFiles.size >= 10);
   }
 
-  function updateGateButtons() {
+  function refreshAssetStatus(fromCache) {
+    const pill = $('assetPill');
+    const txt = $('assetText');
+    const clr = $('btnClearCache');
+
+    if (hasFullGameFolder()) {
+      pill.classList.add('loaded');
+      txt.textContent = fromCache
+        ? `Cached (${uploadedFiles.size} files)`
+        : `Ready (${uploadedFiles.size} files)`;
+      clr.classList.remove('hidden');
+      defaultTip = 'Hover any button for details, or click Play.';
+    } else if (stockExeBytes) {
+      pill.classList.add('loaded');
+      txt.textContent = fromCache ? 'Cached VICEROY.EXE' : 'VICEROY.EXE ready';
+      clr.classList.remove('hidden');
+      defaultTip = 'Ready for DOS EXE download. Upload full folder/ZIP to play in browser.';
+    } else {
+      pill.classList.remove('loaded');
+      txt.textContent = 'No game files';
+      clr.classList.add('hidden');
+      defaultTip = 'Drop your 1994 Colonization folder or ZIP to play.';
+    }
+
     $('btnPlayNative').disabled = !hasFullGameFolder();
     $('btnDownloadDos').disabled = !stockExeBytes;
+    setTip(defaultTip);
   }
 
   function baseNameUpper(path) {
@@ -51,14 +149,11 @@
   function ingestEntry(rawName, bytes) {
     const up = baseNameUpper(rawName);
     if (!up || up === 'MEMDUMP.BIN' || up.startsWith('.')) return;
-    if (up === 'VICEROY.EXE') {
-      stockExeBytes = bytes;
-    }
+    if (up === 'VICEROY.EXE') stockExeBytes = bytes;
     uploadedFiles.set(up, bytes);
   }
 
   async function handleFileList(fileList) {
-    setError('');
     if (!fileList || !fileList.length) return;
     uploadedFiles = new Map();
     stockExeBytes = null;
@@ -70,7 +165,7 @@
         const entries = await window.ColonizeZip.readZip(zipBytes);
         for (const e of entries) ingestEntry(e.name, e.data);
       } catch (err) {
-        setError('Could not read ZIP: ' + err.message);
+        setTip('Could not read ZIP: ' + err.message, true);
         return;
       }
     } else {
@@ -80,28 +175,20 @@
       }
     }
 
-    const dz = $('dropzone');
-    if (hasFullGameFolder()) {
-      dz.classList.add('loaded');
-      $('dropTitle').textContent = `Loaded ${uploadedFiles.size} Colonization game files`;
-      $('dropHint').textContent = 'Ready to boot the real 37-module Native39 SDL2 engine in WebAssembly.';
-    } else if (stockExeBytes) {
-      dz.classList.add('loaded');
-      $('dropTitle').textContent = `Loaded VICEROY.EXE (${stockExeBytes.length.toLocaleString()} bytes)`;
-      $('dropHint').textContent = 'Ready to download patched DOS EXE. Upload the full game folder/ZIP to play in WebAssembly.';
-    } else {
-      dz.classList.remove('loaded');
-      setError('VICEROY.EXE not found in selection.');
-    }
-    updateGateButtons();
-  }
-
-  async function launchNative39() {
-    if (!hasFullGameFolder()) {
-      setError('Please select your Colonization game folder or ZIP first.');
+    if (!stockExeBytes) {
+      refreshAssetStatus(false);
+      setTip('VICEROY.EXE not found in selection.', true);
       return;
     }
-    setError('Booting real 37-module Native39 SDL2 engine...');
+
+    refreshAssetStatus(false);
+    await saveFilesToCache(uploadedFiles);
+  }
+
+  /* ── Launch Native39 WASM ────────────────────────────────────────────── */
+  async function launchNative39() {
+    if (!hasFullGameFolder()) return;
+    setTip('Booting Colonization...');
     $('btnPlayNative').disabled = true;
 
     try {
@@ -119,20 +206,17 @@
         mod.FS.writeFile('/game/' + name, data);
       }
 
-      setError('');
       $('uploadGate').classList.add('hidden');
       $('gameShell').classList.remove('hidden');
-      canvas.focus();
+      canvas.focus({ preventScroll: true });
 
-      // Boot the real 1994 ov25_program_start() -> run_game_startup() -> advance_turn()
-      // Use --scale 1 so canvas is native 320x200 (CSS pixelated scales it cleanly & mouse coords stay exact 0..319 x 0..199)
       mod.callMain(['--mode', 'boot', '--data-dir', '/game', '--scale', '1']);
     } catch (err) {
       if (err && err.name === 'ExitStatus') return;
       $('gameShell').classList.add('hidden');
       $('uploadGate').classList.remove('hidden');
       $('btnPlayNative').disabled = false;
-      setError('Launch failed: ' + (err && err.message ? err.message : String(err)));
+      setTip('Launch failed: ' + (err && err.message ? err.message : String(err)), true);
     }
   }
 
@@ -155,21 +239,27 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err) {
-      setError('Patch error: ' + err.message);
+      setTip('Patch error: ' + err.message, true);
     }
   }
 
-  function initUI() {
+  /* ── Init ────────────────────────────────────────────────────────────── */
+  async function initUI() {
+    document.querySelectorAll('[data-tip]').forEach((el) => {
+      el.addEventListener('mouseenter', () => setTip(el.dataset.tip, false));
+      el.addEventListener('mouseleave', () => setTip(defaultTip, false));
+    });
+
     document.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedPatch = btn.dataset.patch;
         document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('selected', b === btn));
-        $('patchNote').textContent = PATCHES[selectedPatch].note;
       });
     });
 
     $('btnPickFolder').addEventListener('click', () => $('folderInput').click());
     $('btnPickFile').addEventListener('click', () => $('fileInput').click());
+    $('btnClearCache').addEventListener('click', clearCache);
     $('folderInput').addEventListener('change', (e) => handleFileList(e.target.files));
     $('fileInput').addEventListener('change', (e) => handleFileList(e.target.files));
 
@@ -194,7 +284,7 @@
     $('gameShell').addEventListener('pointerdown', refocus, true);
     window.addEventListener('focus', refocus);
 
-    // Suppress browser default shortcuts while playing (do not stopPropagation so SDL2 receives them)
+    // Suppress browser default shortcuts while playing (let SDL2 still receive events)
     const BLOCKED_KEYS = new Set([
       'Tab', 'Space', ' ', 'Backspace',
       'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
@@ -208,6 +298,10 @@
         e.preventDefault();
       }
     });
+
+    // Restore cached files from IndexedDB on load
+    const restored = await loadFilesFromCache();
+    refreshAssetStatus(restored);
   }
 
   window.addEventListener('DOMContentLoaded', initUI);

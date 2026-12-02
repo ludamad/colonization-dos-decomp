@@ -9536,10 +9536,10 @@ var _free,
   _dialog_help_requested,
   _dialog_choice_mask,
   _dialog_palette_pending,
-  _dialog_mouse_enabled,
   _dialog_mouse_visible,
   _dialog_mouse_x,
   _dialog_mouse_y,
+  _dialog_mouse_enabled,
   _dialog_unit_hint_pending,
   _dialog_mouse_clicked,
   _dialog_mouse_right_button,
@@ -11631,10 +11631,10 @@ function assignWasmExports(wasmExports) {
   _dialog_help_requested = Module['_dialog_help_requested'] = wasmExports['dialog_help_requested'].value;
   _dialog_choice_mask = Module['_dialog_choice_mask'] = wasmExports['dialog_choice_mask'].value;
   _dialog_palette_pending = Module['_dialog_palette_pending'] = wasmExports['dialog_palette_pending'].value;
-  _dialog_mouse_enabled = Module['_dialog_mouse_enabled'] = wasmExports['dialog_mouse_enabled'].value;
   _dialog_mouse_visible = Module['_dialog_mouse_visible'] = wasmExports['dialog_mouse_visible'].value;
   _dialog_mouse_x = Module['_dialog_mouse_x'] = wasmExports['dialog_mouse_x'].value;
   _dialog_mouse_y = Module['_dialog_mouse_y'] = wasmExports['dialog_mouse_y'].value;
+  _dialog_mouse_enabled = Module['_dialog_mouse_enabled'] = wasmExports['dialog_mouse_enabled'].value;
   _dialog_unit_hint_pending = Module['_dialog_unit_hint_pending'] = wasmExports['dialog_unit_hint_pending'].value;
   _dialog_mouse_clicked = Module['_dialog_mouse_clicked'] = wasmExports['dialog_mouse_clicked'].value;
   _dialog_mouse_right_button = Module['_dialog_mouse_right_button'] = wasmExports['dialog_mouse_right_button'].value;
