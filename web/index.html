@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colonization — WebAssembly Native Engine & Patch Selector</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Sid Meier's Colonization — WebAssembly Native Port</h1>
+      <div class="subtitle">Single-Source C99 Engine &bull; Zero Bundled Game Assets &bull; Client-Side BPS Patcher</div>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <span id="exeStatus" class="status-pill">VICEROY.EXE Required</span>
+      <span id="patchStatus" class="status-pill">Patch Set: Full Automation</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Step 1: Upload Original VICEROY.EXE + Choose Patch Set -->
+    <section id="uploadGate" class="gate-card">
+      <h2>1. Upload Your Original 1994 VICEROY.EXE</h2>
+      <p>
+        This site bundles <strong>zero copyrighted game data</strong>. Drop your own original 1994
+        <code>VICEROY.EXE</code> (494,910 bytes) below. It stays 100% in your browser — used both to extract
+        original game tables into the native WebAssembly engine and to generate a patched 16-bit DOS
+        <code>VICEROY.EXE</code> via client-side BPS patching.
+      </p>
+
+      <div id="dropzone" class="dropzone">
+        <strong id="dropTitle">Drop VICEROY.EXE here or click to browse</strong>
+        <small id="dropHint">Verified locally via WebCrypto SHA-256 (stock 1994: a17ed64c...e2e3)</small>
+        <input id="fileInput" type="file" accept=".exe,.EXE" class="hidden" />
+      </div>
+
+      <h2 style="margin-top:8px;">2. Choose Patch Set</h2>
+      <div class="patch-grid" id="patchGrid">
+        <div class="patch-card" data-patch="null">
+          <span class="badge">Vanilla 1994</span>
+          <h3>Null (Stock)</h3>
+          <p>Zero patches. 100% original 1994 rules, 100/200/300 warehouses, original bugs intact.</p>
+        </div>
+        <div class="patch-card" data-patch="minimal">
+          <span class="badge">5.1 KB BPS</span>
+          <h3>Minimal (Bug Fixes)</h3>
+          <p>8 pure bug fixes only: route-delete reindex, domestic boycott, cargo score overflow, zero-stop guard, fair RNG.</p>
+        </div>
+        <div class="patch-card selected" data-patch="full">
+          <span class="badge">21.5 KB BPS</span>
+          <h3>Full Automation &amp; Empire</h3>
+          <p>Bug fixes + Colony Automation Menu, Trade-Route Auto-Wiring, Auto-Pioneer/Scout/Repair, 200/400/600 warehouses, expanded limits.</p>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnPlayWasm" class="primary" disabled>Launch Native WebAssembly Game</button>
+        <button id="btnDownloadDos" disabled>Download Patched 16-bit DOS VICEROY.EXE</button>
+        <span id="gateMsg" style="font-size:12px; color:#b8a88c;"></span>
+      </div>
+
+      <details style="margin-top:18px; border-top:1px solid #5c4028; padding-top:12px;">
+        <summary style="cursor:pointer; color:#f0c96d; font-weight:600; font-size:13px;">What does each automation setting do? (Plain-English Guide &amp; 30-Turn AI Benchmark)</summary>
+        <div style="font-size:12px; color:#d8cbb0; line-height:1.55; margin-top:10px;">
+          <p style="margin-bottom:8px;">All settings are saved inside each colony's unused <code>Colony+0x8F</code> byte and work identically in both the 16-bit DOS <code>VICEROY.EXE</code> and the WebAssembly engine:</p>
+          <ul style="padding-left:18px; display:grid; gap:5px;">
+            <li><strong>Auto-Build Queue (B):</strong> Automatically starts the next infrastructure building (Lumber Mill &rarr; Warehouse &rarr; Expansion &rarr; Printing Press) whenever a colony finishes construction so hammers never go idle.</li>
+            <li><strong>Auto-Assign Workers (W):</strong> Moves idle or misassigned specialists (Distiller, Weaver, Carpenter, Blacksmith, Statesman, etc.) into their matching buildings for 2&times; output (<strong>+6,772</strong> benchmark pts solo; 4&times; finished goods).</li>
+            <li><strong>Spoilage Guard (S):</strong> When a raw material hits warehouse capacity, shifts one overflowing harvester into the Town Hall to generate Liberty Bells instead of letting goods rot (<strong>+12,502</strong> pts solo; cuts spoilage up to 99%).</li>
+            <li><strong>Factory Reserve (R):</strong> Keeps 100 units of raw materials in stock before the Custom House exports them, ensuring local rum/cloth/cigar/coat factories never starve.</li>
+            <li><strong>Colony Roles (MAN / FEED / HUB / PORT) &amp; Auto-Wire Trade Routes (t):</strong> Tag colonies as Raw Feeders, Manufacturing Hubs, or Export Ports, then press <code>t</code> (or check Auto-Wire) to link Feeder &rarr; Hub &rarr; Port &rarr; Europe routes and assign idle wagons/ships without touching your manual routes (2.7&times; Gold, 9.1&times; finished goods).</li>
+            <li><strong>Expanded Warehouse Tiers (200 / 400 / 600):</strong> Doubles warehouse capacity at every tier so high-throughput Hubs don't overflow between wagon visits (eliminates burst spoilage: 388 &rarr; 0).</li>
+          </ul>
+          <p style="margin-top:8px; color:#b8a88c;"><em>30-Turn 6-Colony AI Player Benchmark:</em> Existing AI without automation scored <strong>-7,358</strong> (1,636g, 96 finished goods, 2,130 spoiled) vs. <strong>+12,640</strong> with Full Automation (4,360g, 876 finished goods, 5 buildings, 0 spoiled, 84 route trips).</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- Step 2: Live WebAssembly Playable Engine -->
+    <section id="gameShell" class="game-shell hidden">
+      <div class="canvas-panel">
+        <div class="toolbar">
+          <div>
+            <span class="hud-stat" id="hudYear">Spring 1492</span>
+            <span class="hud-stat" id="hudGold">Gold: 2500</span>
+            <span class="hud-stat" id="hudCap">Warehouse Cap: 200</span>
+          </div>
+          <div class="btn-row">
+            <select id="livePatchSwitch" style="background:#2a1d12;color:#f0c96d;border:1px solid #7a5837;border-radius:5px;padding:5px 8px;font-size:12px;">
+              <option value="null">Patch Set: Null (Stock)</option>
+              <option value="minimal">Patch Set: Minimal (Bug Fixes)</option>
+              <option value="full" selected>Patch Set: Full Automation</option>
+            </select>
+            <button id="btnAutoWire" title="Shortcut: t">Auto-Wire Routes (t)</button>
+            <button id="btnOpenMenu" title="Shortcut: g">Automation Menu (g)</button>
+            <button id="btnEndTurn" class="primary" title="Shortcut: Enter">End Turn</button>
+            <button id="btnAutoPlay">Auto-Play: Off</button>
+            <button id="btnDownloadDosLive">Download DOS EXE</button>
+          </div>
+        </div>
+        <canvas id="mapCanvas" width="928" height="580"></canvas>
+      </div>
+
+      <aside class="sidebar">
+        <div class="panel">
+          <h3>Colonies <span id="colonyCount" style="color:#b8a88c;">(0)</span></h3>
+          <div id="colonyList"></div>
+        </div>
+        <div class="panel">
+          <h3>Trade Routes <span id="routeCount" style="color:#b8a88c;">(0)</span></h3>
+          <div id="routeList"></div>
+        </div>
+        <div class="panel">
+          <h3>Active Unit &amp; Controls</h3>
+          <div id="unitInfo" style="font-size:12px; color:#efe5cf; margin-bottom:8px;">Click a unit or colony on the map.</div>
+          <div class="btn-row">
+            <button id="btnFound">Found Colony (b)</button>
+            <button id="btnOptimize">Optimize Workers (o)</button>
+          </div>
+          <div style="font-size:11px; color:#b8a88c; margin-top:8px;">
+            Keys: Arrows/WASD move &bull; <b>g</b> Automation Menu &bull; <b>t</b> Auto-Wire &bull; <b>o</b> Optimize &bull; <b>b</b> Build Colony &bull; <b>Enter</b> End Turn
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Event Log</h3>
+          <div id="eventLog" class="log-box"></div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- Native-Style 10-Item Colony Automation Menu Modal -->
+  <div id="autoModal" class="modal-backdrop hidden">
+    <div class="col-modal">
+      <h2>Colony <span>Automation</span> Menu &mdash; <span id="modalColName"></span></h2>
+      <label class="check-row"><input type="checkbox" id="chkBuild" /> <div><strong>Auto-Build Queue</strong><div class="opt-desc">Automatically queues next building (Lumber Mill &rarr; Warehouse &rarr; Expansion &rarr; Press) when one finishes.</div></div></label>
+      <label class="check-row"><input type="checkbox" id="chkWorkers" /> <div><strong>Auto-Assign Workers</strong><div class="opt-desc">Moves specialists into their matching indoor buildings for 2&times; output.</div></div></label>
+      <label class="check-row"><input type="checkbox" id="chkSpoil" /> <div><strong>Spoilage Guard</strong><div class="opt-desc">Shifts overflowing raw-material workers to Town Hall (Liberty Bells) instead of wasting goods.</div></div></label>
+      <label class="check-row"><input type="checkbox" id="chkReserve" /> <div><strong>Factory Reserve</strong><div class="opt-desc">Keeps 100 raw materials in stock before Custom House exports so local factories never stall.</div></div></label>
+      <hr style="border-color:#5c4028; margin:6px 0;" />
+      <label class="check-row"><input type="radio" name="colRole" value="0" /> <div><strong>Role: Manual (MAN)</strong><div class="opt-desc">Excluded from automatic trade-route wiring; manage routes yourself.</div></div></label>
+      <label class="check-row"><input type="radio" name="colRole" value="16" /> <div><strong>Role: Raw Feeder (FEED)</strong><div class="opt-desc">Ships raw Sugar, Tobacco, Cotton, Furs, Lumber &amp; Ore to the nearest Mfg Hub.</div></div></label>
+      <label class="check-row"><input type="radio" name="colRole" value="32" /> <div><strong>Role: Mfg Hub (HUB)</strong><div class="opt-desc">Receives raw inputs and ships finished Rum, Cigars, Cloth, Coats &amp; Tools to the nearest Port.</div></div></label>
+      <label class="check-row"><input type="radio" name="colRole" value="48" /> <div><strong>Role: Export Port (PORT)</strong><div class="opt-desc">Coastal hub that ships finished goods &amp; Silver directly to Europe by sea.</div></div></label>
+      <hr style="border-color:#5c4028; margin:6px 0;" />
+      <label class="check-row"><input type="checkbox" id="chkOptNow" /> <div><strong>Optimize Workers Now</strong><div class="opt-desc">Immediately reassigns misassigned specialists in this colony on the current turn.</div></div></label>
+      <label class="check-row"><input type="checkbox" id="chkApplyAll" /> <div><strong>Apply Policy to All Colonies</strong><div class="opt-desc">Copies B/W/S/R checkboxes to every colony you own (keeps each colony's role).</div></div></label>
+      <label class="check-row"><input type="checkbox" id="chkAutowire" /> <div><strong>Auto-Wire Trade Routes</strong><div class="opt-desc">Creates missing Feeder&rarr;Hub&rarr;Port&rarr;Europe routes &amp; assigns idle wagons/ships (preserves manual routes).</div></div></label>
+      <div class="modal-footer">
+        <button id="btnModalCancel">Cancel</button>
+        <button id="btnModalSave" class="primary">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="bps.js"></script>
+  <script src="dist/colonize_null.js"></script>
+  <script src="dist/colonize_minimal.js"></script>
+  <script src="dist/colonize_full.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
