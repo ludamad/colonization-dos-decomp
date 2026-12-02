@@ -335,7 +335,7 @@ button.seg-btn.selected {
   overflow: hidden;
 }
 
-#vgaCanvas {
+#canvas {
   width: min(100%, calc((100vh - 86px) * 1.6));
   height: auto;
   aspect-ratio: 320 / 200;
