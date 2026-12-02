@@ -2,11 +2,11 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202e';
+  const BUILD_VER = '20261202f';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
-  const DEFAULT_RELAY_URL = ''; // Set after `cd relay && npx wrangler deploy` (or pass ?relay=https://...)
+  const DEFAULT_RELAY_URL = 'https://colonize-relay.colonize.workers.dev';
 
   const PATCHES = {
     null: { name: 'Vanilla', bps: null },
