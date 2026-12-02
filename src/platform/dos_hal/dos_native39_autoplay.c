@@ -1076,6 +1076,35 @@ static int find_richest_coastal_colony(const uint8_t *terr, int w, int h, int na
     return best;
 }
 
+static int find_coastal_peaceful_village(const uint8_t *terr, int w, int h, int nation,
+                                         int from_x, int from_y, int *out_vx, int *out_vy) {
+    int tcount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Au);
+    int ti, best_d = 9999, found = 0;
+    if (tcount > 71) tcount = 71;
+    for (ti = 0; ti < tcount; ++ti) {
+        const uint8_t *tr = g_dos_ds + DS_TRIBES_BASE + (uint32_t)ti * TRIBE_STRIDE;
+        int vx = (int)tr[0], vy = (int)tr[1], dx, dy, coastal = 0;
+        if (tr[4] == 0) continue;
+        if (uauto_native_is_hostile(nation, (int)tr[2])) continue;
+        for (dy = -1; dy <= 1 && !coastal; ++dy) {
+            for (dx = -1; dx <= 1 && !coastal; ++dx) {
+                if ((dx || dy) && n39_tile_is_ocean(terr, w, h, vx + dx, vy + dy)) coastal = 1;
+            }
+        }
+        if (!coastal) continue;
+        {
+            int d = abs(vx - from_x) + abs(vy - from_y);
+            if (d < best_d) {
+                best_d = d;
+                *out_vx = vx;
+                *out_vy = vy;
+                found = 1;
+            }
+        }
+    }
+    return found;
+}
+
 /* Find the highest-value sellable commodity (1..13, excluding Lumber=5 & Horses=8) in colony
  * with stock >= min_qty, returning commodity index 1..13 or -1. */
 static int find_best_colony_sellable_good(int col_idx, int min_qty) {
@@ -1929,6 +1958,16 @@ int native39_autoplay_decide_event(
                         return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 161, 189, 170, 170);
                     }
                 }
+                /* Gene 2: Coastal Indian Village Trade Goods (cid 13, x=256, 100-200g -> +400..1200g TAX-FREE!) */
+                if (n39_policy_gene(nation, 2) && year < 1640u && gold >= 350 &&
+                    (boycott_e & (1u << 13)) == 0u) {
+                    int w_v = 0, h_v = 0, vx_v = 0, vy_v = 0;
+                    const uint8_t *terr_v = n39_get_terrain_ptr(&w_v, &h_v);
+                    if (terr_v && find_coastal_peaceful_village(terr_v, w_v, h_v, nation, cx, cy, &vx_v, &vy_v)) {
+                        s_europe_bought_tools = 1;
+                        return emit_drag(out_kind, out_x1, out_y1, out_x2, out_y2, 256, 189, 170, 170);
+                    }
+                }
             }
             /* Step C: Sail ship back to New World! (ovl_04:europe_routine_2a92 automatically boards
              * all dock units with order==1 up to free_holds via euD_promote_unit_in_stack!) */
@@ -2403,6 +2442,31 @@ int native39_autoplay_decide_event(
             }
 
             if (prim_col >= 0 && !indep_war) {
+                /* If carrying Trade Goods (cid 13), sail to nearest coastal peaceful Indian village & sell TAX-FREE! */
+                if (u[0x0C] > 0) {
+                    int h_tg, has_tg = 0;
+                    for (h_tg = 0; h_tg < (int)u[0x0C] && h_tg < 6; ++h_tg) {
+                        uint8_t nib = (h_tg & 1) ? ((u[0x0Du + (uint32_t)(h_tg >> 1)] >> 4) & 0x0Fu)
+                                                 : (u[0x0Du + (uint32_t)(h_tg >> 1)] & 0x0Fu);
+                        if (nib == 13u) { has_tg = 1; break; }
+                    }
+                    if (has_tg) {
+                        int vx_t = -1, vy_t = -1;
+                        if (find_coastal_peaceful_village(terr, w, h, nation, ux, uy, &vx_t, &vy_t)) {
+                            if (abs(vx_t - ux) <= 1 && abs(vy_t - uy) <= 1) {
+                                *out_key = n39_dir_to_key(vx_t - ux, vy_t - uy);
+                                return 1;
+                            }
+                            {
+                                uint16_t sk_t = n39_steer_ship_toward(terr, w, h, ux, uy, vx_t, vy_t, 1, nation);
+                                if (sk_t != K_SPACE) {
+                                    *out_key = sk_t;
+                                    return 1;
+                                }
+                            }
+                        }
+                    }
+                }
                 const Native39Weights *W = n39_weights();
                 int dock_waiting = count_europe_dock_units(nation);
                 int32_t art_cost = 500 + (int32_t)art_bought * 100;
@@ -2413,7 +2477,6 @@ int native39_autoplay_decide_event(
                 int rich_col = find_richest_coastal_colony(terr, w, h, nation, 50, &rich_cx, &rich_cy);
                 double dyn_eu_thresh = n39_policy_gene(nation, 0) ? 25.0 : W->eu_stock_thresh;
                 int want_europe = (dock_waiting > 0) ||
-                                  (turn <= 14u) ||
                                   (gold >= art_cost && (double)art_cnt < art_cap) ||
                                   (W->recruit_max_cost > 0.0 && (double)rec_cost <= W->recruit_max_cost && gold >= rec_cost) ||
                                   (u[0x0C] > 0) ||

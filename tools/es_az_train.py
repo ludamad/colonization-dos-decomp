@@ -412,9 +412,12 @@ def main() -> int:
                     az.save_mlp_v2(rp, rmlp)
                     ev = eval_batch(args.binary, rp, val_seeds, diff, args.workers, args.max_turns, args.timeout, args.mode)
                     print("  " + fmt_stats(f"Val({rname[:9]})", ev), flush=True)
-                    better = (ev["wins"] > best_va["wins"]) or (
-                        ev["wins"] == best_va["wins"] and ev["mean_fit"] > best_va["mean_fit"] + 4.0
-                    )
+                    if args.mode in ("1550", "1650"):
+                        better = ev["mean_fit"] > best_va["mean_fit"] + 4.0
+                    else:
+                        better = (ev["wins"] > best_va["wins"]) or (
+                            ev["wins"] == best_va["wins"] and ev["mean_fit"] > best_va["mean_fit"] + 4.0
+                        )
                     if better:
                         champ_mlp, best_va = rmlp, ev
                         az.save_mlp_v2(
