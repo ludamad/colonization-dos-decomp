@@ -1579,8 +1579,8 @@ int native39_autoplay_decide_event(
                 /* Opening Build Order (controlled by NN rush_pol before Year 1570):
                  *   RushEcon (2): Lumber Mill(36) -> Printing Press(19) -> Stockade(0) -> Fort(1)...
                  *   Defense (0/1): Stockade(0) -> Fort(1) -> Printing Press(19) -> Newspaper(20)... */
-                static const int bld_prio_econ[11] = {36, 19, 0, 1, 20, 18, 15, 2, 3, 42, 6};
-                static const int bld_prio_def[11]  = {0, 1, 19, 20, 18, 15, 2, 36, 3, 42, 6};
+                static const int bld_prio_econ[11] = {36, 19, 0, 1, 20, 18, 6, 15, 2, 3, 42};
+                static const int bld_prio_def[11]  = {0, 1, 19, 20, 18, 6, 15, 2, 36, 3, 42};
                 const int *bld_prio = (year < 1570u && rush_pol == 2) ? bld_prio_econ : bld_prio_def;
                 int8_t bld_cur = (int8_t)c[0x94u];
                 int total_items = 0, per_page, pi, r, want_row = -1, want_id = -1, cur_row = -1;
@@ -2413,6 +2413,7 @@ int native39_autoplay_decide_event(
                 int rich_col = find_richest_coastal_colony(terr, w, h, nation, 50, &rich_cx, &rich_cy);
                 double dyn_eu_thresh = n39_policy_gene(nation, 0) ? 25.0 : W->eu_stock_thresh;
                 int want_europe = (dock_waiting > 0) ||
+                                  (turn <= 14u) ||
                                   (gold >= art_cost && (double)art_cnt < art_cap) ||
                                   (W->recruit_max_cost > 0.0 && (double)rec_cost <= W->recruit_max_cost && gold >= rec_cost) ||
                                   (u[0x0C] > 0) ||
@@ -2727,6 +2728,22 @@ int native39_autoplay_decide_event(
                     return 1;
                 }
             }
+        }
+
+        /* 1c. Treasure Train (utype == 12): walk straight into our nearest/primary coastal colony
+         * to cash in El Dorado / Seven Cities windfalls (+2,000..+8,000g)! */
+        if (utype == 12u && prim_col >= 0) {
+            int gx = (near_col_d < 9999) ? near_cx : cx;
+            int gy = (near_col_d < 9999) ? near_cy : cy;
+            if (ux != gx || uy != gy) {
+                int sdx = 0, sdy = 0;
+                if (n39_bfs_next_land_step(terr, w, h, ux, uy, gx, gy, nation, 0, &sdx, &sdy)) {
+                    *out_key = n39_dir_to_key(sdx, sdy);
+                    return 1;
+                }
+            }
+            *out_key = K_SPACE;
+            return 1;
         }
 
         /* 2. Military Units: handle MCTS combat posture + War of Independence + hostile braves */
