@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202c';
+  const BUILD_VER = '20261202d';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
@@ -50,17 +50,22 @@
   }
 
   async function loadSavesFromDB() {
-    const out = new Map();
+    const files = new Map();
+    let lastSlot = null;
     try {
       const db = await openDB();
-      if (!db) return out;
+      if (!db) return { files, lastSlot };
       await new Promise((resolve, reject) => {
         const tx = db.transaction(DB_SAVES, 'readonly');
         const cur = tx.objectStore(DB_SAVES).openCursor();
         cur.onsuccess = (e) => {
           const c = e.target.result;
           if (c) {
-            out.set(c.key, c.value instanceof Uint8Array ? c.value : new Uint8Array(c.value));
+            if (c.key === '__LAST_SLOT__') {
+              lastSlot = Number(c.value);
+            } else {
+              files.set(c.key, c.value instanceof Uint8Array ? c.value : new Uint8Array(c.value));
+            }
             c.continue();
           } else {
             resolve();
@@ -69,20 +74,45 @@
         cur.onerror = () => reject(cur.error);
       });
     } catch (_) {}
-    return out;
+    return { files, lastSlot };
   }
 
-  async function persistSaveFile(name, bytes) {
+  async function persistSaveFile(name, bytes, slotNum) {
     try {
       const db = await openDB();
       if (!db) return;
       await new Promise((resolve) => {
         const tx = db.transaction(DB_SAVES, 'readwrite');
-        tx.objectStore(DB_SAVES).put(bytes.slice(), name.toUpperCase());
+        const store = tx.objectStore(DB_SAVES);
+        store.put(bytes.slice(), name.toUpperCase());
+        if (slotNum !== null && slotNum !== undefined) {
+          store.put(slotNum, '__LAST_SLOT__');
+        }
         tx.oncomplete = resolve;
         tx.onerror = resolve;
       });
     } catch (_) {}
+  }
+
+  function saveSlotFromName(name) {
+    const m = /^COLONY0([0-9])\.SAV$/i.exec(name);
+    return m ? Number(m[1]) : null;
+  }
+
+  function pickAutoLoadSlot(savedFiles, lastSlot) {
+    if (lastSlot !== null && savedFiles.has(`COLONY0${lastSlot}.SAV`)) return lastSlot;
+    if (savedFiles.has('COLONY08.SAV')) return 8;
+    for (let s = 0; s <= 9; s++) {
+      if (savedFiles.has(`COLONY0${s}.SAV`)) return s;
+    }
+    return null;
+  }
+
+  function buildAutoLoadKeys(slot) {
+    const keys = ['enter', 'down', 'down', 'down', 'enter'];
+    for (let i = 0; i < slot; i++) keys.push('down');
+    keys.push('enter', 'enter');
+    return keys.join(',');
   }
 
   function quickHash(u8) {
@@ -95,7 +125,8 @@
 
   function startSaveSync(mod) {
     const lastHashes = new Map();
-    const scanAndPersist = () => {
+    const scanAndPersist = async () => {
+      const pending = [];
       try {
         const entries = mod.FS.readdir('/game');
         for (const name of entries) {
@@ -105,10 +136,11 @@
           const h = quickHash(data);
           if (lastHashes.get(up) !== h) {
             lastHashes.set(up, h);
-            persistSaveFile(up, data);
+            pending.push(persistSaveFile(up, data, saveSlotFromName(up)));
           }
         }
       } catch (_) {}
+      if (pending.length) await Promise.all(pending);
     };
     // Seed hashes with initial restored files so we only write new changes
     try {
@@ -117,11 +149,15 @@
         lastHashes.set(name.toUpperCase(), quickHash(mod.FS.readFile('/game/' + name)));
       }
     } catch (_) {}
-    setInterval(scanAndPersist, 2000);
+    const timerId = setInterval(scanAndPersist, 2000);
     window.addEventListener('beforeunload', scanAndPersist);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') scanAndPersist();
     });
+    return async () => {
+      clearInterval(timerId);
+      await scanAndPersist();
+    };
   }
 
   async function saveFilesToCache(filesMap) {
@@ -277,12 +313,24 @@
     setTip('Booting Colonization...');
     $('btnPlayNative').disabled = true;
 
+    let flushAndStopSaves = null;
+    let exitingToMain = false;
+    const returnToMainPage = async () => {
+      if (exitingToMain) return;
+      exitingToMain = true;
+      if (flushAndStopSaves) {
+        try { await flushAndStopSaves(); } catch (_) {}
+      }
+      window.location.reload();
+    };
+
     try {
       const canvas = $('canvas');
       const mod = await window.CreateColonizeNative39({
         canvas,
         noInitialRun: true,
         locateFile: (p) => 'dist/' + p + '?v=' + BUILD_VER,
+        onExit: () => { returnToMainPage(); },
         print: (txt) => console.log('[native39]', txt),
         printErr: (txt) => console.warn('[native39]', txt)
       });
@@ -292,19 +340,27 @@
         mod.FS.writeFile('/game/' + name, data);
       }
       // Overlay persisted browser saves (.SAV / .CFG, including Autosave)
-      const savedGames = await loadSavesFromDB();
+      const { files: savedGames, lastSlot } = await loadSavesFromDB();
       for (const [name, data] of savedGames.entries()) {
         mod.FS.writeFile('/game/' + name, data);
       }
-      startSaveSync(mod);
+      flushAndStopSaves = startSaveSync(mod);
 
       $('uploadGate').classList.add('hidden');
       $('gameShell').classList.remove('hidden');
       canvas.focus({ preventScroll: true });
 
-      mod.callMain(['--mode', 'boot', '--data-dir', '/game', '--scale', '1']);
+      const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1'];
+      const autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
+      if (autoSlot !== null) {
+        args.push('--key-delay', '15', '--keys', buildAutoLoadKeys(autoSlot));
+      }
+      mod.callMain(args);
     } catch (err) {
-      if (err && err.name === 'ExitStatus') return;
+      if (err && err.name === 'ExitStatus') {
+        returnToMainPage();
+        return;
+      }
       $('gameShell').classList.add('hidden');
       $('uploadGate').classList.remove('hidden');
       $('btnPlayNative').disabled = false;
