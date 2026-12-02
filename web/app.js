@@ -184,6 +184,30 @@
 
     $('btnPlayNative').addEventListener('click', launchNative39);
     $('btnDownloadDos').addEventListener('click', downloadPatchedExe);
+
+    // Keep #canvas focused on any click/tab-return while game is active
+    const refocus = () => {
+      if (!$('gameShell').classList.contains('hidden')) {
+        $('canvas').focus({ preventScroll: true });
+      }
+    };
+    $('gameShell').addEventListener('pointerdown', refocus, true);
+    window.addEventListener('focus', refocus);
+
+    // Suppress browser default shortcuts while playing (do not stopPropagation so SDL2 receives them)
+    const BLOCKED_KEYS = new Set([
+      'Tab', 'Space', ' ', 'Backspace',
+      'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+      'Home', 'End', 'PageUp', 'PageDown',
+      'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10'
+    ]);
+    window.addEventListener('keydown', (e) => {
+      if ($('gameShell').classList.contains('hidden')) return;
+      if (e.metaKey) return;
+      if (BLOCKED_KEYS.has(e.key) || e.altKey) {
+        e.preventDefault();
+      }
+    });
   }
 
   window.addEventListener('DOMContentLoaded', initUI);
