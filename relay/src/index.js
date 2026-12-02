@@ -7,7 +7,7 @@
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
@@ -49,6 +49,16 @@ export default {
       const fwdUrl = new URL(request.url);
       fwdUrl.searchParams.set('code', code);
       return room.fetch(new Request(fwdUrl.toString(), request));
+    }
+
+    const sm = /^\/api\/save\/([A-Za-z0-9-]+)$/.exec(url.pathname);
+    if (sm && env.SAVES) {
+      const id = cleanCode(sm[1]);
+      if (!id) return json({ error: 'Invalid save ID' }, 400);
+      const saveObj = env.SAVES.get(env.SAVES.idFromName(id));
+      const fwdUrl = new URL(request.url);
+      fwdUrl.searchParams.set('id', id);
+      return saveObj.fetch(new Request(fwdUrl.toString(), request));
     }
 
     return json({ error: 'Not found' }, 404);
@@ -288,5 +298,51 @@ export class RoomDO {
     }
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+}
+
+/* ── Persistent Server-Hosted Save Permalink Durable Object ────────────── */
+export class SaveDO {
+  constructor(state) {
+    this.state = state;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const id = cleanCode(url.searchParams.get('id'));
+
+    if (request.method === 'GET') {
+      const rec = await this.state.storage.get('save');
+      if (!rec) return json({ error: 'Save not found' }, 404);
+      const { writeToken, ...pub } = rec;
+      return json(pub);
+    }
+
+    if (request.method === 'PUT' || request.method === 'POST') {
+      const body = await request.json();
+      if (!body || typeof body.b64 !== 'string' || body.b64.length > 200_000) {
+        return json({ error: 'Invalid save payload' }, 400);
+      }
+      const existing = await this.state.storage.get('save');
+      const token = String(body.writeToken || '');
+      if (existing && existing.writeToken && existing.writeToken !== token) {
+        return json({ error: 'Forbidden' }, 403);
+      }
+      const rec = {
+        id,
+        slot: Number(body.slot ?? 8),
+        year: Number(body.year || 1492),
+        turn: Number(body.turn || 0),
+        colonies: Number(body.colonies || 0),
+        pop: Number(body.pop || 0),
+        b64: body.b64,
+        writeToken: existing ? existing.writeToken : token,
+        updatedAt: Date.now(),
+      };
+      await this.state.storage.put('save', rec);
+      return json({ ok: true, id, updatedAt: rec.updatedAt });
+    }
+
+    return json({ error: 'Method not allowed' }, 405);
   }
 }

@@ -5,9 +5,14 @@ compatibility_date = "2025-01-01"
 [durable_objects]
 bindings = [
   { name = "LOBBY", class_name = "LobbyDO" },
-  { name = "ROOMS", class_name = "RoomDO" }
+  { name = "ROOMS", class_name = "RoomDO" },
+  { name = "SAVES", class_name = "SaveDO" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["LobbyDO", "RoomDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SaveDO"]

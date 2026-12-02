@@ -197,10 +197,13 @@ button.seg-btn.selected {
 
 /* Primary Actions */
 .actions {
-  display: grid;
-  grid-template-columns: 1.3fr auto 1fr;
-  gap: 8px;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
   margin-bottom: 12px;
+}
+.actions .col-btn.primary {
+  flex: 1;
 }
 
 button.icon-btn.action-icon {
@@ -321,6 +324,22 @@ button.col-btn.primary:hover:not(:disabled) {
   height: 100vh;
   background: #000;
   overflow: hidden;
+}
+
+.loading-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #000;
+}
+.loading-curtain-text {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: var(--gold);
 }
 
 .stream-badge {

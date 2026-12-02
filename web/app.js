@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202f';
+  const BUILD_VER = '20261202g';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
@@ -17,9 +17,61 @@
   let selectedPatch = 'full';
   let broadcastEnabled = false;
   let pendingWatchCode = null;
+  let pendingSaveId = null;
+  let hasLocalSave = false;
   let uploadedFiles = new Map(); // UPPERCASE_NAME -> Uint8Array
   let stockExeBytes = null;
   let defaultTip = 'Drop your 1994 Colonization folder or ZIP to play.';
+
+  function getOrCreateSaveIdentity() {
+    let id = '';
+    let token = '';
+    try {
+      id = localStorage.getItem('colonize_save_id') || '';
+      token = localStorage.getItem('colonize_save_token') || '';
+    } catch (_) {}
+    if (!id) {
+      id = makeRoomCode() + makeRoomCode().slice(0, 2);
+      token = makeRoomCode() + makeRoomCode() + makeRoomCode();
+      try {
+        localStorage.setItem('colonize_save_id', id);
+        localStorage.setItem('colonize_save_token', token);
+      } catch (_) {}
+    }
+    return { id, token };
+  }
+
+  function showCurtain(msg) {
+    $('loadingCurtainText').textContent = msg || 'Loading...';
+    $('loadingCurtain').classList.remove('hidden');
+  }
+
+  function hideCurtain() {
+    $('loadingCurtain').classList.add('hidden');
+  }
+
+  async function uploadSaveToRelay(slot, bytes, meta) {
+    const relay = getRelayBaseUrl();
+    if (!relay || !bytes) return null;
+    const { id, token } = getOrCreateSaveIdentity();
+    try {
+      const resp = await fetch(`${relay}/api/save/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slot,
+          year: (meta && meta.year) || 1492,
+          turn: (meta && meta.turn) || 0,
+          colonies: (meta && meta.colonies) || 0,
+          pop: (meta && meta.pop) || 0,
+          b64: bytesToBase64(bytes),
+          writeToken: token
+        })
+      });
+      if (resp.ok) return id;
+    } catch (_) {}
+    return null;
+  }
 
   function getRelayBaseUrl() {
     const q = new URLSearchParams(window.location.search).get('relay');
@@ -292,7 +344,9 @@
       row.classList.add('hidden');
       pill.classList.add('loaded');
       clr.classList.remove('hidden');
-      defaultTip = 'Choose a preset and click Play.';
+      defaultTip = hasLocalSave
+        ? 'Resume your saved game, start a new one, or copy a permanent save link.'
+        : 'Choose a preset and click Play.';
     } else if (stockExeBytes) {
       row.classList.remove('hidden');
       pill.classList.add('loaded');
@@ -307,8 +361,14 @@
       defaultTip = 'Drop your 1994 Colonization folder or ZIP to play.';
     }
 
-    $('btnPlayNative').disabled = !hasFullGameFolder();
+    const ready = hasFullGameFolder();
+    $('btnPlayNative').disabled = !ready;
     $('btnDownloadDos').disabled = !stockExeBytes;
+    $('btnNewGame').classList.toggle('hidden', !(ready && hasLocalSave));
+    $('btnShareSave').classList.toggle('hidden', !(ready && hasLocalSave));
+    $('playBtnLabel').textContent = broadcastEnabled
+      ? (hasLocalSave ? 'Resume Live' : 'Go Live')
+      : (hasLocalSave ? 'Resume' : 'Play');
     setTip(defaultTip);
   }
 
@@ -358,6 +418,10 @@
       const code = pendingWatchCode;
       pendingWatchCode = null;
       watchLiveRoom(code);
+    } else if (pendingSaveId && hasFullGameFolder()) {
+      const sid = pendingSaveId;
+      pendingSaveId = null;
+      openSharedSave(sid);
     }
   }
 
@@ -422,9 +486,11 @@
     }
   }
 
-  /* ── Launch Native39 WASM (Solo or Broadcasting Host) ────────────────── */
-  async function launchNative39() {
+  /* ── Launch Native39 WASM (Solo, Resume, New Game, Permalink, or Host) ─ */
+  async function launchNative39(opts) {
     if (!hasFullGameFolder()) return;
+    const resume = opts && opts.resume !== undefined ? !!opts.resume : hasLocalSave;
+    const remoteSave = (opts && opts.remoteSave) || null;
 
     const relay = broadcastEnabled ? getRelayBaseUrl() : '';
     if (broadcastEnabled && !relay) {
@@ -433,20 +499,23 @@
       try { localStorage.setItem('colonize_relay_url', entered.trim().replace(/\/+$/, '')); } catch (_) {}
     }
 
-    setTip(broadcastEnabled ? 'Starting live broadcast...' : 'Booting Colonization...');
+    setTip(remoteSave ? 'Loading shared save...' : (broadcastEnabled ? 'Starting live broadcast...' : 'Booting Colonization...'));
     $('btnPlayNative').disabled = true;
 
     let flushAndStopSaves = null;
     let hostWs = null;
     let pingTimer = null;
+    let curtainFallback = null;
     let exitingToMain = false;
     const returnToMainPage = async () => {
       if (exitingToMain) return;
       exitingToMain = true;
       if (pingTimer) clearInterval(pingTimer);
+      if (curtainFallback) clearTimeout(curtainFallback);
       if (hostWs) { try { hostWs.close(); } catch (_) {} }
       window.__colOnInput = null;
       window.__colOnMeta = null;
+      window.__colOnScriptDone = null;
       if (flushAndStopSaves) {
         try { await flushAndStopSaves(); } catch (_) {}
       }
@@ -473,12 +542,23 @@
         mod.FS.writeFile('/game/' + name, data);
       }
 
+      let autoSlot = null;
+      if (remoteSave && remoteSave.b64) {
+        const slot = Number(remoteSave.slot ?? 8);
+        mod.FS.writeFile(`/game/COLONY0${slot}.SAV`, base64ToBytes(remoteSave.b64));
+        autoSlot = slot;
+      } else if (resume) {
+        autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
+      }
+
       const seed = (Math.floor(Math.random() * 0x7FFFFFFE) + 1) >>> 0;
-      const autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
       let seq = 0;
       let latestMeta = { year: 1492, turn: 0, colonies: 0, pop: 0 };
 
       const sendCheckpoint = (slot, bytes) => {
+        if (!remoteSave) {
+          uploadSaveToRelay(slot, bytes, latestMeta);
+        }
         if (!hostWs || hostWs.readyState !== WebSocket.OPEN) return;
         hostWs.send(JSON.stringify({
           t: 'ckpt',
@@ -504,8 +584,11 @@
 
         hostWs.addEventListener('open', () => {
           updateHostBadge();
-          if (autoSlot !== null && savedGames.has(`COLONY0${autoSlot}.SAV`)) {
-            sendCheckpoint(autoSlot, savedGames.get(`COLONY0${autoSlot}.SAV`));
+          if (autoSlot !== null) {
+            try {
+              const initBytes = mod.FS.readFile(`/game/COLONY0${autoSlot}.SAV`);
+              sendCheckpoint(autoSlot, initBytes);
+            } catch (_) {}
           }
           pingTimer = setInterval(() => {
             if (hostWs && hostWs.readyState === WebSocket.OPEN) {
@@ -538,7 +621,7 @@
         mod.ccall('native39_set_broadcast', null, ['number'], [1]);
       }
 
-      flushAndStopSaves = startSaveSync(mod, broadcastEnabled ? sendCheckpoint : null);
+      flushAndStopSaves = startSaveSync(mod, sendCheckpoint);
 
       $('uploadGate').classList.add('hidden');
       $('gameShell').classList.remove('hidden');
@@ -546,10 +629,18 @@
 
       const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(seed)];
       if (autoSlot !== null) {
-        args.push('--key-delay', '15', '--keys', buildAutoLoadKeys(autoSlot));
+        showCurtain(remoteSave ? 'Loading shared save...' : 'Resuming saved game...');
+        window.__colOnScriptDone = () => {
+          if (curtainFallback) clearTimeout(curtainFallback);
+          hideCurtain();
+          canvas.focus({ preventScroll: true });
+        };
+        curtainFallback = setTimeout(hideCurtain, 2500);
+        args.push('--key-delay', '0', '--keys', buildAutoLoadKeys(autoSlot));
       }
       mod.callMain(args);
     } catch (err) {
+      hideCurtain();
       if (err && err.name === 'ExitStatus') {
         returnToMainPage();
         return;
@@ -558,6 +649,29 @@
       $('uploadGate').classList.remove('hidden');
       $('btnPlayNative').disabled = false;
       setTip('Launch failed: ' + (err && err.message ? err.message : String(err)), true);
+    }
+  }
+
+  async function openSharedSave(saveId) {
+    if (!hasFullGameFolder()) {
+      pendingSaveId = saveId;
+      setTip(`Upload your 1994 Colonization files first to open save ${saveId}.`, true);
+      return;
+    }
+    const relay = getRelayBaseUrl();
+    if (!relay) {
+      setTip('No relay URL configured.', true);
+      return;
+    }
+    setTip(`Fetching shared save ${saveId}...`);
+    try {
+      const resp = await fetch(`${relay}/api/save/${encodeURIComponent(saveId)}`);
+      if (!resp.ok) throw new Error('Save not found');
+      const data = await resp.json();
+      if (!data || !data.b64) throw new Error('Invalid save data');
+      await launchNative39({ resume: false, remoteSave: data });
+    } catch (err) {
+      setTip('Could not load shared save: ' + err.message, true);
     }
   }
 
@@ -649,7 +763,13 @@
 
           const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(msg.seed || 1)];
           if (initKeys.length) {
-            args.push('--key-delay', '15', '--keys', initKeys.join(','));
+            showCurtain(`Syncing to ${hostName}'s game...`);
+            const fb = setTimeout(hideCurtain, 2500);
+            window.__colOnScriptDone = () => {
+              clearTimeout(fb);
+              hideCurtain();
+            };
+            args.push('--key-delay', '0', '--keys', initKeys.join(','));
           }
           mod.callMain(args);
         } catch (err) {
@@ -728,14 +848,38 @@
       handleFileList(e.dataTransfer.files);
     });
 
-    $('btnPlayNative').addEventListener('click', launchNative39);
+    $('btnPlayNative').addEventListener('click', () => launchNative39({ resume: hasLocalSave }));
+    $('btnNewGame').addEventListener('click', () => launchNative39({ resume: false }));
+    $('btnShareSave').addEventListener('click', async () => {
+      const { files: savedGames, lastSlot } = await loadSavesFromDB();
+      const slot = pickAutoLoadSlot(savedGames, lastSlot);
+      if (slot === null) {
+        setTip('No saved game yet — play at least one turn or save in-game first.', true);
+        return;
+      }
+      setTip('Syncing save link...');
+      const id = await uploadSaveToRelay(slot, savedGames.get(`COLONY0${slot}.SAV`), null);
+      if (!id) {
+        setTip('Could not upload save — redeploy relay with SaveDO first.', true);
+        return;
+      }
+      const url = `${window.location.origin}${window.location.pathname}?save=${id}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        setTip(`Copied permanent save link: ?save=${id}`);
+      } catch (_) {
+        window.prompt('Permanent link to your saved game:', url);
+      }
+    });
     $('btnDownloadDos').addEventListener('click', downloadPatchedExe);
     $('btnBroadcast').addEventListener('click', () => {
       broadcastEnabled = !broadcastEnabled;
       $('btnBroadcast').classList.toggle('active', broadcastEnabled);
-      $('playBtnLabel').textContent = broadcastEnabled ? 'Go Live' : 'Play';
+      $('playBtnLabel').textContent = broadcastEnabled
+        ? (hasLocalSave ? 'Resume Live' : 'Go Live')
+        : (hasLocalSave ? 'Resume' : 'Play');
       setTip(broadcastEnabled
-        ? 'Broadcast armed — click Go Live to get a shareable spectator link.'
+        ? 'Broadcast armed — click to go live and get a shareable spectator link.'
         : defaultTip);
     });
     $('btnWatchCode').addEventListener('click', () => {
@@ -778,8 +922,10 @@
       }
     });
 
-    // Restore cached files from IndexedDB on load
+    // Restore cached files + check for local saves on load
     const restored = await loadFilesFromCache();
+    const { files: cachedSaves, lastSlot: cachedSlot } = await loadSavesFromDB();
+    hasLocalSave = pickAutoLoadSlot(cachedSaves, cachedSlot) !== null;
     refreshAssetStatus(restored);
 
     refreshLobby();
@@ -787,9 +933,13 @@
       if (!$('uploadGate').classList.contains('hidden')) refreshLobby();
     }, 15000);
 
-    const watchParam = new URLSearchParams(window.location.search).get('watch');
+    const qs = new URLSearchParams(window.location.search);
+    const watchParam = qs.get('watch');
+    const saveParam = qs.get('save');
     if (watchParam && watchParam.trim()) {
       watchLiveRoom(watchParam.trim());
+    } else if (saveParam && saveParam.trim()) {
+      openSharedSave(saveParam.trim());
     }
   }
 
