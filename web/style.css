@@ -83,6 +83,10 @@ button.corner-btn {
   border: 1px solid transparent;
   cursor: pointer;
 }
+button.corner-btn.left {
+  right: auto;
+  left: 0;
+}
 button.corner-btn:hover {
   color: var(--gold);
   background-color: var(--wood-dark);
@@ -194,9 +198,66 @@ button.seg-btn.selected {
 /* Primary Actions */
 .actions {
   display: grid;
-  grid-template-columns: 1.3fr 1fr;
+  grid-template-columns: 1.3fr auto 1fr;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+button.icon-btn.action-icon {
+  width: 40px;
+  height: auto;
+}
+button.icon-btn.action-icon.active {
+  background-color: var(--wax);
+  color: var(--gold);
+  box-shadow: inset 1px 1px 0 var(--wax-hi), inset -1px -1px 0 #42100a;
+}
+
+/* Compact Live Games Lobby */
+.lobby-box {
+  background-color: var(--wood-dark);
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  margin-bottom: 12px;
+}
+.lobby-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--gold);
+  margin-bottom: 5px;
+}
+.lobby-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 112px;
+  overflow-y: auto;
+}
+.lobby-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  background-color: var(--wood-mid);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.lobby-row:hover {
+  background-color: var(--wood);
+  border-color: var(--brass);
+  color: var(--gold);
+}
+.lobby-meta {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 button.col-btn {
@@ -250,8 +311,9 @@ button.col-btn.primary:hover:not(:disabled) {
   color: #f49582;
 }
 
-/* Full-Viewport Game Stage (zero chrome) */
+/* Full-Viewport Game Stage (zero chrome during solo play) */
 .game-shell {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -259,6 +321,42 @@ button.col-btn.primary:hover:not(:disabled) {
   height: 100vh;
   background: #000;
   overflow: hidden;
+}
+
+.stream-badge {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  background-color: rgba(24, 15, 7, 0.88);
+  border: 1px solid var(--brass);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  background-color: #d9412e;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.badge-btn {
+  background-color: var(--wood);
+  color: var(--gold);
+  border: 1px solid var(--border);
+  padding: 2px 7px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.badge-btn:hover {
+  background-color: var(--wax);
 }
 
 #canvas {

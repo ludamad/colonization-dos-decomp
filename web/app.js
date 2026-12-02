@@ -2,10 +2,11 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202d';
+  const BUILD_VER = '20261202e';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
+  const DEFAULT_RELAY_URL = ''; // Set after `cd relay && npx wrangler deploy` (or pass ?relay=https://...)
 
   const PATCHES = {
     null: { name: 'Vanilla', bps: null },
@@ -14,9 +15,53 @@
   };
 
   let selectedPatch = 'full';
+  let broadcastEnabled = false;
+  let pendingWatchCode = null;
   let uploadedFiles = new Map(); // UPPERCASE_NAME -> Uint8Array
   let stockExeBytes = null;
   let defaultTip = 'Drop your 1994 Colonization folder or ZIP to play.';
+
+  function getRelayBaseUrl() {
+    const q = new URLSearchParams(window.location.search).get('relay');
+    if (q) {
+      const clean = q.replace(/\/+$/, '');
+      try { localStorage.setItem('colonize_relay_url', clean); } catch (_) {}
+      return clean;
+    }
+    try {
+      const saved = localStorage.getItem('colonize_relay_url');
+      if (saved) return saved.replace(/\/+$/, '');
+    } catch (_) {}
+    return DEFAULT_RELAY_URL.replace(/\/+$/, '');
+  }
+
+  function toWsUrl(httpBase, pathAndQuery) {
+    const wsBase = httpBase.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://');
+    return wsBase + pathAndQuery;
+  }
+
+  function makeRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function bytesToBase64(u8) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < u8.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -123,7 +168,7 @@
     return h + ':' + u8.length;
   }
 
-  function startSaveSync(mod) {
+  function startSaveSync(mod, onSaveChanged) {
     const lastHashes = new Map();
     const scanAndPersist = async () => {
       const pending = [];
@@ -136,7 +181,11 @@
           const h = quickHash(data);
           if (lastHashes.get(up) !== h) {
             lastHashes.set(up, h);
-            pending.push(persistSaveFile(up, data, saveSlotFromName(up)));
+            const slot = saveSlotFromName(up);
+            pending.push(persistSaveFile(up, data, slot));
+            if (onSaveChanged && slot !== null) {
+              try { onSaveChanged(slot, data); } catch (_) {}
+            }
           }
         }
       } catch (_) {}
@@ -305,23 +354,103 @@
 
     refreshAssetStatus(false);
     await saveFilesToCache(uploadedFiles);
+    if (pendingWatchCode && hasFullGameFolder()) {
+      const code = pendingWatchCode;
+      pendingWatchCode = null;
+      watchLiveRoom(code);
+    }
   }
 
-  /* ── Launch Native39 WASM ────────────────────────────────────────────── */
+  /* ── Live Spectator / Broadcast Helpers ──────────────────────────────── */
+  function showStreamBadge(text, opts) {
+    const badge = $('streamBadge');
+    $('streamText').textContent = text;
+    $('btnCopyRoom').classList.toggle('hidden', !(opts && opts.copyUrl));
+    $('btnLeaveStream').classList.toggle('hidden', !(opts && opts.showLeave));
+    if (opts && opts.copyUrl) {
+      $('btnCopyRoom').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(opts.copyUrl);
+          $('btnCopyRoom').textContent = 'Copied!';
+          setTimeout(() => { $('btnCopyRoom').textContent = 'Copy Link'; }, 1500);
+        } catch (_) {
+          window.prompt('Share this spectator link:', opts.copyUrl);
+        }
+      };
+    }
+    if (opts && opts.onLeave) {
+      $('btnLeaveStream').onclick = opts.onLeave;
+    }
+    badge.classList.remove('hidden');
+  }
+
+  async function refreshLobby() {
+    const relay = getRelayBaseUrl();
+    const box = $('lobbyBox');
+    const list = $('lobbyList');
+    if (!relay) {
+      box.classList.add('hidden');
+      return;
+    }
+    try {
+      const resp = await fetch(relay + '/api/rooms');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+      if (!rooms.length) {
+        box.classList.add('hidden');
+        return;
+      }
+      list.innerHTML = '';
+      for (const r of rooms) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lobby-row';
+        const left = document.createElement('span');
+        left.textContent = `${r.hostName || 'Viceroy'} (${r.code})`;
+        const right = document.createElement('span');
+        right.className = 'lobby-meta';
+        right.textContent = `${r.year || 1492} · ${r.colonies || 0} col · ${r.viewers || 0} watching`;
+        btn.appendChild(left);
+        btn.appendChild(right);
+        btn.addEventListener('click', () => watchLiveRoom(r.code));
+        list.appendChild(btn);
+      }
+      box.classList.remove('hidden');
+    } catch (_) {
+      box.classList.add('hidden');
+    }
+  }
+
+  /* ── Launch Native39 WASM (Solo or Broadcasting Host) ────────────────── */
   async function launchNative39() {
     if (!hasFullGameFolder()) return;
-    setTip('Booting Colonization...');
+
+    const relay = broadcastEnabled ? getRelayBaseUrl() : '';
+    if (broadcastEnabled && !relay) {
+      const entered = window.prompt('Enter your Cloudflare Worker relay URL (e.g. https://colonize-relay.yourname.workers.dev):', '');
+      if (!entered) return;
+      try { localStorage.setItem('colonize_relay_url', entered.trim().replace(/\/+$/, '')); } catch (_) {}
+    }
+
+    setTip(broadcastEnabled ? 'Starting live broadcast...' : 'Booting Colonization...');
     $('btnPlayNative').disabled = true;
 
     let flushAndStopSaves = null;
+    let hostWs = null;
+    let pingTimer = null;
     let exitingToMain = false;
     const returnToMainPage = async () => {
       if (exitingToMain) return;
       exitingToMain = true;
+      if (pingTimer) clearInterval(pingTimer);
+      if (hostWs) { try { hostWs.close(); } catch (_) {} }
+      window.__colOnInput = null;
+      window.__colOnMeta = null;
       if (flushAndStopSaves) {
         try { await flushAndStopSaves(); } catch (_) {}
       }
-      window.location.reload();
+      window.location.href = window.location.pathname;
     };
 
     try {
@@ -339,19 +468,83 @@
       for (const [name, data] of uploadedFiles.entries()) {
         mod.FS.writeFile('/game/' + name, data);
       }
-      // Overlay persisted browser saves (.SAV / .CFG, including Autosave)
       const { files: savedGames, lastSlot } = await loadSavesFromDB();
       for (const [name, data] of savedGames.entries()) {
         mod.FS.writeFile('/game/' + name, data);
       }
-      flushAndStopSaves = startSaveSync(mod);
+
+      const seed = (Math.floor(Math.random() * 0x7FFFFFFE) + 1) >>> 0;
+      const autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
+      let seq = 0;
+      let latestMeta = { year: 1492, turn: 0, colonies: 0, pop: 0 };
+
+      const sendCheckpoint = (slot, bytes) => {
+        if (!hostWs || hostWs.readyState !== WebSocket.OPEN) return;
+        hostWs.send(JSON.stringify({
+          t: 'ckpt',
+          seq,
+          slot,
+          year: latestMeta.year,
+          turn: latestMeta.turn,
+          colonies: latestMeta.colonies,
+          pop: latestMeta.pop,
+          b64: bytesToBase64(bytes)
+        }));
+      };
+
+      if (broadcastEnabled) {
+        const activeRelay = getRelayBaseUrl();
+        const code = makeRoomCode();
+        const shareUrl = `${window.location.origin}${window.location.pathname}?watch=${code}` +
+          (activeRelay !== DEFAULT_RELAY_URL ? `&relay=${encodeURIComponent(activeRelay)}` : '');
+        const wsUrl = toWsUrl(activeRelay, `/api/room/${code}?role=host&name=Viceroy&seed=${seed}&public=1`);
+        hostWs = new WebSocket(wsUrl);
+        let viewerCount = 0;
+        const updateHostBadge = () => showStreamBadge(`LIVE · ${code} · ${viewerCount} watching`, { copyUrl: shareUrl });
+
+        hostWs.addEventListener('open', () => {
+          updateHostBadge();
+          if (autoSlot !== null && savedGames.has(`COLONY0${autoSlot}.SAV`)) {
+            sendCheckpoint(autoSlot, savedGames.get(`COLONY0${autoSlot}.SAV`));
+          }
+          pingTimer = setInterval(() => {
+            if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+              hostWs.send(JSON.stringify({ t: 'ping' }));
+            }
+          }, 25000);
+        });
+        hostWs.addEventListener('message', (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.t === 'viewers' || msg.t === 'hosted' || msg.t === 'pong') {
+              viewerCount = Number(msg.count ?? msg.viewers ?? viewerCount);
+              updateHostBadge();
+            }
+          } catch (_) {}
+        });
+
+        window.__colOnInput = (tok) => {
+          seq++;
+          if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+            hostWs.send(JSON.stringify({ t: 'in', seq, tok }));
+          }
+        };
+        window.__colOnMeta = (year, turn, colonies, pop) => {
+          latestMeta = { year, turn, colonies, pop };
+          if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+            hostWs.send(JSON.stringify({ t: 'meta', year, turn, colonies, pop }));
+          }
+        };
+        mod.ccall('native39_set_broadcast', null, ['number'], [1]);
+      }
+
+      flushAndStopSaves = startSaveSync(mod, broadcastEnabled ? sendCheckpoint : null);
 
       $('uploadGate').classList.add('hidden');
       $('gameShell').classList.remove('hidden');
       canvas.focus({ preventScroll: true });
 
-      const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1'];
-      const autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
+      const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(seed)];
       if (autoSlot !== null) {
         args.push('--key-delay', '15', '--keys', buildAutoLoadKeys(autoSlot));
       }
@@ -366,6 +559,121 @@
       $('btnPlayNative').disabled = false;
       setTip('Launch failed: ' + (err && err.message ? err.message : String(err)), true);
     }
+  }
+
+  /* ── Watch a Live Game (Spectator Mode) ──────────────────────────────── */
+  async function watchLiveRoom(rawCode) {
+    if (!hasFullGameFolder()) {
+      pendingWatchCode = rawCode;
+      setTip(`Upload your 1994 Colonization files first to watch room ${rawCode}.`, true);
+      return;
+    }
+    const relay = getRelayBaseUrl();
+    if (!relay) {
+      setTip('No relay URL configured. Click the eye icon to set one.', true);
+      return;
+    }
+    const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (!code) return;
+
+    setTip(`Connecting to room ${code}...`);
+    $('btnPlayNative').disabled = true;
+
+    const wsUrl = toWsUrl(relay, `/api/room/${code}?role=spectator`);
+    const ws = new WebSocket(wsUrl);
+    let mod = null;
+    const queuedTokens = [];
+    let booted = false;
+
+    const leave = () => {
+      try { ws.close(); } catch (_) {}
+      window.location.href = window.location.pathname;
+    };
+
+    ws.addEventListener('error', () => {
+      if (!booted) {
+        $('btnPlayNative').disabled = false;
+        setTip(`Could not connect to relay for room ${code}.`, true);
+      }
+    });
+
+    ws.addEventListener('message', async (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+
+      if (msg.t === 'error') {
+        $('btnPlayNative').disabled = false;
+        setTip(msg.message || `Room ${code} is not live.`, true);
+        return;
+      }
+
+      if (msg.t === 'init' && !booted) {
+        booted = true;
+        const hostName = msg.hostName || 'Viceroy';
+        let viewers = Number(msg.viewers || 1);
+        showStreamBadge(`WATCHING · ${hostName} · ${viewers} watching`, { showLeave: true, onLeave: leave });
+
+        try {
+          const canvas = $('canvas');
+          mod = await window.CreateColonizeNative39({
+            canvas,
+            noInitialRun: true,
+            locateFile: (p) => 'dist/' + p + '?v=' + BUILD_VER,
+            onExit: leave,
+            print: (txt) => console.log('[native39-spec]', txt),
+            printErr: (txt) => console.warn('[native39-spec]', txt)
+          });
+
+          try { mod.FS.mkdir('/game'); } catch (_) {}
+          for (const [name, data] of uploadedFiles.entries()) {
+            mod.FS.writeFile('/game/' + name, data);
+          }
+
+          const initKeys = [];
+          if (msg.ckpt && msg.ckpt.b64) {
+            const slot = Number(msg.ckpt.slot ?? 8);
+            mod.FS.writeFile(`/game/COLONY0${slot}.SAV`, base64ToBytes(msg.ckpt.b64));
+            initKeys.push(...buildAutoLoadKeys(slot).split(','));
+          }
+          if (Array.isArray(msg.inputs)) {
+            for (const item of msg.inputs) {
+              if (item && item.tok) initKeys.push(item.tok);
+            }
+          }
+          while (queuedTokens.length) initKeys.push(queuedTokens.shift());
+
+          mod.ccall('native39_set_spectator', null, ['number'], [1]);
+
+          $('uploadGate').classList.add('hidden');
+          $('gameShell').classList.remove('hidden');
+
+          const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(msg.seed || 1)];
+          if (initKeys.length) {
+            args.push('--key-delay', '15', '--keys', initKeys.join(','));
+          }
+          mod.callMain(args);
+        } catch (err) {
+          if (err && err.name === 'ExitStatus') { leave(); return; }
+          $('gameShell').classList.add('hidden');
+          $('uploadGate').classList.remove('hidden');
+          $('btnPlayNative').disabled = false;
+          setTip('Spectator launch failed: ' + (err && err.message ? err.message : String(err)), true);
+        }
+        return;
+      }
+
+      if (msg.t === 'in' && msg.tok) {
+        if (mod) {
+          mod.ccall('native39_inject_token', null, ['string'], [msg.tok]);
+        } else {
+          queuedTokens.push(msg.tok);
+        }
+      } else if (msg.t === 'viewers') {
+        showStreamBadge(`WATCHING · ${code} · ${Number(msg.count || 1)} watching`, { showLeave: true, onLeave: leave });
+      } else if (msg.t === 'ended') {
+        showStreamBadge(`Stream ended (${code})`, { showLeave: true, onLeave: leave });
+      }
+    });
   }
 
   async function downloadPatchedExe() {
@@ -422,6 +730,29 @@
 
     $('btnPlayNative').addEventListener('click', launchNative39);
     $('btnDownloadDos').addEventListener('click', downloadPatchedExe);
+    $('btnBroadcast').addEventListener('click', () => {
+      broadcastEnabled = !broadcastEnabled;
+      $('btnBroadcast').classList.toggle('active', broadcastEnabled);
+      $('playBtnLabel').textContent = broadcastEnabled ? 'Go Live' : 'Play';
+      setTip(broadcastEnabled
+        ? 'Broadcast armed — click Go Live to get a shareable spectator link.'
+        : defaultTip);
+    });
+    $('btnWatchCode').addEventListener('click', () => {
+      const currentRelay = getRelayBaseUrl();
+      if (!currentRelay) {
+        const r = window.prompt('Enter your Cloudflare Worker relay URL (e.g. https://colonize-relay.yourname.workers.dev):', '');
+        if (!r) return;
+        try { localStorage.setItem('colonize_relay_url', r.trim().replace(/\/+$/, '')); } catch (_) {}
+        refreshLobby();
+      }
+      const code = window.prompt('Enter a 6-character room code to spectate (leave blank to refresh live lobby):', '');
+      if (code && code.trim()) {
+        watchLiveRoom(code.trim());
+      } else {
+        refreshLobby();
+      }
+    });
 
     // Keep #canvas focused on any click/tab-return while game is active
     const refocus = () => {
@@ -450,6 +781,16 @@
     // Restore cached files from IndexedDB on load
     const restored = await loadFilesFromCache();
     refreshAssetStatus(restored);
+
+    refreshLobby();
+    setInterval(() => {
+      if (!$('uploadGate').classList.contains('hidden')) refreshLobby();
+    }, 15000);
+
+    const watchParam = new URLSearchParams(window.location.search).get('watch');
+    if (watchParam && watchParam.trim()) {
+      watchLiveRoom(watchParam.trim());
+    }
   }
 
   window.addEventListener('DOMContentLoaded', initUI);

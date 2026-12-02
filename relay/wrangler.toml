@@ -1,0 +1,13 @@
+name = "colonize-relay"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "LOBBY", class_name = "LobbyDO" },
+  { name = "ROOMS", class_name = "RoomDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LobbyDO", "RoomDO"]
