@@ -733,7 +733,7 @@ void sort_route_cargo(int16_t count, int16_t *scores, uint8_t *slots) {
 /* Faithful seg003.c:265 init_colony_state_full() — refreshes tile bonus cache,
  * worker grid, unassigned workers, unit census, and full AI/colony resource plan
  * using REAL seg002.c routines! */
-extern void clear_colony_entity_grid(void);
+extern int16_t clear_colony_entity_grid(void);
 extern void reassign_unassigned_workers(void);
 int16_t init_colony_state_full(void) {
   build_tile_bonus_cache();
@@ -1097,7 +1097,7 @@ int16_t founding_name_dialog(uint8_t *a, uint8_t *b, uint8_t *c, int16_t d) {
   return 0;
 }
 int16_t get_cursor_position(int16_t *x, int16_t *y) { if (x) *x = 0; if (y) *y = 0; return 0; }
-uint32_t get_timer_count_indirect(void) { static uint32_t t = 0; t += 16U; return t; }
+uint32_t get_timer_count_indirect(void) { return 0; }
 int16_t init_display_and_redraw(void) { return 0; }
 int16_t keyboard_buffer_has_key(void) { return 0; }
 void notify_flag_mirror(uint16_t c, int16_t a, int16_t b, int16_t m) { (void)c; (void)a; (void)b; (void)m; }
@@ -1555,14 +1555,6 @@ void tr_reset(void) {
   tr_live_snap = tr_base_snap;
   tr_bind_live_snap();
   tr_reset_spies();
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
-  {
-    extern int8_t col_patch_unit_route[300];
-    int k;
-    ovl18_reset_ext_routes();
-    for (k = 0; k < 300; ++k) col_patch_unit_route[k] = -1;
-  }
-#endif
 }
 
 void tr_set_active_nation(uint8_t nation) {
@@ -1750,14 +1742,11 @@ int16_t tr_unit_total_all_cargo(int16_t unit_idx) {
 
 int16_t tr_create_route(const char *name, uint8_t transport_type) {
   int16_t idx = (int16_t)trade_route_count;
-  struct Ovl18TradeRouteRecord *rec;
   if (idx >= TR_MAX_ROUTES) return -1;
-  select_trade_route_record(idx);
-  rec = (struct Ovl18TradeRouteRecord *)(void *)dos_make_far_ptr(CASM_DS_U16(0x9E16), CASM_DS_U16(0x9E14));
-  tr_zero(rec, sizeof(*rec));
-  tr_copy_cstr(rec->name, name, sizeof(rec->name));
-  rec->transport_type = transport_type;
-  rec->stop_count = 0;
+  tr_zero(&ovl18_trade_routes[idx], sizeof(ovl18_trade_routes[idx]));
+  tr_copy_cstr(ovl18_trade_routes[idx].name, name, sizeof(ovl18_trade_routes[idx].name));
+  ovl18_trade_routes[idx].transport_type = transport_type;
+  ovl18_trade_routes[idx].stop_count = 0;
   ++trade_route_count;
   select_trade_route_record(idx);
   tr_sync_route_ptrs();
@@ -1779,15 +1768,6 @@ int16_t tr_add_stop(int16_t route_idx, int16_t colony_dest,
   ovl18_selected_stop = (struct Ovl18TradeRouteStop *)(void *)dos_make_far_ptr(CASM_DS_U16(0x9E1A), CASM_DS_U16(0x9E18));
   set_stop_colony(colony_dest);
   set_stop_cargo_count(0, (int16_t)n_unloads);
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
-  for (i = 0; i < n_unloads && i < 16; ++i) {
-    ovl18_set_stop_cargo_ext(0, (int16_t)i, unloads[i]);
-  }
-  set_stop_cargo_count(1, (int16_t)n_loads);
-  for (i = 0; i < n_loads && i < 16; ++i) {
-    ovl18_set_stop_cargo_ext(1, (int16_t)i, loads[i]);
-  }
-#else
   for (i = 0; i < n_unloads && i < 6; ++i) {
     set_stop_cargo_type((int16_t)i, unloads[i]);
   }
@@ -1795,7 +1775,6 @@ int16_t tr_add_stop(int16_t route_idx, int16_t colony_dest,
   for (i = 0; i < n_loads && i < 6; ++i) {
     set_stop_cargo_type((int16_t)(i + 6), loads[i]);
   }
-#endif
   ++ovl18_selected_route->stop_count;
   tr_sync_route_ptrs();
   return stop_idx;
@@ -1812,19 +1791,13 @@ int16_t tr_get_route_count(void) {
 }
 
 int16_t tr_get_route_stop_count(int16_t route_idx) {
-  struct Ovl18TradeRouteRecord *rec;
   if (route_idx < 0 || route_idx >= TR_MAX_ROUTES) return -1;
-  select_trade_route_record(route_idx);
-  rec = (struct Ovl18TradeRouteRecord *)(void *)dos_make_far_ptr(CASM_DS_U16(0x9E16), CASM_DS_U16(0x9E14));
-  return rec ? (int16_t)rec->stop_count : -1;
+  return (int16_t)ovl18_trade_routes[route_idx].stop_count;
 }
 
 int16_t tr_get_route_stop_dest(int16_t route_idx, int16_t stop_idx) {
-  struct Ovl18TradeRouteRecord *rec;
   if (route_idx < 0 || route_idx >= TR_MAX_ROUTES || stop_idx < 0 || stop_idx >= 4) return -1;
-  select_trade_route_record(route_idx);
-  rec = (struct Ovl18TradeRouteRecord *)(void *)dos_make_far_ptr(CASM_DS_U16(0x9E16), CASM_DS_U16(0x9E14));
-  return rec ? rec->stops[stop_idx].colony_index : -1;
+  return ovl18_trade_routes[route_idx].stops[stop_idx].colony_index;
 }
 
 int tr_run_unit_until_stop_changes(int16_t unit_idx, int max_steps) {

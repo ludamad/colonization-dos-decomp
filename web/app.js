@@ -1,217 +1,300 @@
-/* web/app.js — Boots the ACTUAL 1994 16-bit DOS Colonization (VICEROY.EXE) in
- * WebAssembly (DOSBox-WASM via js-dos v8) with client-side BPS patch sets.
+/* web/app.js — Thin Web-Native 320x200 VGA Canvas Host for Colonization C99 WASM.
+ * Mounts the user's 1994 Colonization assets into Emscripten's in-memory FS,
+ * loads the selected C99 WASM build (Vanilla / Bug Fixes / Full Automation),
+ * blits the 320x200 VGA framebuffer to <canvas>, and forwards input events.
  */
 (function () {
   'use strict';
 
-  const STOCK_SHA256 = 'a17ed64c27671e5e95236e54a7ddc85803a96ba822fbed05e1dad34d3917e2e3';
-  const PATCH_NOTES = {
-    null: 'Original 1994 VICEROY.EXE, 100/200/300 warehouses, zero patches.',
-    minimal: '8 bug fixes only (route deletion, domestic boycott, cargo overflow, zero-stop guard).',
-    full: 'Bug fixes, Colony Automation Menu (g), Auto-Wire Trade Routes (t), 200/400/600 warehouses.'
+  const PATCHES = {
+    null: {
+      name: 'Vanilla',
+      wasm: 'dist/colonize_null.js',
+      bps: null,
+      note: 'Original 1994 rules and limits. Unmodified stock behavior.'
+    },
+    minimal: {
+      name: 'Bug Fixes',
+      wasm: 'dist/colonize_minimal.js',
+      bps: 'patches/minimal.bps',
+      note: '8 verified 1994 bug fixes only. Zero balance or automation changes.'
+    },
+    full: {
+      name: 'Full Automation',
+      wasm: 'dist/colonize_full.js',
+      bps: 'patches/full.bps',
+      note: 'Bug fixes, Colony Automation Menu (g), Auto-Wire Trade Routes (t), 200/400/600 warehouses.'
+    }
   };
-  const PATCH_LABELS = { null: 'Vanilla 1994', minimal: 'Bug Fixes', full: 'Full Automation' };
 
-  const DOSBOX_CONF =
-    '[cpu]\n' +
-    'core=auto\n' +
-    'cputype=486\n' +
-    'cycles=fixed 40000\n\n' +
-    '[mixer]\n' +
-    'nosound=false\n\n' +
-    '[sblaster]\n' +
-    'sbtype=sb16\n' +
-    'sbbase=220\n' +
-    'irq=7\n' +
-    'dma=1\n\n' +
-    '[autoexec]\n' +
-    'mount c .\n' +
-    'c:\n' +
-    'VICEROY.EXE\n';
+  const REQUIRED_ASSETS = ['VICEROY.PAL', 'TERRAIN.SS', 'ICONS.SS'];
 
-  let gameFiles = [];       // [{ name: 'UPPER.EXT', data: Uint8Array }]
-  let viceroyBytes = null;  // Original VICEROY.EXE Uint8Array
   let selectedPatch = 'full';
-  let activeDosProps = null;
-  let activeBundleUrl = null;
+  let uploadedFiles = new Map(); // UPPERCASE_NAME -> Uint8Array
+  let stockExeBytes = null;
+  let wasmMod = null;
+  let rafId = null;
+  let lastTick = 0;
 
   const $ = (id) => document.getElementById(id);
+  const DEFAULT_TIP = 'Hover any hotkey above to see what it does, click a colony on the map, or press <b>g</b> for the Automation Menu.';
 
-  async function sha256Hex(bytes) {
-    const h = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  function setError(msg) {
+    $('gateMsg').textContent = msg || '';
   }
 
-  function stripCommonPrefix(entries) {
-    const parts = entries.map((e) => e.name.replace(/\\/g, '/').replace(/^\/+/, '').split('/'));
-    if (parts.length > 0 && parts.every((p) => p.length > 1 && p[0] === parts[0][0])) {
-      return entries.map((e, i) => ({ name: parts[i].slice(1).join('/'), data: e.data }));
-    }
-    return entries.map((e, i) => ({ name: parts[i].join('/'), data: e.data }));
+  function hasRequiredAssets() {
+    return REQUIRED_ASSETS.every((k) => uploadedFiles.has(k));
   }
 
-  async function loadEntries(entries) {
-    const cleaned = stripCommonPrefix(entries).filter((e) => e.name && !e.name.startsWith('__MACOSX') && !e.name.endsWith('.DS_Store'));
-    const exeEntry = cleaned.find((e) => e.name.toUpperCase() === 'VICEROY.EXE' || e.name.toUpperCase().endsWith('/VICEROY.EXE'));
-    if (!exeEntry) {
-      $('gateMsg').textContent = 'No VICEROY.EXE found in the selected files.';
-      return;
+  function updateGateButtons() {
+    $('btnPlayNative').disabled = !hasRequiredAssets();
+    $('btnDownloadDos').disabled = !stockExeBytes;
+  }
+
+  function baseNameUpper(path) {
+    const clean = path.replace(/\\/g, '/').split('/').pop() || '';
+    return clean.toUpperCase();
+  }
+
+  function ingestEntry(rawName, bytes) {
+    const up = baseNameUpper(rawName);
+    if (!up) return;
+    if (up === 'VICEROY.EXE') {
+      stockExeBytes = bytes;
     }
-
-    // Flatten to the directory containing VICEROY.EXE
-    const slash = exeEntry.name.lastIndexOf('/');
-    const baseDir = slash >= 0 ? exeEntry.name.slice(0, slash + 1) : '';
-    gameFiles = cleaned
-      .filter((e) => e.name.startsWith(baseDir))
-      .map((e) => ({ name: e.name.slice(baseDir.length), data: e.data }))
-      .filter((e) => e.name.length > 0);
-
-    viceroyBytes = exeEntry.data;
-    const hash = await sha256Hex(viceroyBytes);
-    const exactStock = (hash === STOCK_SHA256);
-    const hasAssets = gameFiles.length > 1;
-
-    $('dropzone').classList.add('loaded');
-    $('dropTitle').textContent = hasAssets
-      ? ('Loaded ' + gameFiles.length + ' Colonization DOS files')
-      : ('Loaded VICEROY.EXE (' + viceroyBytes.length.toLocaleString() + ' B)');
-    $('dropHint').textContent = exactStock
-      ? (hasAssets ? '1994 stock VICEROY.EXE verified — ready to boot DOS' : '1994 stock verified (upload full game folder/ZIP to play in browser)')
-      : ('VICEROY.EXE loaded (SHA-256 ' + hash.slice(0, 12) + ')');
-
-    $('btnPlayDos').disabled = !hasAssets;
-    $('btnDownloadDos').disabled = !exactStock && selectedPatch !== 'null';
-    $('gateMsg').textContent = (!exactStock && selectedPatch !== 'null')
-      ? 'Note: BPS patching requires stock 1994 VICEROY.EXE (494,910 B); Vanilla works with any copy.'
-      : '';
+    if (/\.(PAL|SS|PIK|FF|TXT|EXE)$/.test(up)) {
+      uploadedFiles.set(up, bytes);
+    }
   }
 
   async function handleFileList(fileList) {
-    const files = Array.from(fileList || []);
-    if (!files.length) return;
-    $('gateMsg').textContent = '';
+    setError('');
+    if (!fileList || !fileList.length) return;
+    uploadedFiles = new Map();
+    stockExeBytes = null;
 
+    const files = Array.from(fileList);
     if (files.length === 1 && files[0].name.toLowerCase().endsWith('.zip')) {
-      const zipBytes = new Uint8Array(await files[0].arrayBuffer());
-      const entries = await window.ColonizeZip.readZip(zipBytes);
-      await loadEntries(entries);
+      try {
+        const zipBytes = new Uint8Array(await files[0].arrayBuffer());
+        const entries = await window.ColonizeZip.readZip(zipBytes);
+        for (const e of entries) ingestEntry(e.name, e.data);
+      } catch (err) {
+        setError('Could not read ZIP: ' + err.message);
+        return;
+      }
+    } else {
+      for (const f of files) {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        ingestEntry(f.webkitRelativePath || f.name, buf);
+      }
+    }
+
+    const dz = $('dropzone');
+    if (hasRequiredAssets()) {
+      dz.classList.add('loaded');
+      $('dropTitle').textContent = `Loaded ${uploadedFiles.size} Colonization asset files`;
+      $('dropHint').textContent = stockExeBytes
+        ? 'Ready for Native WebAssembly & DOS EXE patching.'
+        : 'Ready for Native WebAssembly (drop VICEROY.EXE to also enable DOS EXE download).';
+    } else if (stockExeBytes) {
+      dz.classList.add('loaded');
+      $('dropTitle').textContent = `Loaded VICEROY.EXE (${stockExeBytes.length.toLocaleString()} bytes)`;
+      $('dropHint').textContent = 'Ready to download patched DOS EXE. Upload the full game folder/ZIP to play in WebAssembly.';
+    } else {
+      dz.classList.remove('loaded');
+      setError('Missing Colonization assets (need VICEROY.PAL, TERRAIN.SS, ICONS.SS).');
+    }
+    updateGateButtons();
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src + '?v=' + Date.now();
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('Failed to load ' + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  function blitCanvas() {
+    if (!wasmMod) return;
+    const ptr = wasmMod._web_get_rgba_ptr();
+    const canvas = $('vgaCanvas');
+    const ctx = canvas.getContext('2d');
+    const view = new Uint8ClampedArray(wasmMod.HEAPU8.buffer, ptr, 320 * 200 * 4);
+    const img = new ImageData(view, 320, 200);
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function startRenderLoop() {
+    if (rafId) cancelAnimationFrame(rafId);
+    lastTick = performance.now();
+    const frame = (now) => {
+      if (!wasmMod) return;
+      if (now - lastTick >= 66) { // ~15 Hz authentic cursor blink / tick
+        wasmMod._web_tick();
+        blitCanvas();
+        lastTick = now;
+      }
+      rafId = requestAnimationFrame(frame);
+    };
+    rafId = requestAnimationFrame(frame);
+  }
+
+  async function launchNativeWasm() {
+    if (!hasRequiredAssets()) {
+      setError('Please upload your Colonization game folder or ZIP first.');
       return;
     }
+    const cfg = PATCHES[selectedPatch];
+    setError('Loading Web-Native C99 engine...');
 
-    const entries = [];
-    for (const f of files) {
-      const rel = f.webkitRelativePath || f.name;
-      entries.push({ name: rel, data: new Uint8Array(await f.arrayBuffer()) });
-    }
-    await loadEntries(entries);
-  }
-
-  async function getPatchedViceroyBytes() {
-    if (!viceroyBytes) throw new Error('No VICEROY.EXE loaded');
-    if (selectedPatch === 'null') return viceroyBytes;
-    const resp = await fetch('patches/' + selectedPatch + '.bps');
-    if (!resp.ok) throw new Error('Could not load patches/' + selectedPatch + '.bps');
-    const bpsBytes = new Uint8Array(await resp.arrayBuffer());
-    return window.ColonizeBPS.applyBPS(viceroyBytes, bpsBytes);
-  }
-
-  async function bootDosInBrowser() {
-    if (!viceroyBytes || gameFiles.length < 2) return;
-    $('gateMsg').textContent = 'Patching VICEROY.EXE and booting 16-bit DOS...';
     try {
-      const patchedExe = await getPatchedViceroyBytes();
-      const enc = new TextEncoder();
-      const bundleEntries = [
-        { name: '.jsdos/dosbox.conf', data: enc.encode(DOSBOX_CONF) }
-      ];
-      for (const f of gameFiles) {
-        if (f.name.toUpperCase() === 'VICEROY.EXE') {
-          bundleEntries.push({ name: 'VICEROY.EXE', data: patchedExe });
-        } else {
-          bundleEntries.push(f);
-        }
+      await loadScriptOnce(cfg.wasm);
+      const factory = window.CreateColonizeModule;
+      if (!factory) throw new Error('WASM module factory not found');
+
+      wasmMod = await factory({
+        locateFile: (p) => 'dist/' + p
+      });
+
+      try { wasmMod.FS.mkdir('/game'); } catch (_) {}
+      for (const [name, data] of uploadedFiles.entries()) {
+        wasmMod.FS.writeFile('/game/' + name, data);
       }
 
-      const zipBytes = window.ColonizeZip.buildZip(bundleEntries);
-      if (activeBundleUrl) URL.revokeObjectURL(activeBundleUrl);
-      activeBundleUrl = URL.createObjectURL(new Blob([zipBytes], { type: 'application/zip' }));
+      const rc = wasmMod.ccall('web_init', 'number', ['string'], ['/game']);
+      if (rc !== 0) {
+        throw new Error('Native engine failed to load assets (rc=' + rc + ')');
+      }
 
+      setError('');
+      $('activePatchLabel').textContent = cfg.name;
       $('uploadGate').classList.add('hidden');
-      $('dosShell').classList.remove('hidden');
-      $('activePatchLabel').textContent = PATCH_LABELS[selectedPatch] || selectedPatch;
-      $('hotkeyBar').classList.toggle('hidden', selectedPatch !== 'full');
-      $('tipRibbon').classList.toggle('hidden', selectedPatch !== 'full');
-
-      const stage = $('dosContainer');
-      stage.innerHTML = '';
-      activeDosProps = window.Dos(stage, {
-        url: activeBundleUrl,
-        autoStart: true,
-        kiosk: true,
-        noCloud: true,
-        theme: 'dark'
-      });
+      $('gameShell').classList.remove('hidden');
+      blitCanvas();
+      startRenderLoop();
+      $('vgaCanvas').focus();
     } catch (err) {
-      $('gateMsg').textContent = err.message;
+      setError('Launch failed: ' + err.message);
     }
   }
 
   async function downloadPatchedExe() {
+    if (!stockExeBytes) return;
+    const cfg = PATCHES[selectedPatch];
     try {
-      const patched = await getPatchedViceroyBytes();
+      let outBytes = stockExeBytes;
+      if (cfg.bps) {
+        const resp = await fetch(cfg.bps);
+        if (!resp.ok) throw new Error('Failed to fetch ' + cfg.bps);
+        const patchBytes = new Uint8Array(await resp.arrayBuffer());
+        outBytes = window.ColonizeBPS.applyBPS(stockExeBytes, patchBytes);
+      }
+      const blob = new Blob([outBytes], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([patched], { type: 'application/octet-stream' }));
-      a.download = 'VICEROY_' + selectedPatch + '.EXE';
+      a.href = url;
+      a.download = selectedPatch === 'null' ? 'VICEROY_VANILLA.EXE' : `VICEROY_${selectedPatch.toUpperCase()}.EXE`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err) {
-      $('gateMsg').textContent = err.message;
+      setError('Patch error: ' + err.message);
     }
   }
 
-  function updatePatchSelection(patch) {
-    selectedPatch = patch;
-    document.querySelectorAll('#patchGrid .seg-btn').forEach((b) => {
-      b.classList.toggle('selected', b.dataset.patch === patch);
+  function canvasCoords(ev) {
+    const canvas = $('vgaCanvas');
+    const r = canvas.getBoundingClientRect();
+    const x = Math.floor(((ev.clientX - r.left) / r.width) * 320);
+    const y = Math.floor(((ev.clientY - r.top) / r.height) * 200);
+    return { x: Math.max(0, Math.min(319, x)), y: Math.max(0, Math.min(199, y)) };
+  }
+
+  function initUI() {
+    // Patch selector
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedPatch = btn.dataset.patch;
+        document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('selected', b === btn));
+        $('patchNote').textContent = PATCHES[selectedPatch].note;
+      });
     });
-    $('patchNote').textContent = PATCH_NOTES[patch] || '';
-    if (viceroyBytes) $('btnDownloadDos').disabled = false;
+
+    // File & folder pickers
+    $('btnPickFolder').addEventListener('click', () => $('folderInput').click());
+    $('btnPickFile').addEventListener('click', () => $('fileInput').click());
+    $('folderInput').addEventListener('change', (e) => handleFileList(e.target.files));
+    $('fileInput').addEventListener('change', (e) => handleFileList(e.target.files));
+
+    // Drag & drop
+    const dz = $('dropzone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      handleFileList(e.dataTransfer.files);
+    });
+
+    $('btnPlayNative').addEventListener('click', launchNativeWasm);
+    $('btnDownloadDos').addEventListener('click', downloadPatchedExe);
+    $('btnDownloadDosLive').addEventListener('click', downloadPatchedExe);
+    $('btnBackToGate').addEventListener('click', () => {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      wasmMod = null;
+      $('gameShell').classList.add('hidden');
+      $('uploadGate').classList.remove('hidden');
+    });
+
+    // Canvas mouse + keyboard
+    const canvas = $('vgaCanvas');
+    canvas.addEventListener('mousemove', (ev) => {
+      if (!wasmMod) return;
+      const p = canvasCoords(ev);
+      wasmMod._web_mouse_move(p.x, p.y);
+      blitCanvas();
+    });
+    canvas.addEventListener('mousedown', (ev) => {
+      if (!wasmMod) return;
+      canvas.focus();
+      const p = canvasCoords(ev);
+      wasmMod._web_mouse_down(p.x, p.y, ev.button);
+      blitCanvas();
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (!wasmMod || $('gameShell').classList.contains('hidden')) return;
+      let code = 0;
+      if (ev.key === 'Escape') code = 27;
+      else if (ev.key === 'Enter') code = 13;
+      else if (ev.key === ' ') code = 32;
+      else if (ev.key === 'ArrowLeft') code = 37;
+      else if (ev.key === 'ArrowUp') code = 38;
+      else if (ev.key === 'ArrowRight') code = 39;
+      else if (ev.key === 'ArrowDown') code = 40;
+      else if (ev.key.length === 1) code = ev.key.charCodeAt(0);
+      if (code) {
+        ev.preventDefault();
+        wasmMod._web_key_down(code);
+        blitCanvas();
+      }
+    });
+
+    // Hover tooltips + clickable hotkeys on top bar
+    const ribbon = $('tipRibbon');
+    document.querySelectorAll('#hotkeyBar .hk').forEach((el) => {
+      el.addEventListener('mouseenter', () => { ribbon.textContent = el.dataset.tip; });
+      el.addEventListener('mouseleave', () => { ribbon.innerHTML = DEFAULT_TIP; });
+      el.addEventListener('click', () => {
+        if (!wasmMod || !el.dataset.key) return;
+        wasmMod._web_key_down(el.dataset.key.charCodeAt(0));
+        blitCanvas();
+      });
+    });
   }
 
-  // Events
-  $('btnPickFolder').onclick = () => $('folderInput').click();
-  $('btnPickFile').onclick = () => $('fileInput').click();
-  $('folderInput').onchange = (e) => handleFileList(e.target.files);
-  $('fileInput').onchange = (e) => handleFileList(e.target.files);
-
-  $('dropzone').ondragover = (e) => { e.preventDefault(); $('dropzone').classList.add('dragover'); };
-  $('dropzone').ondragleave = () => $('dropzone').classList.remove('dragover');
-  $('dropzone').ondrop = (e) => {
-    e.preventDefault();
-    $('dropzone').classList.remove('dragover');
-    handleFileList(e.dataTransfer.files);
-  };
-
-  document.querySelectorAll('#patchGrid .seg-btn').forEach((btn) => {
-    btn.onclick = () => updatePatchSelection(btn.dataset.patch);
-  });
-
-  $('btnPlayDos').onclick = bootDosInBrowser;
-  $('btnDownloadDos').onclick = downloadPatchedExe;
-  $('btnDownloadDosLive').onclick = downloadPatchedExe;
-
-  $('btnBackToGate').onclick = () => {
-    if (activeDosProps && activeDosProps.stop) {
-      try { activeDosProps.stop(); } catch (_) {}
-    }
-    $('dosContainer').innerHTML = '';
-    $('dosShell').classList.add('hidden');
-    $('uploadGate').classList.remove('hidden');
-    $('gateMsg').textContent = '';
-  };
-
-  document.querySelectorAll('#hotkeyBar .hk').forEach((el) => {
-    el.onmouseenter = () => {
-      if (el.dataset.tip) $('tipRibbon').textContent = el.dataset.tip;
-    };
-  });
+  window.addEventListener('DOMContentLoaded', initUI);
 })();

@@ -3,72 +3,77 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Colonization</title>
-  <link rel="stylesheet" href="https://v8.js-dos.com/latest/js-dos.css" />
+  <title>Colonization — Web-Native C99</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <!-- Launcher Gate -->
-  <section id="uploadGate" class="gate wood-panel">
-    <h1>Colonization</h1>
-    <div class="sub">1994 DOS &bull; WebAssembly</div>
+  <main id="uploadGate" class="gate-wrap">
+    <section class="gate wood-panel">
+      <header class="gate-head">
+        <div class="kicker">1994 Decomp &bull; Web-Native C99</div>
+        <h1>Colonization</h1>
+      </header>
 
-    <div id="dropzone" class="dropzone">
-      <strong id="dropTitle">Upload Colonization DOS Folder, ZIP, or VICEROY.EXE</strong>
-      <small id="dropHint">Drop a folder/ZIP to play in DOS WebAssembly, or VICEROY.EXE alone to patch</small>
-      <div class="pick-links">
-        <button type="button" id="btnPickFolder">Choose Game Folder</button>
-        <button type="button" id="btnPickFile">Choose ZIP / VICEROY.EXE</button>
+      <div id="dropzone" class="dropzone">
+        <strong id="dropTitle">Upload Colonization Game Folder or ZIP</strong>
+        <small id="dropHint">Drop your 1994 Colonization folder/ZIP to play natively in WebAssembly, or VICEROY.EXE alone to patch</small>
+        <div class="pick-links">
+          <button type="button" id="btnPickFolder" class="col-btn pick-btn">Choose Game Folder</button>
+          <button type="button" id="btnPickFile" class="col-btn pick-btn">Choose ZIP / VICEROY.EXE</button>
+        </div>
+        <input id="folderInput" type="file" webkitdirectory multiple class="hidden" />
+        <input id="fileInput" type="file" accept=".zip,.exe,.EXE" class="hidden" />
       </div>
-      <input id="folderInput" type="file" webkitdirectory multiple class="hidden" />
-      <input id="fileInput" type="file" accept=".zip,.exe,.EXE" class="hidden" />
-    </div>
 
-    <div class="seg-label">Patch Set</div>
-    <div class="seg-control" id="patchGrid">
-      <button type="button" class="seg-btn" data-patch="null">Vanilla</button>
-      <button type="button" class="seg-btn" data-patch="minimal">Bug Fixes</button>
-      <button type="button" class="seg-btn selected" data-patch="full">Full Automation</button>
-    </div>
-    <div id="patchNote" class="patch-note">Bug fixes, Colony Automation Menu (g), Auto-Wire Trade Routes (t), 200/400/600 warehouses.</div>
+      <div class="seg-label">Patch Set</div>
+      <div class="seg-control" id="patchGrid">
+        <button type="button" class="seg-btn" data-patch="null">Vanilla</button>
+        <button type="button" class="seg-btn" data-patch="minimal">Bug Fixes</button>
+        <button type="button" class="seg-btn selected" data-patch="full">Full Automation</button>
+      </div>
+      <div id="patchNote" class="patch-note">Bug fixes, Colony Automation Menu (g), Auto-Wire Trade Routes (t), 200/400/600 warehouses.</div>
 
-    <div class="actions">
-      <button id="btnPlayDos" class="primary" disabled>Play in Browser</button>
-      <button id="btnDownloadDos" disabled>Download DOS EXE</button>
-    </div>
-    <div id="gateMsg" class="gate-err"></div>
-  </section>
+      <div class="actions">
+        <button type="button" id="btnPlayNative" class="col-btn primary" disabled>Play Native WASM</button>
+        <button type="button" id="btnDownloadDos" class="col-btn" disabled>Download DOS EXE</button>
+      </div>
+      <div id="gateMsg" class="gate-err"></div>
+    </section>
+  </main>
 
-  <!-- Real 16-bit DOS Colonization running in WebAssembly (DOSBox-WASM) -->
-  <section id="dosShell" class="dos-shell hidden">
+  <!-- Web-Native C99 320x200 VGA Stage -->
+  <section id="gameShell" class="game-shell hidden">
     <div class="topbar">
       <div class="topbar-left">
         <strong class="brand">COLONIZATION</strong>
         <span id="activePatchLabel" class="stat">Full Automation</span>
       </div>
       <div class="topbar-keys" id="hotkeyBar">
-        <span class="hk" data-tip="Open the native 10-item Colony Automation Menu inside any Colony Screen (or click the top-bar badge)."><b>g</b> Menu</span>
-        <span class="hk" data-tip="Toggle all colony automation flags on/off for the current colony."><b>a</b> All</span>
-        <span class="hk" data-tip="Auto-Build Queue: automatically starts the next infrastructure building when one finishes."><b>q</b> Build</span>
-        <span class="hk" data-tip="Auto-Assign Workers: moves misassigned specialists into matching buildings for 2x output."><b>w</b> Workers</span>
-        <span class="hk" data-tip="Spoilage Guard: shifts overflowing raw-material harvesters to Town Hall (Liberty Bells)."><b>s</b> Spoil</span>
-        <span class="hk" data-tip="Factory Reserve: keeps 100 raw materials before Custom House exports so factories stay supplied."><b>r</b> Reserve</span>
-        <span class="hk" data-tip="Cycle colony logistics role: MAN -> FEED -> HUB -> PORT."><b>h</b> Role</span>
-        <span class="hk" data-tip="Optimize Workers Now: immediately reassign specialists on the current turn."><b>o</b> Optimize</span>
-        <span class="hk" data-tip="Apply Policy to All Colonies: copies B/W/S/R flags across your empire (keeps roles)."><b>k</b> Sync All</span>
-        <span class="hk" data-tip="Auto-Wire Trade Routes: creates missing Feeder->Hub->Port->Europe routes and assigns idle transports."><b>t</b> Auto-Wire</span>
+        <span class="hk" data-key="g" data-tip="Open the native 10-item Colony Automation Menu inside any Colony Screen (or click the top-bar badge)."><b>g</b> Menu</span>
+        <span class="hk" data-key="a" data-tip="Toggle all colony automation flags (B/W/S/R) on or off for the current colony."><b>a</b> All</span>
+        <span class="hk" data-key="q" data-tip="Auto-Build Queue: automatically starts the next infrastructure building when one finishes."><b>q</b> Build</span>
+        <span class="hk" data-key="w" data-tip="Auto-Assign Workers: moves misassigned specialists into matching buildings for 2x output."><b>w</b> Workers</span>
+        <span class="hk" data-key="s" data-tip="Spoilage Guard: shifts overflowing raw-material harvesters to Town Hall (Liberty Bells)."><b>s</b> Spoil</span>
+        <span class="hk" data-key="r" data-tip="Factory Reserve: keeps 100 raw materials before Custom House exports so factories stay supplied."><b>r</b> Reserve</span>
+        <span class="hk" data-key="h" data-tip="Cycle colony logistics role: MAN -> FEED -> HUB -> PORT."><b>h</b> Role</span>
+        <span class="hk" data-key="o" data-tip="Optimize Workers Now: immediately reassign specialists on the current turn."><b>o</b> Optimize</span>
+        <span class="hk" data-key="k" data-tip="Apply Policy to All Colonies: copies B/W/S/R flags across your empire (keeps roles)."><b>k</b> Sync All</span>
+        <span class="hk" data-key="t" data-tip="Auto-Wire Trade Routes: creates missing Feeder->Hub->Port->Europe routes and assigns idle transports."><b>t</b> Auto-Wire</span>
       </div>
       <div class="topbar-right">
-        <button id="btnDownloadDosLive">Download EXE</button>
-        <button id="btnBackToGate">Patch Set</button>
+        <button type="button" id="btnDownloadDosLive" class="col-btn sm">Download EXE</button>
+        <button type="button" id="btnBackToGate" class="col-btn sm">Patch Set</button>
       </div>
     </div>
 
-    <div id="tipRibbon" class="tip-ribbon">In Colony Screen: hover any hotkey above to see what it does, or press <b>g</b> for the native Automation Menu.</div>
-    <div id="dosContainer" class="dos-stage"></div>
+    <div id="tipRibbon" class="tip-ribbon">Hover any hotkey above to see what it does, click a colony on the map, or press <b>g</b> for the Automation Menu.</div>
+
+    <div class="vga-stage">
+      <canvas id="vgaCanvas" width="320" height="200" tabindex="0"></canvas>
+    </div>
   </section>
 
-  <script src="https://v8.js-dos.com/latest/js-dos.js"></script>
   <script src="bps.js"></script>
   <script src="zip.js"></script>
   <script src="app.js"></script>
