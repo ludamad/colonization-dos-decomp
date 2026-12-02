@@ -201,13 +201,23 @@ int n39_colony_at(int x, int y, int nation) {
 
 int n39_find_primary_colony(int nation, int *out_cx, int *out_cy) {
     int count = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Eu);
-    int i, best = -1, best_pop = -1;
+    int ucount = (int)rd16(g_dos_ds + DS_HEAD_BASE + 0x2Cu);
+    int i, best = -1, best_sc = -1;
     if (count > 50) count = 50;
+    if (ucount > 300) ucount = 300;
     for (i = 0; i < count; ++i) {
         const uint8_t *c = g_dos_ds + DS_COLONIES_BASE + (uint32_t)i * COLONY_STRIDE;
         if ((int8_t)c[0x1F] > 0 && (int)c[0x1A] == nation) {
-            if ((int8_t)c[0x1F] > best_pop) {
-                best_pop = (int8_t)c[0x1F];
+            int pop = (int)(int8_t)c[0x1F];
+            int mil_here = 0, u;
+            for (u = 0; u < ucount; ++u) {
+                const uint8_t *uu = g_dos_ds + DS_UNITS_BASE + (uint32_t)u * UNIT_STRIDE;
+                if ((int)(uu[3] & 0x0Fu) == nation && (int)uu[0] == (int)c[0x00] && (int)uu[1] == (int)c[0x01] &&
+                    n39_is_military_type(uu[2])) mil_here++;
+            }
+            int sc = pop * 2 + mil_here * 3 + ((c[0x84u] & 0x06u) ? 10 : 0);
+            if (sc > best_sc) {
+                best_sc = sc;
                 best = i;
                 if (out_cx) *out_cx = (int)c[0x00];
                 if (out_cy) *out_cy = (int)c[0x01];
@@ -1331,25 +1341,31 @@ int native39_autoplay_decide_event(
             int lumber_stock = rd16s(c + 0x9Au + 5u * 2u);
             int target_th, target_carp;
             /* Phase-2 Endgame Wake-Up: once ALL King REF reserves have landed (ref_res==0) and
-             * we have >=6 defenders (or Foreign Intervention fired!), wake fortified Soldiers,
-             * Dragoons, AND Artillery beyond 3 core defenders so they finish off the REF & KCol! */
+             * Foreign Intervention fired (Int==1) OR remaining REF <= mil_cnt + 12, wake fortified
+             * units beyond 4 core defenders so they finish off the remaining REF! */
             if (indep_war && cur_col == prim_col && (at_col_mil >= 6 || ((g_dos_ds[0x5382u] & 0x02u) != 0u && at_col_mil >= 4)) &&
                 s_colony_steps <= 4) {
                 int ref_res_w = rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
                                 rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
                                 rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+                int interv_w = ((g_dos_ds[0x5382u] & 0x02u) != 0u) ? 1 : 0;
                 if (ref_res_w <= 0) {
-                    int fort_mil = 0, ui_w;
+                    int fort_mil = 0, ref_m_w = 0, ui_w;
                     for (ui_w = 0; ui_w < (int)unit_count && ui_w < 300; ++ui_w) {
                         const uint8_t *fu = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui_w * UNIT_STRIDE;
-                        if ((int)(fu[3] & 0x0Fu) == nation && (int)fu[0] == cx && (int)fu[1] == cy &&
+                        int uo_w = (int)(fu[3] & 0x0Fu);
+                        if (uo_w == nation && (int)fu[0] == cx && (int)fu[1] == cy &&
                             n39_is_military_type(fu[2]) && fu[8] == 6u) {
                             fort_mil++;
+                        } else if (king_nation >= 0 && uo_w == (int)king_nation &&
+                                   (fu[2] == 6u || fu[2] == 8u || fu[2] == 11u)) {
+                            ref_m_w++;
                         }
                     }
-                    if (fort_mil > 3) {
-                        /* Units-outside-colony panel is hit_region 0: x=0..119, y=130..177! (hit_region 8 is Ships in Port) */
-                        return emit_click(out_kind, out_x1, out_y1, (uint16_t)(12 + (s_colony_steps - 1) * 16), 146);
+                    if (fort_mil > 6 && (interv_w || ref_m_w <= mil_cnt + 12)) {
+                        /* ovl_02:4989 requires clicking the same unit TWICE (click 1 selects, click 2 opens menu -> Enter activates)! */
+                        int u_slot = (s_colony_steps - 1) / 2;
+                        return emit_click(out_kind, out_x1, out_y1, (uint16_t)(12 + u_slot * 16), 146);
                     }
                 }
             }
@@ -2190,7 +2206,8 @@ int native39_autoplay_decide_event(
                 }
                 /* Conversely, NEVER sleep into a Year-1800 peaceful timeout once we have Fort/Fortress + army! */
                 if (!ready && diff_d >= 1 &&
-                    ((has_fortress && at_col_mil >= force_mil && year >= 1680u && gold < 900) ||
+                    ((diff_d == 1 && year >= 1715u && ((has_fort && at_col_mil >= 4) || at_col_mil >= 8)) ||
+                     (has_fortress && at_col_mil >= force_mil && year >= 1680u && gold < 900) ||
                      (has_fort && at_col_mil >= force_mil + 2 && year >= 1715u && gold < 900) ||
                      (has_fort && at_col_mil >= min_safe_mil && year >= 1760u))) {
                     ready = 1;
@@ -2717,6 +2734,47 @@ int native39_autoplay_decide_event(
             int damaged = ((uflags & 0x08u) != 0);
             int in_any_col = (n39_colony_at(ux, uy, nation) >= 0);
             int in_prim_col = (prim_col >= 0 && ux == cx && uy == cy);
+            /* Wartime Town-Hall Bell Maximizer: during War of Independence before Foreign Intervention
+             * fires, ensure our Capital actually staffs its Town Hall (up to 3 Statesmen -> +24..+108 Bells/turn!)
+             * instead of idling at +4 Bells/turn for 100 years! */
+            if (indep_war && in_prim_col && ((g_dos_ds[0x5382u] & 0x02u) == 0u) &&
+                (int)turn >= s_last_colony_turn + 6) {
+                const uint8_t *pc_th = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
+                int p_pop_w = (int)(int8_t)pc_th[0x1F];
+                int p_th_w = 0, pi_w;
+                for (pi_w = 0; pi_w < p_pop_w && pi_w < 32; ++pi_w) {
+                    if (pc_th[0x20u + (uint32_t)pi_w] == 17u) p_th_w++;
+                }
+                int want_th_w = (p_pop_w >= 5) ? 3 : ((p_pop_w >= 3) ? 2 : 1);
+                if (p_pop_w >= 2 && p_th_w < want_th_w) {
+                    *out_key = K_ENTER;
+                    return 1;
+                }
+            }
+            /* Phase-2 Endgame Wake-Up Opener: once ALL King REF reserves have landed (ref_res<=0)
+             * and >4 military units are still asleep/fortified inside our Capital, press Enter to
+             * open SCR_COLONY and wake our fortified Dragoons & Soldiers for the endgame sweep! */
+            if (indep_war && in_prim_col && at_col_mil >= 6 && s_last_colony_turn != (int)turn) {
+                int ref_res_u = rd16s(g_dos_ds + DS_REF_COUNTS + 0u) +
+                                rd16s(g_dos_ds + DS_REF_COUNTS + 2u) +
+                                rd16s(g_dos_ds + DS_REF_COUNTS + 6u);
+                int interv_u = ((g_dos_ds[0x5382u] & 0x02u) != 0u) ? 1 : 0;
+                if (ref_res_u <= 0) {
+                    int fort_u = 0, ref_m_u = 0, ui_u;
+                    for (ui_u = 0; ui_u < (int)unit_count && ui_u < 300; ++ui_u) {
+                        const uint8_t *fu = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui_u * UNIT_STRIDE;
+                        int uo_u = (int)(fu[3] & 0x0Fu);
+                        if (uo_u == nation && (int)fu[0] == cx && (int)fu[1] == cy &&
+                            n39_is_military_type(fu[2]) && fu[8] == 6u) fort_u++;
+                        else if (king_nation >= 0 && uo_u == (int)king_nation &&
+                                 (fu[2] == 6u || fu[2] == 8u || fu[2] == 11u)) ref_m_u++;
+                    }
+                    if (fort_u > 6 && (interv_u || ref_m_u <= mil_cnt + 12)) {
+                        *out_key = K_ENTER;
+                        return 1;
+                    }
+                }
+            }
             /* Open capital colony to immediately remount dismounted Soldiers (ut=3/9) on >=50 Horses! */
             if (in_prim_col && (utype == 3u || utype == 9u) && s_last_colony_turn != (int)turn) {
                 const uint8_t *pc_h = g_dos_ds + DS_COLONIES_BASE + (uint32_t)prim_col * COLONY_STRIDE;
