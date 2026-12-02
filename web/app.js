@@ -125,7 +125,8 @@
       canvas.focus();
 
       // Boot the real 1994 ov25_program_start() -> run_game_startup() -> advance_turn()
-      mod.callMain(['--mode', 'boot', '--data-dir', '/game', '--scale', '3']);
+      // Use --scale 1 so canvas is native 320x200 (CSS pixelated scales it cleanly & mouse coords stay exact 0..319 x 0..199)
+      mod.callMain(['--mode', 'boot', '--data-dir', '/game', '--scale', '1']);
     } catch (err) {
       if (err && err.name === 'ExitStatus') return;
       $('gameShell').classList.add('hidden');
@@ -183,14 +184,6 @@
 
     $('btnPlayNative').addEventListener('click', launchNative39);
     $('btnDownloadDos').addEventListener('click', downloadPatchedExe);
-    $('btnDownloadDosLive').addEventListener('click', downloadPatchedExe);
-    $('btnBackToGate').addEventListener('click', () => window.location.reload());
-
-    const ribbon = $('tipRibbon');
-    document.querySelectorAll('#hotkeyBar .hk').forEach((el) => {
-      el.addEventListener('mouseenter', () => { ribbon.textContent = el.dataset.tip; });
-      el.addEventListener('mouseleave', () => { ribbon.innerHTML = DEFAULT_TIP; });
-    });
   }
 
   window.addEventListener('DOMContentLoaded', initUI);

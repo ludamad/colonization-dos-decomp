@@ -42,36 +42,9 @@
     </section>
   </main>
 
-  <!-- Real 37-Module Native39 SDL2 Stage -->
+  <!-- Real 37-Module Native39 SDL2 Stage (full viewport, zero chrome) -->
   <section id="gameShell" class="game-shell hidden">
-    <div class="topbar">
-      <div class="topbar-left">
-        <strong class="brand">COLONIZATION</strong>
-        <span id="activePatchLabel" class="stat">Native39 SDL2 WASM</span>
-      </div>
-      <div class="topbar-keys" id="hotkeyBar">
-        <span class="hk" data-tip="Open the native 10-item Colony Automation Menu inside any Colony Screen (or click the top-bar badge)."><b>g</b> Menu</span>
-        <span class="hk" data-tip="Toggle all colony automation flags (B/W/S/R) on or off for the current colony."><b>a</b> All</span>
-        <span class="hk" data-tip="Auto-Build Queue: automatically starts the next infrastructure building when one finishes."><b>q</b> Build</span>
-        <span class="hk" data-tip="Auto-Assign Workers: moves misassigned specialists into matching buildings for 2x output."><b>w</b> Workers</span>
-        <span class="hk" data-tip="Spoilage Guard: shifts overflowing raw-material harvesters to Town Hall (Liberty Bells)."><b>s</b> Spoil</span>
-        <span class="hk" data-tip="Factory Reserve: keeps 100 raw materials before Custom House exports so factories stay supplied."><b>r</b> Reserve</span>
-        <span class="hk" data-tip="Cycle colony logistics role: MAN -> FEED -> HUB -> PORT."><b>h</b> Role</span>
-        <span class="hk" data-tip="Optimize Workers Now: immediately reassign specialists on the current turn."><b>o</b> Optimize</span>
-        <span class="hk" data-tip="Apply Policy to All Colonies: copies B/W/S/R flags across your empire (keeps roles)."><b>k</b> Sync All</span>
-        <span class="hk" data-tip="Auto-Wire Trade Routes: creates missing Feeder->Hub->Port->Europe routes and assigns idle transports."><b>t</b> Auto-Wire</span>
-      </div>
-      <div class="topbar-right">
-        <button type="button" id="btnDownloadDosLive" class="col-btn sm">Download EXE</button>
-        <button type="button" id="btnBackToGate" class="col-btn sm">Reload</button>
-      </div>
-    </div>
-
-    <div id="tipRibbon" class="tip-ribbon">Click the game screen to focus keyboard &amp; mouse. Hover any hotkey above for details.</div>
-
-    <div class="vga-stage">
-      <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
-    </div>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
   </section>
 
   <script src="bps.js"></script>
