@@ -25,6 +25,11 @@ function cleanCode(raw) {
     .slice(0, 12);
 }
 
+function sanitizeSlot(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 9 ? n : 8;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -90,7 +95,8 @@ export class LobbyDO {
     }
 
     if (url.pathname === '/upsert' && request.method === 'POST') {
-      const body = await request.json();
+      let body;
+      try { body = await request.json(); } catch (_) { return json({ error: 'Invalid JSON' }, 400); }
       if (body && body.code) {
         this.rooms.set(body.code, {
           code: body.code,
@@ -107,7 +113,8 @@ export class LobbyDO {
     }
 
     if (url.pathname === '/remove' && request.method === 'POST') {
-      const body = await request.json();
+      let body;
+      try { body = await request.json(); } catch (_) { return json({ error: 'Invalid JSON' }, 400); }
       if (body && body.code) this.rooms.delete(body.code);
       return json({ ok: true });
     }
@@ -137,25 +144,34 @@ export class RoomDO {
 
   async updateLobby(remove = false) {
     if (!this.code) return;
-    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName('global'));
-    if (remove || !this.isPublic || !this.hostWs) {
-      await lobby.fetch(new Request('https://lobby/remove', {
-        method: 'POST',
-        body: JSON.stringify({ code: this.code }),
-      }));
-    } else {
-      await lobby.fetch(new Request('https://lobby/upsert', {
-        method: 'POST',
-        body: JSON.stringify({
-          code: this.code,
-          hostName: this.hostName,
-          year: this.year,
-          turn: this.turn,
-          colonies: this.colonies,
-          pop: this.pop,
-          viewers: this.spectators.size,
-        }),
-      }));
+    try {
+      const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName('global'));
+      if (remove || !this.isPublic || !this.hostWs) {
+        await lobby.fetch(new Request('https://lobby/remove', {
+          method: 'POST',
+          body: JSON.stringify({ code: this.code }),
+        }));
+      } else {
+        await lobby.fetch(new Request('https://lobby/upsert', {
+          method: 'POST',
+          body: JSON.stringify({
+            code: this.code,
+            hostName: this.hostName,
+            year: this.year,
+            turn: this.turn,
+            colonies: this.colonies,
+            pop: this.pop,
+            viewers: this.spectators.size,
+          }),
+        }));
+      }
+    } catch (_) {}
+  }
+
+  scheduleLobby(remove = false) {
+    const p = this.updateLobby(remove);
+    if (this.state && typeof this.state.waitUntil === 'function') {
+      this.state.waitUntil(p);
     }
   }
 
@@ -192,7 +208,9 @@ export class RoomDO {
 
     if (role === 'host') {
       if (this.hostWs) {
-        try { this.hostWs.close(1000, 'Replaced by new host'); } catch (_) {}
+        server.send(JSON.stringify({ t: 'error', message: 'Room already has an active host.' }));
+        server.close(1008, 'Room occupied');
+        return new Response(null, { status: 101, webSocket: client });
       }
       this.code = code;
       this.hostWs = server;
@@ -211,7 +229,7 @@ export class RoomDO {
         code: this.code,
         viewers: this.spectators.size,
       }));
-      this.updateLobby(false);
+      this.scheduleLobby(false);
 
       server.addEventListener('message', (ev) => {
         let msg;
@@ -227,7 +245,7 @@ export class RoomDO {
           const seq = Number(msg.seq || 0);
           this.latestCkpt = {
             seq,
-            slot: Number(msg.slot ?? 8),
+            slot: sanitizeSlot(msg.slot),
             b64: msg.b64,
           };
           this.inputs = this.inputs.filter((x) => x.seq > seq);
@@ -235,13 +253,13 @@ export class RoomDO {
           if (msg.turn !== undefined) this.turn = Number(msg.turn);
           if (msg.colonies !== undefined) this.colonies = Number(msg.colonies);
           if (msg.pop !== undefined) this.pop = Number(msg.pop);
-          this.updateLobby(false);
+          this.scheduleLobby(false);
         } else if (msg.t === 'meta') {
           if (msg.year !== undefined) this.year = Number(msg.year);
           if (msg.turn !== undefined) this.turn = Number(msg.turn);
           if (msg.colonies !== undefined) this.colonies = Number(msg.colonies);
           if (msg.pop !== undefined) this.pop = Number(msg.pop);
-          this.updateLobby(false);
+          this.scheduleLobby(false);
           this.broadcast({
             t: 'meta',
             year: this.year,
@@ -250,7 +268,7 @@ export class RoomDO {
             pop: this.pop,
           });
         } else if (msg.t === 'ping') {
-          this.updateLobby(false);
+          this.scheduleLobby(false);
           try { server.send(JSON.stringify({ t: 'pong', viewers: this.spectators.size })); } catch (_) {}
         }
       });
@@ -259,7 +277,7 @@ export class RoomDO {
         if (this.hostWs === server) {
           this.hostWs = null;
           this.broadcast({ t: 'ended' });
-          this.updateLobby(true);
+          this.scheduleLobby(true);
         }
       };
       server.addEventListener('close', onHostGone);
@@ -285,12 +303,12 @@ export class RoomDO {
         inputs: this.inputs,
       }));
       this.broadcast({ t: 'viewers', count: this.spectators.size }, true);
-      this.updateLobby(false);
+      this.scheduleLobby(false);
 
       const onSpecGone = () => {
         if (this.spectators.delete(server)) {
           this.broadcast({ t: 'viewers', count: this.spectators.size }, true);
-          this.updateLobby(false);
+          this.scheduleLobby(false);
         }
       };
       server.addEventListener('close', onSpecGone);
@@ -319,7 +337,8 @@ export class SaveDO {
     }
 
     if (request.method === 'PUT' || request.method === 'POST') {
-      const body = await request.json();
+      let body;
+      try { body = await request.json(); } catch (_) { return json({ error: 'Invalid JSON' }, 400); }
       if (!body || typeof body.b64 !== 'string' || body.b64.length > 200_000) {
         return json({ error: 'Invalid save payload' }, 400);
       }
@@ -330,11 +349,11 @@ export class SaveDO {
       }
       const rec = {
         id,
-        slot: Number(body.slot ?? 8),
-        year: Number(body.year || 1492),
-        turn: Number(body.turn || 0),
-        colonies: Number(body.colonies || 0),
-        pop: Number(body.pop || 0),
+        slot: sanitizeSlot(body.slot),
+        year: body.year !== undefined ? Number(body.year) : (existing ? existing.year : 1492),
+        turn: body.turn !== undefined ? Number(body.turn) : (existing ? existing.turn : 0),
+        colonies: body.colonies !== undefined ? Number(body.colonies) : (existing ? existing.colonies : 0),
+        pop: body.pop !== undefined ? Number(body.pop) : (existing ? existing.pop : 0),
         b64: body.b64,
         writeToken: existing ? existing.writeToken : token,
         updatedAt: Date.now(),

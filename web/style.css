@@ -334,7 +334,7 @@ button.col-btn.primary:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   background-color: #000;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .loading-curtain-text {
   font-family: Georgia, "Times New Roman", serif;

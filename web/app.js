@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202i';
+  const BUILD_VER = '20261202j';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
@@ -19,11 +19,19 @@
   let pendingWatchCode = null;
   let pendingSaveId = null;
   let hasLocalSave = false;
+  let isWatchingOrConnecting = false;
+  let cachedSaveIdentity = null;
   let uploadedFiles = new Map(); // UPPERCASE_NAME -> Uint8Array
   let stockExeBytes = null;
   let defaultTip = 'Drop your 1994 Colonization folder or ZIP to play.';
 
+  function sanitizeSlot(raw) {
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 && n <= 9 ? n : 8;
+  }
+
   function getOrCreateSaveIdentity() {
+    if (cachedSaveIdentity) return cachedSaveIdentity;
     let id = '';
     let token = '';
     try {
@@ -38,7 +46,8 @@
         localStorage.setItem('colonize_save_token', token);
       } catch (_) {}
     }
-    return { id, token };
+    cachedSaveIdentity = { id, token };
+    return cachedSaveIdentity;
   }
 
   function showCurtain(msg) {
@@ -54,19 +63,22 @@
     const relay = getRelayBaseUrl();
     if (!relay || !bytes) return null;
     const { id, token } = getOrCreateSaveIdentity();
+    const payload = {
+      slot: sanitizeSlot(slot),
+      b64: bytesToBase64(bytes),
+      writeToken: token
+    };
+    if (meta) {
+      payload.year = meta.year;
+      payload.turn = meta.turn;
+      payload.colonies = meta.colonies;
+      payload.pop = meta.pop;
+    }
     try {
       const resp = await fetch(`${relay}/api/save/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slot,
-          year: (meta && meta.year) || 1492,
-          turn: (meta && meta.turn) || 0,
-          colonies: (meta && meta.colonies) || 0,
-          pop: (meta && meta.pop) || 0,
-          b64: bytesToBase64(bytes),
-          writeToken: token
-        })
+        body: JSON.stringify(payload)
       });
       if (resp.ok) return id;
     } catch (_) {}
@@ -197,17 +209,24 @@
   }
 
   function pickAutoLoadSlot(savedFiles, lastSlot) {
-    if (lastSlot !== null && savedFiles.has(`COLONY0${lastSlot}.SAV`)) return lastSlot;
-    if (savedFiles.has('COLONY08.SAV')) return 8;
+    const valid = (s) => {
+      const d = savedFiles.get(`COLONY0${s}.SAV`);
+      return !!(d && d.length >= 256);
+    };
+    if (lastSlot !== null && Number.isInteger(lastSlot) && lastSlot >= 0 && lastSlot <= 9 && valid(lastSlot)) {
+      return lastSlot;
+    }
+    if (valid(8)) return 8;
     for (let s = 0; s <= 9; s++) {
-      if (savedFiles.has(`COLONY0${s}.SAV`)) return s;
+      if (valid(s)) return s;
     }
     return null;
   }
 
   function buildAutoLoadKeys(slot) {
+    const safeSlot = sanitizeSlot(slot);
     const keys = ['enter', 'down', 'down', 'down', 'enter'];
-    for (let i = 0; i < slot; i++) keys.push('down');
+    for (let i = 0; i < safeSlot; i++) keys.push('down');
     keys.push('enter', 'enter');
     return keys.join(',');
   }
@@ -220,7 +239,7 @@
     return h + ':' + u8.length;
   }
 
-  function startSaveSync(mod, onSaveChanged) {
+  function startSaveSync(mod, onSaveChanged, persistLocal) {
     const lastHashes = new Map();
     const scanAndPersist = async () => {
       const pending = [];
@@ -234,14 +253,24 @@
           if (lastHashes.get(up) !== h) {
             lastHashes.set(up, h);
             const slot = saveSlotFromName(up);
-            pending.push(persistSaveFile(up, data, slot));
+            if (persistLocal !== false) {
+              pending.push(persistSaveFile(up, data, slot));
+            }
             if (onSaveChanged && slot !== null) {
-              try { onSaveChanged(slot, data); } catch (_) {}
+              try {
+                const res = onSaveChanged(slot, data);
+                if (res && typeof res.then === 'function') pending.push(res);
+              } catch (_) {}
             }
           }
         }
       } catch (_) {}
-      if (pending.length) await Promise.all(pending);
+      if (pending.length) {
+        await Promise.race([
+          Promise.allSettled(pending),
+          new Promise((r) => setTimeout(r, 1500))
+        ]);
+      }
     };
     // Seed hashes with initial restored files so we only write new changes
     try {
@@ -363,6 +392,7 @@
 
     const ready = hasFullGameFolder();
     $('btnPlayNative').disabled = !ready;
+    $('btnBroadcast').disabled = !ready;
     $('btnDownloadDos').disabled = !stockExeBytes;
     $('btnNewGame').classList.toggle('hidden', !(ready && hasLocalSave));
     $('btnShareSave').classList.toggle('hidden', !(ready && hasLocalSave));
@@ -386,15 +416,21 @@
 
   async function handleFileList(fileList) {
     if (!fileList || !fileList.length) return;
-    uploadedFiles = new Map();
-    stockExeBytes = null;
+    const staged = new Map();
+    let stagedExe = null;
+    const stageEntry = (rawName, bytes) => {
+      const up = baseNameUpper(rawName);
+      if (!up || up === 'MEMDUMP.BIN' || up.startsWith('.')) return;
+      if (up === 'VICEROY.EXE') stagedExe = bytes;
+      staged.set(up, bytes);
+    };
 
     const files = Array.from(fileList);
     if (files.length === 1 && files[0].name.toLowerCase().endsWith('.zip')) {
       try {
         const zipBytes = new Uint8Array(await files[0].arrayBuffer());
         const entries = await window.ColonizeZip.readZip(zipBytes);
-        for (const e of entries) ingestEntry(e.name, e.data);
+        for (const e of entries) stageEntry(e.name, e.data);
       } catch (err) {
         setTip('Could not read ZIP: ' + err.message, true);
         return;
@@ -402,16 +438,17 @@
     } else {
       for (const f of files) {
         const buf = new Uint8Array(await f.arrayBuffer());
-        ingestEntry(f.webkitRelativePath || f.name, buf);
+        stageEntry(f.webkitRelativePath || f.name, buf);
       }
     }
 
-    if (!stockExeBytes) {
-      refreshAssetStatus(false);
+    if (!stagedExe) {
       setTip('VICEROY.EXE not found in selection.', true);
       return;
     }
 
+    uploadedFiles = staged;
+    stockExeBytes = stagedExe;
     refreshAssetStatus(false);
     await saveFilesToCache(uploadedFiles);
     if (pendingWatchCode && hasFullGameFolder()) {
@@ -507,18 +544,23 @@
     let pingTimer = null;
     let curtainFallback = null;
     let exitingToMain = false;
-    const returnToMainPage = async () => {
-      if (exitingToMain) return;
-      exitingToMain = true;
-      if (pingTimer) clearInterval(pingTimer);
-      if (curtainFallback) clearTimeout(curtainFallback);
-      if (hostWs) { try { hostWs.close(); } catch (_) {} }
+    const cleanupSession = async () => {
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      if (curtainFallback) { clearTimeout(curtainFallback); curtainFallback = null; }
+      if (hostWs) { try { hostWs.close(); } catch (_) {} hostWs = null; }
       window.__colOnInput = null;
       window.__colOnMeta = null;
       window.__colOnScriptDone = null;
       if (flushAndStopSaves) {
-        try { await flushAndStopSaves(); } catch (_) {}
+        const fn = flushAndStopSaves;
+        flushAndStopSaves = null;
+        try { await fn(); } catch (_) {}
       }
+    };
+    const returnToMainPage = async () => {
+      if (exitingToMain) return;
+      exitingToMain = true;
+      await cleanupSession();
       window.location.href = window.location.pathname;
     };
 
@@ -537,39 +579,58 @@
       for (const [name, data] of uploadedFiles.entries()) {
         mod.FS.writeFile('/game/' + name, data);
       }
-      const { files: savedGames, lastSlot } = await loadSavesFromDB();
-      for (const [name, data] of savedGames.entries()) {
-        mod.FS.writeFile('/game/' + name, data);
-      }
 
       let autoSlot = null;
       if (remoteSave && remoteSave.b64) {
-        const slot = Number(remoteSave.slot ?? 8);
+        // Sandboxed shared save: never mix with or overwrite user's own local saves
+        const slot = sanitizeSlot(remoteSave.slot);
         mod.FS.writeFile(`/game/COLONY0${slot}.SAV`, base64ToBytes(remoteSave.b64));
         autoSlot = slot;
-      } else if (resume) {
-        autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
+      } else {
+        const { files: savedGames, lastSlot } = await loadSavesFromDB();
+        for (const [name, data] of savedGames.entries()) {
+          mod.FS.writeFile('/game/' + name, data);
+        }
+        if (resume) {
+          autoSlot = pickAutoLoadSlot(savedGames, lastSlot);
+        }
       }
 
       const seed = (Math.floor(Math.random() * 0x7FFFFFFE) + 1) >>> 0;
       let seq = 0;
       let latestMeta = { year: 1492, turn: 0, colonies: 0, pop: 0 };
+      const pendingHostMsgs = [];
 
-      const sendCheckpoint = (slot, bytes) => {
-        if (!remoteSave) {
-          uploadSaveToRelay(slot, bytes, latestMeta);
+      const sendHostMsg = (obj) => {
+        const raw = JSON.stringify(obj);
+        if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+          hostWs.send(raw);
+        } else if (hostWs && hostWs.readyState === WebSocket.CONNECTING) {
+          pendingHostMsgs.push(raw);
         }
-        if (!hostWs || hostWs.readyState !== WebSocket.OPEN) return;
-        hostWs.send(JSON.stringify({
+      };
+
+      const sendRoomCheckpoint = (slot, bytes, ckptSeq) => {
+        sendHostMsg({
           t: 'ckpt',
-          seq,
-          slot,
+          seq: ckptSeq,
+          slot: sanitizeSlot(slot),
           year: latestMeta.year,
           turn: latestMeta.turn,
           colonies: latestMeta.colonies,
           pop: latestMeta.pop,
           b64: bytesToBase64(bytes)
-        }));
+        });
+      };
+
+      const onSaveUpdated = (slot, bytes) => {
+        if (broadcastEnabled) {
+          sendRoomCheckpoint(slot, bytes, seq);
+        }
+        if (!remoteSave) {
+          return uploadSaveToRelay(slot, bytes, latestMeta);
+        }
+        return null;
       };
 
       if (broadcastEnabled) {
@@ -581,14 +642,18 @@
         hostWs = new WebSocket(wsUrl);
         let viewerCount = 0;
         const updateHostBadge = () => showStreamBadge(`LIVE · ${code} · ${viewerCount} watching`, { copyUrl: shareUrl });
+        showStreamBadge(`Connecting (${code})...`, { copyUrl: shareUrl });
 
         hostWs.addEventListener('open', () => {
           updateHostBadge();
           if (autoSlot !== null) {
             try {
               const initBytes = mod.FS.readFile(`/game/COLONY0${autoSlot}.SAV`);
-              sendCheckpoint(autoSlot, initBytes);
+              sendRoomCheckpoint(autoSlot, initBytes, 0);
             } catch (_) {}
+          }
+          while (pendingHostMsgs.length) {
+            try { hostWs.send(pendingHostMsgs.shift()); } catch (_) { break; }
           }
           pingTimer = setInterval(() => {
             if (hostWs && hostWs.readyState === WebSocket.OPEN) {
@@ -602,44 +667,54 @@
             if (msg.t === 'viewers' || msg.t === 'hosted' || msg.t === 'pong') {
               viewerCount = Number(msg.count ?? msg.viewers ?? viewerCount);
               updateHostBadge();
+            } else if (msg.t === 'error') {
+              showStreamBadge(`Broadcast error: ${msg.message || 'failed'}`, { showLeave: false });
             }
           } catch (_) {}
         });
+        const onHostDrop = () => {
+          if (!exitingToMain) showStreamBadge(`Broadcast disconnected (${code})`, {});
+        };
+        hostWs.addEventListener('close', onHostDrop);
+        hostWs.addEventListener('error', onHostDrop);
 
         window.__colOnInput = (tok) => {
           seq++;
-          if (hostWs && hostWs.readyState === WebSocket.OPEN) {
-            hostWs.send(JSON.stringify({ t: 'in', seq, tok }));
-          }
+          sendHostMsg({ t: 'in', seq, tok });
         };
         window.__colOnMeta = (year, turn, colonies, pop) => {
           latestMeta = { year, turn, colonies, pop };
-          if (hostWs && hostWs.readyState === WebSocket.OPEN) {
-            hostWs.send(JSON.stringify({ t: 'meta', year, turn, colonies, pop }));
-          }
+          sendHostMsg({ t: 'meta', year, turn, colonies, pop });
         };
         mod.ccall('native39_set_broadcast', null, ['number'], [1]);
       }
 
-      flushAndStopSaves = startSaveSync(mod, sendCheckpoint);
+      if (!remoteSave || broadcastEnabled) {
+        flushAndStopSaves = startSaveSync(mod, onSaveUpdated, !remoteSave);
+      }
 
       $('uploadGate').classList.add('hidden');
       $('gameShell').classList.remove('hidden');
-      canvas.focus({ preventScroll: true });
 
       const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(seed)];
       if (autoSlot !== null) {
+        let loadFinished = false;
         mod.ccall('native39_set_muted', null, ['number'], [1]);
         showCurtain(remoteSave ? 'Loading shared save...' : 'Resuming saved game...');
         const finishLoad = () => {
-          if (curtainFallback) clearTimeout(curtainFallback);
+          if (loadFinished) return;
+          loadFinished = true;
+          window.__colOnScriptDone = null;
+          if (curtainFallback) { clearTimeout(curtainFallback); curtainFallback = null; }
           mod.ccall('native39_set_muted', null, ['number'], [0]);
           hideCurtain();
           canvas.focus({ preventScroll: true });
         };
         window.__colOnScriptDone = finishLoad;
-        curtainFallback = setTimeout(finishLoad, 2500);
+        curtainFallback = setTimeout(finishLoad, 5000);
         args.push('--key-delay', '0', '--keys', buildAutoLoadKeys(autoSlot));
+      } else {
+        canvas.focus({ preventScroll: true });
       }
       mod.callMain(args);
     } catch (err) {
@@ -648,6 +723,7 @@
         returnToMainPage();
         return;
       }
+      await cleanupSession();
       $('gameShell').classList.add('hidden');
       $('uploadGate').classList.remove('hidden');
       $('btnPlayNative').disabled = false;
@@ -680,6 +756,7 @@
 
   /* ── Watch a Live Game (Spectator Mode) ──────────────────────────────── */
   async function watchLiveRoom(rawCode) {
+    if (isWatchingOrConnecting) return;
     if (!hasFullGameFolder()) {
       pendingWatchCode = rawCode;
       setTip(`Upload your 1994 Colonization files first to watch room ${rawCode}.`, true);
@@ -693,24 +770,43 @@
     const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
     if (!code) return;
 
+    isWatchingOrConnecting = true;
     setTip(`Connecting to room ${code}...`);
     $('btnPlayNative').disabled = true;
 
     const wsUrl = toWsUrl(relay, `/api/room/${code}?role=spectator`);
     const ws = new WebSocket(wsUrl);
     let mod = null;
+    let hostName = 'Viceroy';
+    let readyForLiveInputs = false;
+    let fb = null;
     const queuedTokens = [];
     let booted = false;
 
     const leave = () => {
+      if (fb) { clearTimeout(fb); fb = null; }
+      window.__colOnScriptDone = null;
+      hideCurtain();
       try { ws.close(); } catch (_) {}
       window.location.href = window.location.pathname;
     };
 
     ws.addEventListener('error', () => {
       if (!booted) {
+        isWatchingOrConnecting = false;
         $('btnPlayNative').disabled = false;
         setTip(`Could not connect to relay for room ${code}.`, true);
+      } else {
+        showStreamBadge(`Disconnected (${code})`, { showLeave: true, onLeave: leave });
+      }
+    });
+
+    ws.addEventListener('close', () => {
+      if (!booted) {
+        isWatchingOrConnecting = false;
+        $('btnPlayNative').disabled = false;
+      } else {
+        showStreamBadge(`Stream closed (${code})`, { showLeave: true, onLeave: leave });
       }
     });
 
@@ -719,6 +815,7 @@
       try { msg = JSON.parse(ev.data); } catch (_) { return; }
 
       if (msg.t === 'error') {
+        isWatchingOrConnecting = false;
         $('btnPlayNative').disabled = false;
         setTip(msg.message || `Room ${code} is not live.`, true);
         return;
@@ -726,8 +823,8 @@
 
       if (msg.t === 'init' && !booted) {
         booted = true;
-        const hostName = msg.hostName || 'Viceroy';
-        let viewers = Number(msg.viewers || 1);
+        hostName = msg.hostName || 'Viceroy';
+        const viewers = Number(msg.viewers || 1);
         showStreamBadge(`WATCHING · ${hostName} · ${viewers} watching`, { showLeave: true, onLeave: leave });
 
         try {
@@ -749,7 +846,7 @@
           const loadKeys = [];
           const recentInputs = [];
           if (msg.ckpt && msg.ckpt.b64) {
-            const slot = Number(msg.ckpt.slot ?? 8);
+            const slot = sanitizeSlot(msg.ckpt.slot);
             mod.FS.writeFile(`/game/COLONY0${slot}.SAV`, base64ToBytes(msg.ckpt.b64));
             loadKeys.push(...buildAutoLoadKeys(slot).split(','));
           }
@@ -758,7 +855,6 @@
               if (item && item.tok) recentInputs.push(item.tok);
             }
           }
-          while (queuedTokens.length) recentInputs.push(queuedTokens.shift());
 
           mod.ccall('native39_set_spectator', null, ['number'], [1]);
 
@@ -767,27 +863,44 @@
 
           const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(msg.seed || 1)];
           if (loadKeys.length) {
+            let specLoaded = false;
             mod.ccall('native39_set_muted', null, ['number'], [1]);
             showCurtain(`Loading ${hostName}'s save...`);
             const finishSpecLoad = () => {
-              clearTimeout(fb);
+              if (specLoaded) return;
+              specLoaded = true;
+              window.__colOnScriptDone = null;
+              if (fb) { clearTimeout(fb); fb = null; }
               mod.ccall('native39_set_muted', null, ['number'], [0]);
+              mod.ccall('native39_set_key_delay', null, ['number'], [20]);
               hideCurtain();
-              // Now visibly replay inputs since the last save!
+              // Replay inputs since the last save in exact order, then live queued tokens
               for (const tok of recentInputs) {
                 mod.ccall('native39_inject_token', null, ['string'], [tok]);
               }
               recentInputs.length = 0;
+              while (queuedTokens.length) {
+                mod.ccall('native39_inject_token', null, ['string'], [queuedTokens.shift()]);
+              }
+              readyForLiveInputs = true;
             };
-            const fb = setTimeout(finishSpecLoad, 2500);
+            fb = setTimeout(finishSpecLoad, 5000);
             window.__colOnScriptDone = finishSpecLoad;
             args.push('--key-delay', '0', '--keys', loadKeys.join(','));
-          } else if (recentInputs.length) {
-            args.push('--key-delay', '20', '--keys', recentInputs.join(','));
+          } else {
+            while (queuedTokens.length) recentInputs.push(queuedTokens.shift());
+            if (recentInputs.length) {
+              args.push('--key-delay', '20', '--keys', recentInputs.join(','));
+            }
+            readyForLiveInputs = true;
           }
           mod.callMain(args);
         } catch (err) {
+          if (fb) { clearTimeout(fb); fb = null; }
+          window.__colOnScriptDone = null;
+          hideCurtain();
           if (err && err.name === 'ExitStatus') { leave(); return; }
+          isWatchingOrConnecting = false;
           $('gameShell').classList.add('hidden');
           $('uploadGate').classList.remove('hidden');
           $('btnPlayNative').disabled = false;
@@ -797,15 +910,15 @@
       }
 
       if (msg.t === 'in' && msg.tok) {
-        if (mod) {
+        if (mod && readyForLiveInputs) {
           mod.ccall('native39_inject_token', null, ['string'], [msg.tok]);
         } else {
           queuedTokens.push(msg.tok);
         }
       } else if (msg.t === 'viewers') {
-        showStreamBadge(`WATCHING · ${code} · ${Number(msg.count || 1)} watching`, { showLeave: true, onLeave: leave });
+        showStreamBadge(`WATCHING · ${hostName} · ${Number(msg.count || 1)} watching`, { showLeave: true, onLeave: leave });
       } else if (msg.t === 'ended') {
-        showStreamBadge(`Stream ended (${code})`, { showLeave: true, onLeave: leave });
+        showStreamBadge(`Stream ended (${hostName})`, { showLeave: true, onLeave: leave });
       }
     });
   }
@@ -850,8 +963,8 @@
     $('btnPickFolder').addEventListener('click', () => $('folderInput').click());
     $('btnPickFile').addEventListener('click', () => $('fileInput').click());
     $('btnClearCache').addEventListener('click', clearCache);
-    $('folderInput').addEventListener('change', (e) => handleFileList(e.target.files));
-    $('fileInput').addEventListener('change', (e) => handleFileList(e.target.files));
+    $('folderInput').addEventListener('change', (e) => { handleFileList(e.target.files); e.target.value = ''; });
+    $('fileInput').addEventListener('change', (e) => { handleFileList(e.target.files); e.target.value = ''; });
 
     const dz = $('dropzone');
     dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
@@ -877,7 +990,9 @@
         setTip('Could not upload save — redeploy relay with SaveDO first.', true);
         return;
       }
-      const url = `${window.location.origin}${window.location.pathname}?save=${id}`;
+      const activeRelay = getRelayBaseUrl();
+      const url = `${window.location.origin}${window.location.pathname}?save=${id}` +
+        (activeRelay !== DEFAULT_RELAY_URL ? `&relay=${encodeURIComponent(activeRelay)}` : '');
       try {
         await navigator.clipboard.writeText(url);
         setTip(`Copied permanent save link: ?save=${id}`);

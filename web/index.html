@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Colonization</title>
-  <link rel="stylesheet" href="style.css?v=20261202i" />
+  <link rel="stylesheet" href="style.css?v=20261202j" />
 </head>
 <body>
   <!-- Minimal Icon Launcher -->
@@ -16,8 +16,8 @@
           <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M10 4C5 4 1.7 8 1 10c.7 2 4 6 9 6s8.3-4 9-6c-.7-2-4-6-9-6zm0 9.5A3.5 3.5 0 1 1 10 6.5a3.5 3.5 0 0 1 0 7zm0-5.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
         </button>
         <h1>Colonization</h1>
-        <button type="button" id="btnClearCache" class="corner-btn hidden" aria-label="Clear saved files"
-          data-tip="Clear saved game files from this browser.">
+        <button type="button" id="btnClearCache" class="corner-btn hidden" aria-label="Clear cached assets"
+          data-tip="Clear cached game assets from this browser (keeps your saves).">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M6 2h8l1 2h3v2H2V4h3l1-2zm1 6h2v8H7V8zm4 0h2v8h-2V8zM4 7h12l-1 11H5L4 7z"/></svg>
         </button>
       </header>
@@ -40,15 +40,15 @@
         <input id="fileInput" type="file" accept=".zip,.exe,.EXE" class="hidden" />
       </div>
 
-      <!-- Patch set icon selector -->
+      <!-- Patch set icon selector (applies to DOS EXE download; browser runs Enhanced) -->
       <div class="seg-control" id="patchGrid">
         <button type="button" class="seg-btn" data-patch="null"
-          data-tip="Original 1994 rules and behavior.">
+          data-tip="DOS EXE: original 1994 rules and behavior (browser always runs Enhanced).">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M10 2L2 6v2h16V6l-8-4zM4 10v6H2v2h16v-2h-2v-6h-2v6h-3v-6H9v6H6v-6H4z"/></svg>
           <span>Vanilla</span>
         </button>
         <button type="button" class="seg-btn" data-patch="minimal"
-          data-tip="Original rules with 8 engine bug fixes.">
+          data-tip="DOS EXE: original rules with 8 engine bug fixes (browser always runs Enhanced).">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M14.7 6.3a4 4 0 0 1-5.4 5.4l-5.6 5.6a1 1 0 0 1-1.4-1.4l5.6-5.6a4 4 0 0 1 5.4-5.4l-2 2 1.4 1.4 2-2z"/></svg>
           <span>Fixes</span>
         </button>
@@ -74,7 +74,7 @@
           data-tip="Copy a permanent link to your saved game that anyone can open.">
           <svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor"><path d="M8.5 13.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1.2 1.2 1.4 1.4 1.2-1.2a1.5 1.5 0 1 1 2.1 2.1L12 12a1.5 1.5 0 0 1-2.1 0L8.5 13.5zm3-7a3.5 3.5 0 0 0-5 0L4 9a3.5 3.5 0 0 0 5 5l1.2-1.2-1.4-1.4-1.2 1.2a1.5 1.5 0 1 1-2.1-2.1L8 8a1.5 1.5 0 0 1 2.1 0l1.4-1.5z"/></svg>
         </button>
-        <button type="button" id="btnBroadcast" class="icon-btn action-icon" aria-label="Broadcast live"
+        <button type="button" id="btnBroadcast" class="icon-btn action-icon" disabled aria-label="Broadcast live"
           data-tip="Broadcast live so others can spectate via a shareable link.">
           <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><path d="M10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-4.2-2.2a6 6 0 0 0 0 8.4l1.4-1.4a4 4 0 0 1 0-5.6L5.8 5.8zm8.4 0l-1.4 1.4a4 4 0 0 1 0 5.6l1.4 1.4a6 6 0 0 0 0-8.4zM3 3a10 10 0 0 0 0 14l1.4-1.4a8 8 0 0 1 0-11.2L3 3zm14 0l-1.4 1.4a8 8 0 0 1 0 11.2L17 17a10 10 0 0 0 0-14z"/></svg>
         </button>
@@ -111,7 +111,7 @@
 
   <script src="bps.js"></script>
   <script src="zip.js"></script>
-  <script src="dist/colonize_native39.js?v=20261202i"></script>
-  <script src="app.js?v=20261202i"></script>
+  <script src="dist/colonize_native39.js?v=20261202j"></script>
+  <script src="app.js?v=20261202j"></script>
 </body>
 </html>
