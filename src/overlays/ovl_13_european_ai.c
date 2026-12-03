@@ -5511,7 +5511,7 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     if ((uint8_t)ai_unit_type_by_offset[(uint16_t)record_offset] <= 18) goto read_unit_index_25;
   set_table_address:
     /* @casm form=imul */ record_offset = value * 28;
-    /* @casm form=lea */ value = record_offset + 0x3146;
+    /* @casm form=lea */ value = (int16_t)(record_offset + (COL_PATCH_UNIT_DS_BASE + 2));
     table_address = value;
     scan_offset_or_divisor = record_offset;
     /* @casm branch=near */ if (ai_unit_type_by_offset[(uint16_t)record_offset] != 11) goto clear_mission_argument;
@@ -6623,7 +6623,7 @@ int16_t plan_ai_unit_turn(int16_t unit_index) {
     /* @casm branch=near */ if ((uint8_t)ai_unit_type_by_offset[(uint16_t)record_offset] <= 18) goto check_mission_scoring_flag_25;
   read_unit_index_37:
     /* @casm form=imul */ record_offset = unit_index * 28;
-    /* @casm form=lea */ value = record_offset + 0x3146;
+    /* @casm form=lea */ value = (int16_t)(record_offset + (COL_PATCH_UNIT_DS_BASE + 2));
     table_offset = value;
     auxiliary = record_offset;
     /* @casm form=sub-zero */ record_offset = (uint8_t)(*(uint8_t *)(casm_ds_u8_ptr((uint16_t)(table_offset))));

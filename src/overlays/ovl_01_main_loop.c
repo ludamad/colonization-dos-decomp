@@ -3270,7 +3270,7 @@ cmd_independence_debug_dialog:
   ovl01_debug_dialog(dlg_section, dlg_file, dlg_variant);
   /* @casm branch=near pad=nop */ goto done;
 cmd_debug_create_unit:
-  /* @casm branch=near */ if (ovl01_unit_count >= 300) goto done;
+  /* @casm branch=near */ if (ovl01_unit_count >= COL_PATCH_MAX_UNITS) goto done;
   work = ovl01_active_nation_word;
   owner = work;
   new_unit = -1;

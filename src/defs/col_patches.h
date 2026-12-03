@@ -133,6 +133,20 @@
 #endif
 #endif /* COL_PATCH_LIMITS */
 
+/* Expanded global & per-nation unit capacity (relocates Unit[] to DS:0xA900..0xEA9F,
+ * 600 * 28 = 16,800 bytes — fits inside DOS 64KB DS and stays 100% .SAV-compatible). */
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_NATION_UNIT_CAP) || defined(COL_PATCH_EXPANDED_UNIT_LIMIT)
+#define COL_PATCH_MAX_UNITS          600
+#define COL_PATCH_AI_UNIT_RESERVE    596
+#define COL_PATCH_MAX_NATION_UNITS   500
+#define COL_PATCH_UNIT_DS_BASE       0xA900u
+#else
+#define COL_PATCH_MAX_UNITS          300
+#define COL_PATCH_AI_UNIT_RESERVE    292
+#define COL_PATCH_MAX_NATION_UNITS   200
+#define COL_PATCH_UNIT_DS_BASE       0x3144u
+#endif
+
 /* Per-colony persistent automation control byte stored in unused Colony+0x8F (aux_8f).
  * Saved & loaded automatically inside stock 202-byte Colony records (COLONY0*.SAV). */
 #define COL_AUTO_BUILD_BIT      0x01U

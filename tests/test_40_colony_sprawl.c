@@ -43,9 +43,9 @@ extern void advance_trade_route(int16_t unit_index, int16_t force_destination);
 extern void advance_goto_order(int16_t unit_index);
 extern void tick_ocean_transit(int16_t source_offset, int16_t target_offset);
 extern int16_t ovl02_selected_colony_offset;
-extern int8_t col_patch_unit_route[300];
+extern int8_t col_patch_unit_route[600];
 extern uint8_t col_patch_unit_route_inited;
-extern uint8_t col_patch_unit_auto[300];
+extern uint8_t col_patch_unit_auto[600];
 extern void col_patch_toggle_unit_auto(int16_t unit_index, int16_t mode);
 
 static uint8_t *seg_ptr(uint16_t seg, uint16_t off) {
@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
         } else {
             /* Wipe routes 12..63 and col_patch_unit_route before reloading */
             memset(seg_ptr(0x1B22u, 12u * 74u), 0, 52u * 74u);
-            memset(col_patch_unit_route, -1, 300u);
+            memset(col_patch_unit_route, -1, 600u);
             if (read_save_game((uint8_t *)"COLONY09.SAV") != 0) {
                 fprintf(stderr, "FAIL: read_save_game(COLONY09.SAV) failed\n");
                 failures++;
@@ -462,17 +462,28 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* ── TEST 3: Extended per-nation unit cap (> 200 vanilla limit, up to 254) ── */
+    /* ── TEST 3: Relocated Unit[600] (DS:0xA900): 500 per-nation + 600 global + .SAV roundtrip ── */
     {
-        int created = 0, i;
-        g_dos_ds[0x8CFCu + nation] = 205; /* above vanilla 200 cap, below patched 254 cap */
-        for (i = 0; i < 200; ++i) {
-            if (create_unit(12, nation, 10, 10) >= 0) created++;
+        int created_n0 = 0, created_n1 = 0, i;
+        int16_t u540_x_before;
+        for (i = 0; i < 460; ++i) {
+            if (create_unit(12, nation, 10, 10) >= 0) created_n0++;
         }
-        printf("[TEST 3] Per-nation unit limit (del_nation_unit_counts=205): created +%d wagons -> total units=%u\n",
-               created, (unsigned)unit_count);
-        if (unit_count <= 200 || created < 150) {
-            fprintf(stderr, "FAIL: per-nation unit cap still stuck at <= 200!\n");
+        for (i = 0; i < 95; ++i) {
+            if (create_unit(12, 1, 12, 12) >= 0) created_n1++;
+        }
+        u540_x_before = (unit_count > 540) ? (int16_t)Unit[540].x : -1;
+        /* Save & reload a 550+ unit game to prove .SAV roundtrip with relocated Unit[600] */
+        if (save_game_to_slot(9) != 0 || read_save_game((uint8_t *)"COLONY09.SAV") != 0) {
+            fprintf(stderr, "FAIL: 550+ unit save/load roundtrip failed!\n");
+            failures++;
+        }
+        printf("[TEST 3] Relocated Unit[600] @DS:0xA900: n0=+%d, n1=+%d -> total=%u (exp >550), unit[540].x=%d(exp %d)\n",
+               created_n0, created_n1, (unsigned)unit_count,
+               (unit_count > 540) ? (int)Unit[540].x : -1, (int)u540_x_before);
+        if (unit_count <= 550 || created_n0 < 450 || created_n1 < 80 ||
+            (unit_count > 540 && (int16_t)Unit[540].x != u540_x_before)) {
+            fprintf(stderr, "FAIL: 600-unit global / 500 per-nation cap or save/load failed!\n");
             failures++;
         }
     }

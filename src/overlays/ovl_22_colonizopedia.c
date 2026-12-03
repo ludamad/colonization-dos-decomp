@@ -1334,7 +1334,7 @@ draw_name_line:
   {
     uint16_t unit_off = (uint16_t)(preview_unit * UNIT_STRIDE);
     /* @casm loc=cx */ uint16_t tmp_cx;
-    ax_val = (int16_t)(/* @casm form=lea */ (unit_off + 0x3146));
+    ax_val = (int16_t)(/* @casm form=lea */ (unit_off + (COL_PATCH_UNIT_DS_BASE + 2)));
     unit_off = (uint16_t)ax_val;
     unit_off = *pedia_near_byte_ptr(unit_off);
     tmp_cx = unit_off;
@@ -1393,7 +1393,7 @@ render_name_line:
   {
     uint16_t unit_off = (uint16_t)(preview_unit * UNIT_STRIDE);
     /* @casm loc=cx */ uint16_t tmp_cx;
-    ax_val = (int16_t)(/* @casm form=lea */ (unit_off + 0x3146));
+    ax_val = (int16_t)(/* @casm form=lea */ (unit_off + (COL_PATCH_UNIT_DS_BASE + 2)));
     unit_off = (uint16_t)ax_val;
     unit_off = *pedia_near_byte_ptr(unit_off);
     tmp_cx = unit_off;
@@ -1475,7 +1475,7 @@ append_movement_stat:
     uint16_t unit_off = (uint16_t)(preview_unit * UNIT_STRIDE);
     uint16_t ptr_dx;
     uint8_t div3;
-    ax_val = (int16_t)(/* @casm form=lea */ (unit_off + 0x3146));
+    ax_val = (int16_t)(/* @casm form=lea */ (unit_off + (COL_PATCH_UNIT_DS_BASE + 2)));
     div3 = 3;
     unit_off = (uint16_t)ax_val;
     unit_off = *pedia_near_byte_ptr(unit_off);

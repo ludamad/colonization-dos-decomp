@@ -2,6 +2,7 @@
 #define CASM_IDIOMS_H
 
 #include <stdint.h>
+#include "col_patches.h"
 
 /* Shared zero-overhead `static inline` helpers for recurring Borland C89
  * idioms across VICEROY.EXE modules. Expanded hygienically at AST level by

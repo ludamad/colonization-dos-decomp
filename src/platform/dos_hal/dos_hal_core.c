@@ -317,6 +317,10 @@ int dos_hal_load_memdump(const char *memdump_path) {
     n = fread(g_dos_ram, 1, DOS_HAL_RAM_SIZE, fp);
     fclose(fp);
     if (n != DOS_HAL_RAM_SIZE) return -2;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_NATION_UNIT_CAP) || defined(COL_PATCH_EXPANDED_UNIT_LIMIT)
+    /* Vanilla MEMDUMP.BIN stores Unit[] at DS:0x3144; mirror into relocated DS:0xA900. */
+    memcpy(g_dos_ds + 0xA900u, g_dos_ds + 0x3144u, 300u * 28u);
+#endif
     dos_hal_hydrate_host_structs();
     dos_hal_sync_ptr_slots_from_ds();
     return 0;

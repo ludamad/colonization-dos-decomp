@@ -2453,7 +2453,7 @@ def main():
             ".globl seg004_vga_framebuffer",
             ".set seg004_vga_framebuffer, g_dos_ram + 0xA0000",
             ".globl crt_streams",
-            ".set crt_streams, g_dos_ds + 0xE800",
+            ".set crt_streams, g_dos_ds + 0xEC00",
             "",
             "/* Direct DS byte-offset aliases (exact 16-bit DOS DGROUP layout) */",
         ]
@@ -2471,13 +2471,21 @@ def main():
             f".globl {SYM_PREFIX}seg004_vga_framebuffer",
             f".set {SYM_PREFIX}seg004_vga_framebuffer, {SYM_PREFIX}g_dos_ram + 0xA0000",
             f".globl {SYM_PREFIX}crt_streams",
-            f".set {SYM_PREFIX}crt_streams, {SYM_PREFIX}g_dos_ds + 0xE800",
+            f".set {SYM_PREFIX}crt_streams, {SYM_PREFIX}g_dos_ds + 0xEC00",
             "",
             "/* Direct DS byte-offset aliases (exact 16-bit DOS DGROUP layout) */",
         ]
+    _extra = os.environ.get("EXTRA_CFLAGS", "-DCOL_PATCH_ALL")
+    relocate_units = any(k in _extra for k in (
+        "COL_PATCH_ALL", "COL_PATCH_LIMITS",
+        "COL_PATCH_EXPANDED_NATION_UNIT_CAP", "COL_PATCH_EXPANDED_UNIT_LIMIT",
+    ))
     for s in sorted(ds_direct):
+        off = ds_direct[s]
+        if relocate_units and 0x3144 <= off <= 0x315F:
+            off = 0xA900 + (off - 0x3144)
         ds_lines.append(f".globl {SYM_PREFIX}{s}")
-        ds_lines.append(f".set {SYM_PREFIX}{s}, {SYM_PREFIX}g_dos_ds + 0x{ds_direct[s]:04X}")
+        ds_lines.append(f".set {SYM_PREFIX}{s}, {SYM_PREFIX}g_dos_ds + 0x{off:04X}")
 
     ds_lines.append("")
     ds_lines.append("/* Shared host pointer slots grouped by DOS DS address */")

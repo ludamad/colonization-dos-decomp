@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261203c';
+  const BUILD_VER = '20261203d';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';

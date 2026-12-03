@@ -1455,13 +1455,13 @@ check_free_ship:
     if (/* @casm form=or */ working_value >= 0) {
       {
         int16_t unit_off = working_value * UNIT_STRIDE;
-        *ov06_near_byte_ptr((uint16_t)(unit_off + 0x314C)) = 0;
+        *ov06_near_byte_ptr((uint16_t)(unit_off + (COL_PATCH_UNIT_DS_BASE + 0x08))) = 0;
         table_offset = nation * NATION_RECORD_STRIDE;
         uint8_t sea_entry_coord = *ov06_near_byte_ptr((uint16_t)(table_offset + (-30662)));
-        *ov06_near_byte_ptr((uint16_t)(unit_off + 0x314D)) = sea_entry_coord;
+        *ov06_near_byte_ptr((uint16_t)(unit_off + (COL_PATCH_UNIT_DS_BASE + 0x09))) = sea_entry_coord;
         sea_entry_coord = *ov06_near_byte_ptr((uint16_t)(table_offset + (-30661)));
-        *ov06_near_byte_ptr((uint16_t)(unit_off + 0x314E)) = sea_entry_coord;
-        *ov06_near_byte_ptr((uint16_t)(unit_off + 0x315A)) = 0;
+        *ov06_near_byte_ptr((uint16_t)(unit_off + (COL_PATCH_UNIT_DS_BASE + 0x0A))) = sea_entry_coord;
+        *ov06_near_byte_ptr((uint16_t)(unit_off + (COL_PATCH_UNIT_DS_BASE + 0x16))) = 0;
       }
     }
   }
@@ -2025,7 +2025,7 @@ scan_unit:
   owner &= NATION_INDEX_MASK;
   if (owner != (uint8_t)nation) goto next_unit;
   record_offset = unit_index * UNIT_STRIDE;
-  working_value = /* @casm order=rtl */ check_bounds_2d((ov06_near_byte_ptr((table_offset = record_offset) + 0x3144))[0], unit_y_at_offset[(uint16_t)record_offset]);
+  working_value = /* @casm order=rtl */ check_bounds_2d((ov06_near_byte_ptr((uint16_t)((table_offset = record_offset) + COL_PATCH_UNIT_DS_BASE)))[0], unit_y_at_offset[(uint16_t)record_offset]);
   if (/* @casm form=or */ working_value != 0) goto next_unit;
   if (independence_unit_type_at_offset[(uint16_t)table_offset] < 13) goto seize_unit;
   if (independence_unit_type_at_offset[(uint16_t)table_offset] > 18) goto seize_unit;

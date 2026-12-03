@@ -2116,26 +2116,26 @@ int16_t write_save_game(uint8_t *filename) {
   }
 #if defined(NATIVE39_BUILD) && (defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED))
   {
-    extern int8_t col_patch_unit_route[300];
-    extern uint8_t col_patch_unit_auto[300];
+    extern int8_t col_patch_unit_route[COL_PATCH_MAX_UNITS];
+    extern uint8_t col_patch_unit_auto[COL_PATCH_MAX_UNITS];
     int16_t need_ua = 0, i;
     if (trade_route_count > 12) {
-      uint8_t magic[4] = {'C', 'R', '6', '4'};
+      uint8_t magic[4] = {'C', 'R', '6', '5'};
       crt_fwrite(magic, 4, 1, (struct CrtStream *)save_stream_offset);
       save_far_block(3848, 0, save_stream_offset, 1, 0, 888, 0x1b22);
-      crt_fwrite((uint8_t *)col_patch_unit_route, 300, 1, (struct CrtStream *)save_stream_offset);
+      crt_fwrite((uint8_t *)col_patch_unit_route, COL_PATCH_MAX_UNITS, 1, (struct CrtStream *)save_stream_offset);
       need_ua = 1;
     }
-    for (i = 0; i < 300 && !need_ua; ++i) {
+    for (i = 0; i < COL_PATCH_MAX_UNITS && !need_ua; ++i) {
       if (col_patch_unit_auto[i] != 0) need_ua = 1;
     }
     for (i = 0; i < (int16_t)colony_count && !need_ua; ++i) {
       if ((((uint8_t *)&Colony[i])[0x8F] & 0x40) != 0) need_ua = 1;
     }
     if (need_ua) {
-      uint8_t ua_magic[4] = {'U', 'A', '0', '1'};
+      uint8_t ua_magic[4] = {'U', 'A', '0', '2'};
       crt_fwrite(ua_magic, 4, 1, (struct CrtStream *)save_stream_offset);
-      crt_fwrite(col_patch_unit_auto, 300, 1, (struct CrtStream *)save_stream_offset);
+      crt_fwrite(col_patch_unit_auto, COL_PATCH_MAX_UNITS, 1, (struct CrtStream *)save_stream_offset);
     }
   }
 #endif
@@ -2471,33 +2471,34 @@ read_game_header:
   }
 #if defined(NATIVE39_BUILD) && (defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED))
   {
-    extern int8_t col_patch_unit_route[300];
+    extern int8_t col_patch_unit_route[COL_PATCH_MAX_UNITS];
     extern uint8_t col_patch_unit_route_inited;
-    extern uint8_t col_patch_unit_auto[300];
+    extern uint8_t col_patch_unit_auto[COL_PATCH_MAX_UNITS];
     uint8_t magic[4] = {0, 0, 0, 0};
     int16_t got = crt_fread(magic, 4, 1, (struct CrtStream *)save_stream_offset);
     int16_t is_patched_save = 0;
     int16_t i;
-    for (i = 0; i < 300; ++i) col_patch_unit_auto[i] = 0;
-    if (got == 1 && magic[0] == 'C' && magic[1] == 'R' && magic[2] == '6' && magic[3] == '4') {
+    for (i = 0; i < COL_PATCH_MAX_UNITS; ++i) {
+      col_patch_unit_route[i] = -1;
+      col_patch_unit_auto[i] = 0;
+    }
+    col_patch_unit_route_inited = 1;
+    if (got == 1 && magic[0] == 'C' && magic[1] == 'R' && magic[2] == '6' && (magic[3] == '4' || magic[3] == '5')) {
+      int16_t rlen = (magic[3] == '5') ? COL_PATCH_MAX_UNITS : 300;
       read_far_block(3848, 0, save_stream_offset, 1, 0, 888, 0x1b22);
-      crt_fread((uint8_t *)col_patch_unit_route, 300, 1, (struct CrtStream *)save_stream_offset);
-      col_patch_unit_route_inited = 1;
+      crt_fread((uint8_t *)col_patch_unit_route, rlen, 1, (struct CrtStream *)save_stream_offset);
       is_patched_save = 1;
-      /* Check for optional UA01 unit-automation trailer immediately following CR64 */
+      /* Check for optional UA01/UA02 unit-automation trailer immediately following CR64/CR65 */
       magic[0] = magic[1] = magic[2] = magic[3] = 0;
       got = crt_fread(magic, 4, 1, (struct CrtStream *)save_stream_offset);
-      if (got == 1 && magic[0] == 'U' && magic[1] == 'A' && magic[2] == '0' && magic[3] == '1') {
-        crt_fread(col_patch_unit_auto, 300, 1, (struct CrtStream *)save_stream_offset);
+      if (got == 1 && magic[0] == 'U' && magic[1] == 'A' && magic[2] == '0' && (magic[3] == '1' || magic[3] == '2')) {
+        int16_t ulen = (magic[3] == '2') ? COL_PATCH_MAX_UNITS : 300;
+        crt_fread(col_patch_unit_auto, ulen, 1, (struct CrtStream *)save_stream_offset);
       }
-    } else if (got == 1 && magic[0] == 'U' && magic[1] == 'A' && magic[2] == '0' && magic[3] == '1') {
-      for (i = 0; i < 300; ++i) col_patch_unit_route[i] = -1;
-      col_patch_unit_route_inited = 1;
-      crt_fread(col_patch_unit_auto, 300, 1, (struct CrtStream *)save_stream_offset);
+    } else if (got == 1 && magic[0] == 'U' && magic[1] == 'A' && magic[2] == '0' && (magic[3] == '1' || magic[3] == '2')) {
+      int16_t ulen = (magic[3] == '2') ? COL_PATCH_MAX_UNITS : 300;
+      crt_fread(col_patch_unit_auto, ulen, 1, (struct CrtStream *)save_stream_offset);
       is_patched_save = 1;
-    } else {
-      for (i = 0; i < 300; ++i) col_patch_unit_route[i] = -1;
-      col_patch_unit_route_inited = 1;
     }
     if (!is_patched_save) {
       /* Vanilla save: ensure human colonies start with all automation flags OFF (opt-in). */

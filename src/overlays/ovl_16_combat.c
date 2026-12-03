@@ -1178,7 +1178,7 @@ int16_t ov16_resolve_defeated_unit(int16_t loser, int16_t winner, int16_t show_m
     any_ocean = zero;
     allow_capture = 1;
   }
-  if (loser < 300) goto valid_loser;
+  if (loser < COL_PATCH_MAX_UNITS) goto valid_loser;
 ret_zero:
   {
     /* @casm form=sub-zero */ int16_t zero = 0;

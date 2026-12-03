@@ -1637,7 +1637,7 @@ int16_t create_special_unit(uint16_t creation_kind, int16_t x, int16_t y, uint16
 
   local_dispatch_initialize_unit_creation_state(creation_kind, creation_owner);
 #ifndef __CASM__
-  if ((uint16_t)unit_count >= 300U) {
+  if ((uint16_t)unit_count >= (uint16_t)COL_PATCH_MAX_UNITS) {
     return -1;
   }
 #endif
@@ -1660,7 +1660,7 @@ int16_t create_offmap_unit(uint16_t unit_kind, int16_t x, int16_t y, uint16_t ow
   uint8_t kind;
 
 #ifndef __CASM__
-  if ((uint16_t)unit_count >= 300U) {
+  if ((uint16_t)unit_count >= (uint16_t)COL_PATCH_MAX_UNITS) {
     return -1;
   }
 #endif

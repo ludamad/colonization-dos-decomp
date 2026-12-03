@@ -42,7 +42,7 @@ extern void rebuild_native_census(int16_t tribe_index);
 #ifndef __CASM__
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER) || defined(COL_PATCH_AUTO_SCOUT)
 /* Per-unit opt-in automation mode: 0 = manual (default), 1 = Auto-Scout, 2 = Auto-Pioneer. */
-uint8_t col_patch_unit_auto[300];
+uint8_t col_patch_unit_auto[COL_PATCH_MAX_UNITS];
 #endif
 #endif
 
@@ -835,7 +835,7 @@ cancel_pioneer_order:
 return_pioneer_work:
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
   if (Unit[unit_index].type == 2 && Unit[unit_index].order == 0 &&
-      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 2) {
+      unit_index >= 0 && unit_index < COL_PATCH_MAX_UNITS && col_patch_unit_auto[unit_index] == 2) {
     if ((*flags_ptr & 10) == 0 && (screen_read_b(tile_x, tile_y) & 64) == 0) {
       Unit[unit_index].order = 9;
     }
@@ -971,7 +971,7 @@ cancel_road_order:
 return_road_work:
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
   if (Unit[unit_index].type == 2 && Unit[unit_index].order == 0 &&
-      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 2) {
+      unit_index >= 0 && unit_index < COL_PATCH_MAX_UNITS && col_patch_unit_auto[unit_index] == 2) {
     for (credit = 0; credit < 8; ++credit) {
       credit_base = (int16_t)(tile_x + (int8_t)x_offsets[credit]);
       work_turns = (int16_t)(tile_y + (int8_t)y_offsets[credit]);
@@ -1241,7 +1241,7 @@ finish_goto_arrival:
   if (unit_order_by_offset[unit_offset] == 12) goto finish_goto;
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
   if (Unit[unit_index].type == 2 && Unit[unit_index].order == 3 &&
-      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 2) {
+      unit_index >= 0 && unit_index < COL_PATCH_MAX_UNITS && col_patch_unit_auto[unit_index] == 2) {
     int16_t px = (uint16_t)Unit[unit_index].x;
     int16_t py = (uint16_t)Unit[unit_index].y;
     int16_t pterr = get_terrain_type_ex(px, py);
@@ -1261,7 +1261,7 @@ finish_goto_arrival:
 #endif
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_SCOUT)
   if (Unit[unit_index].type == 5 && Unit[unit_index].order == 3 &&
-      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 1) {
+      unit_index >= 0 && unit_index < COL_PATCH_MAX_UNITS && col_patch_unit_auto[unit_index] == 1) {
     for (cached_si = 0; cached_si < 8; ++cached_si) {
       if (check_bounds_2d((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]),
                           (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si])) != 0) {
@@ -3681,7 +3681,7 @@ scan_native_units:
 /* Opt-in toggle for per-unit Auto-Scout (mode=1, Ctrl+E) and Auto-Pioneer (mode=2, Ctrl+P). */
 void col_patch_toggle_unit_auto(int16_t unit_index, int16_t mode) {
   int16_t ux, uy, d, terr, flags;
-  if (unit_index < 0 || unit_index >= (int16_t)unit_count || unit_index >= 300) return;
+  if (unit_index < 0 || unit_index >= (int16_t)unit_count || unit_index >= COL_PATCH_MAX_UNITS) return;
   ux = (int16_t)Unit[unit_index].x;
   uy = (int16_t)Unit[unit_index].y;
   if (mode == 2 && Unit[unit_index].type == 2) {

@@ -2001,7 +2001,7 @@ int native39_mcts_on_decision(
         if (ncols == 0 && n39_is_ship_type(utype) && (int)turn >= s_last_landfall_turn + 12) {
             int has_pass = 0, adj_land = 0, i, dx, dy;
             int land_x = -1, land_y = -1, best_sc = -999;
-            for (i = 0; i < (int)unit_count && i < 300; ++i) {
+            for (i = 0; i < (int)unit_count && i < 600; ++i) {
                 const uint8_t *pu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
                 if (i != active_u && !n39_is_ship_type(pu[2]) &&
                     (int)(pu[3] & 0x0Fu) == nation && (int)pu[0] == ux && (int)pu[1] == uy) {
@@ -2176,7 +2176,7 @@ int native39_mcts_on_decision(
             prim_col >= 0 && !n39_tile_is_ocean(terr, w, h, ux, uy) &&
             (int)turn >= s_last_combat_turn + (indep_war ? 8 : 12)) {
             int hostile_near = 0, i;
-            for (i = 0; i < (int)unit_count && i < 300; ++i) {
+            for (i = 0; i < (int)unit_count && i < 600; ++i) {
                 const uint8_t *eu = g_dos_ds + DS_UNITS_BASE + (uint32_t)i * UNIT_STRIDE;
                 if (!n39_is_hostile_unit(eu, nation, indep_war, king_nation)) continue;
                 {

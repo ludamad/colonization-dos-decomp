@@ -2486,9 +2486,9 @@ found_position:
     }
 non_adjacent:
     {
-      /* @casm loc=ax */ uint16_t b_next_ptr = (uint16_t)(/* @casm form=imul */ other * 28) + 0x315C;
-      (/* @casm form=far order=rtl */ swap_word_ptrs(casm_ds_i16_ptr((uint16_t)(a_off + 0x315C)), casm_ds_i16_ptr(b_next_ptr)));
-      (/* @casm form=far order=rtl */ swap_word_ptrs(casm_ds_i16_ptr((uint16_t)(/* @casm form=imul */ unit_a * 28) + 0x315E), casm_ds_i16_ptr((uint16_t)(/* @casm form=imul */ unit_b * 28) + 0x315E)));
+      /* @casm loc=ax */ uint16_t b_next_ptr = (uint16_t)(/* @casm form=imul */ other * 28) + (uint16_t)(COL_PATCH_UNIT_DS_BASE + 0x18);
+      (/* @casm form=far order=rtl */ swap_word_ptrs(casm_ds_i16_ptr((uint16_t)(a_off + (COL_PATCH_UNIT_DS_BASE + 0x18))), casm_ds_i16_ptr(b_next_ptr)));
+      (/* @casm form=far order=rtl */ swap_word_ptrs(casm_ds_i16_ptr((uint16_t)(/* @casm form=imul */ unit_a * 28) + (uint16_t)(COL_PATCH_UNIT_DS_BASE + 0x1A)), casm_ds_i16_ptr((uint16_t)(/* @casm form=imul */ unit_b * 28) + (uint16_t)(COL_PATCH_UNIT_DS_BASE + 0x1A))));
       #ifdef __CASM__
       return;
       #else
@@ -2637,7 +2637,7 @@ uint8_t get_unit_defense_rating(int16_t unit_index) {
   /* @casm loc=si */ int16_t unit = unit_index;
   /* @casm loc=bx form=imul */ int16_t unit_offset = unit * 28;
   /* @casm loc=ax */ int16_t saved_offset = unit_offset;
-  /* @casm form=imm16 */ unit_offset += 0x3146;
+  /* @casm form=imm16 */ unit_offset += (int16_t)(COL_PATCH_UNIT_DS_BASE + 2);
   type_ptr = casm_ds_u8_ptr((uint16_t)unit_offset);
   {
     /* @casm loc=bx */ uint16_t type_offset = *casm_ds_u8_ptr((uint16_t)unit_offset);
@@ -2670,12 +2670,16 @@ int16_t create_unit(int16_t unit_type, int16_t owner, int16_t x, int16_t y) {
     /* @casm loc=bx form=imul */ uint16_t nation_off = (uint16_t)nation * 52;
     if (select_colony_player_ctrl[nation_off] == 0) goto check_total_300;
   }
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_NATION_UNIT_CAP)
-  /* @casm branch=near */ if ((int16_t)unit_count >= 298) goto return_unit;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_NATION_UNIT_CAP) || defined(COL_PATCH_EXPANDED_UNIT_LIMIT)
+  /* @casm branch=near */ if ((int16_t)unit_count >= COL_PATCH_AI_UNIT_RESERVE) goto return_unit;
 check_total_300:
-  /* @casm branch=near */ if ((int16_t)unit_count >= 300) goto capacity_full;
+  /* @casm branch=near */ if ((int16_t)unit_count >= COL_PATCH_MAX_UNITS) goto capacity_full;
   if (nation < 4) {
-    /* @casm branch=near */ if (del_nation_unit_counts[nation] > 254) goto capacity_full;
+    int16_t nc = 0, ui;
+    for (ui = 0; ui < (int16_t)unit_count; ++ui) {
+      if ((Unit[ui].owner & 15) == (uint8_t)nation) ++nc;
+    }
+    if (nc >= COL_PATCH_MAX_NATION_UNITS) goto capacity_full;
   }
 #else
   /* @casm branch=near */ if ((int16_t)unit_count >= 292) goto return_unit;
@@ -2690,8 +2694,8 @@ check_total_300:
 #ifndef __CASM__
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER) || defined(COL_PATCH_AUTO_SCOUT)
   {
-    extern uint8_t col_patch_unit_auto[300];
-    if (new_unit >= 0 && new_unit < 300) col_patch_unit_auto[new_unit] = 0;
+    extern uint8_t col_patch_unit_auto[COL_PATCH_MAX_UNITS];
+    if (new_unit >= 0 && new_unit < COL_PATCH_MAX_UNITS) col_patch_unit_auto[new_unit] = 0;
   }
 #endif
 #endif
@@ -2802,8 +2806,8 @@ capacity_full:
   }
 return_unit:
 #if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (new_unit >= 0 && new_unit < 300) {
-    extern int8_t col_patch_unit_route[300];
+  if (new_unit >= 0 && new_unit < COL_PATCH_MAX_UNITS) {
+    extern int8_t col_patch_unit_route[COL_PATCH_MAX_UNITS];
     col_patch_unit_route[new_unit] = -1;
   }
 #endif
@@ -2851,7 +2855,7 @@ int16_t delete_unit_from_array(int16_t unit_index)
     /* @casm form=dec */ --last_idx;
     if (last_idx <= removed_index) goto decrement_count;
     {
-      /* @casm loc=ax */ uint16_t dst_addr = (uint16_t)(/* @casm form=imul */ compact_index * 28) + 0x3144;
+      /* @casm loc=ax */ uint16_t dst_addr = (uint16_t)(/* @casm form=imul */ compact_index * 28) + (uint16_t)COL_PATCH_UNIT_DS_BASE;
       destination_offset = (int16_t)dst_addr;
     }
     {
@@ -2877,13 +2881,16 @@ int16_t delete_unit_from_array(int16_t unit_index)
 decrement_count:
 #if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
   {
-    extern int8_t col_patch_unit_route[300];
+    extern int8_t col_patch_unit_route[COL_PATCH_MAX_UNITS];
+    extern uint8_t col_patch_unit_auto[COL_PATCH_MAX_UNITS];
     int16_t k;
-    for (k = unit_index; k + 1 < (int16_t)unit_count && k + 1 < 300; ++k) {
+    for (k = unit_index; k + 1 < (int16_t)unit_count && k + 1 < COL_PATCH_MAX_UNITS; ++k) {
       col_patch_unit_route[k] = col_patch_unit_route[k + 1];
+      col_patch_unit_auto[k] = col_patch_unit_auto[k + 1];
     }
-    if ((int16_t)unit_count > 0 && (int16_t)unit_count <= 300) {
+    if ((int16_t)unit_count > 0 && (int16_t)unit_count <= COL_PATCH_MAX_UNITS) {
       col_patch_unit_route[unit_count - 1] = -1;
+      col_patch_unit_auto[unit_count - 1] = 0;
     }
   }
 #endif
@@ -2894,7 +2901,7 @@ decrement_count:
     unit_count = (uint16_t)new_count;
     if (/* @casm form=or */ new_count <= 0) goto fix_active;
     {
-      /* @casm loc=bx */ int16_t *link_ptr = casm_ds_i16_ptr(0x315C);
+      /* @casm loc=bx */ int16_t *link_ptr = casm_ds_i16_ptr((uint16_t)(COL_PATCH_UNIT_DS_BASE + 0x18));
       /* @casm loc=dx */ int16_t rem = new_count;
       do {
         if (link_ptr[0] > removed_index) {
@@ -3359,7 +3366,7 @@ int16_t set_unit_field1_lo(int16_t unit_index, int16_t value)
   /* @casm loc=si */
   int16_t unit = unit_index;
 #ifndef __CASM__
-  if (unit >= 0 && (uint16_t)unit < 300U) {
+  if (unit >= 0 && (uint16_t)unit < (uint16_t)COL_PATCH_MAX_UNITS) {
 #endif
   /* @casm loc=al */
   uint8_t delta = (/* @casm form=imul loc=bx */ Unit[unit]).owner;
@@ -3613,13 +3620,13 @@ int16_t remove_all_units_in_chain(int16_t chain_head)
 }
 
 #if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-int8_t col_patch_unit_route[300];
+int8_t col_patch_unit_route[COL_PATCH_MAX_UNITS];
 uint8_t col_patch_unit_route_inited = 0;
 
 static void col_patch_unit_route_ensure(void) {
   int i;
   if (col_patch_unit_route_inited) return;
-  for (i = 0; i < 300; ++i) col_patch_unit_route[i] = -1;
+  for (i = 0; i < COL_PATCH_MAX_UNITS; ++i) col_patch_unit_route[i] = -1;
   col_patch_unit_route_inited = 1;
 }
 #endif
@@ -3629,7 +3636,7 @@ static void col_patch_unit_route_ensure(void) {
 int16_t get_unit_field15_lo(int16_t unit_index) {
 #if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
   col_patch_unit_route_ensure();
-  if (unit_index >= 0 && unit_index < 300) {
+  if (unit_index >= 0 && unit_index < COL_PATCH_MAX_UNITS) {
     int8_t r = col_patch_unit_route[unit_index];
     if (r >= 0 && ((uint8_t)r & 15U) == (Unit[unit_index].profession & 15U)) {
       return (int16_t)r;
@@ -3650,7 +3657,7 @@ int16_t set_unit_field15_lo(int16_t unit_index, int16_t value)
   /* @casm loc=si */
   int16_t unit = unit_index;
 #ifndef __CASM__
-  if (unit >= 0 && (uint16_t)unit < 300U) {
+  if (unit >= 0 && (uint16_t)unit < (uint16_t)COL_PATCH_MAX_UNITS) {
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
   col_patch_unit_route_ensure();
   col_patch_unit_route[unit] = (value >= 0 && value < 64) ? (int8_t)value : -1;
@@ -3689,7 +3696,7 @@ int16_t set_unit_field15_hi(int16_t unit_index, int16_t value)
   /* @casm loc=si */
   int16_t unit = unit_index;
 #ifndef __CASM__
-  if (unit >= 0 && (uint16_t)unit < 300U) {
+  if (unit >= 0 && (uint16_t)unit < (uint16_t)COL_PATCH_MAX_UNITS) {
 #endif
   /* @casm loc=al */
   uint8_t prof = (/* @casm form=imul loc=bx */ Unit[unit]).profession;
@@ -4290,7 +4297,7 @@ int16_t update_unit_field_02(int16_t unit_index)
   /* @casm loc=si */
   int16_t unit = unit_index;
 #ifndef __CASM__
-  if (unit >= 0 && (uint16_t)unit < 300U) {
+  if (unit >= 0 && (uint16_t)unit < (uint16_t)COL_PATCH_MAX_UNITS) {
 #endif
   /* @casm loc=al */
   uint8_t spent = (uint8_t)get_unit_combat_strength(unit);

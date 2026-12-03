@@ -18,7 +18,11 @@
 #define DS_EUROPE_PANEL      0x0F9Au /* 0=cargo, 1=ships, 2=dock units */
 #define DS_EUROPE_SHIP_CNT   0x0FA2u
 #define DS_DIALOG_PORTRAIT   0x1F66u
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_NATION_UNIT_CAP) || defined(COL_PATCH_EXPANDED_UNIT_LIMIT)
+#define DS_UNITS_BASE        0xA900u /* Unit[600], stride 28 (relocated to high DS) */
+#else
 #define DS_UNITS_BASE        0x3144u /* Unit[300], stride 28 */
+#endif
 #define DS_HEAD_BASE         0x5370u /* Head, 156 bytes */
 #define DS_GAME_OPTS_LOW     0x5382u /* game_options_low (bit0=war, bit3=won) */
 #define DS_DECL_CENTURY      0x53A7u /* declaration_year_century */

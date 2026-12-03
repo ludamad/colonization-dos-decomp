@@ -2051,7 +2051,7 @@ test_cargo:
   {
     /* @casm loc=dx */ int16_t type_addr;
     record_offset = ship_index * UNIT_STRIDE;
-    /* @casm form=lea */ type_addr = record_offset + 0x3146;
+    /* @casm form=lea */ type_addr = (int16_t)(record_offset + (COL_PATCH_UNIT_DS_BASE + 2));
     record_offset = type_addr;
     record_offset = *(uint8_t *)(uintptr_t)record_offset;
     {
