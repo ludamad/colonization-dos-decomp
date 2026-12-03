@@ -161,7 +161,7 @@ button.icon-btn:hover {
 /* Patch Set Icon Selector */
 .seg-control {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   background-color: var(--wood-dark);
   border: 2px solid var(--border);
   padding: 3px;

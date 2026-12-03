@@ -33,15 +33,6 @@ extern void edit_trade_route_dialog(int16_t index);
 extern void create_trade_route_dialog(void);
 extern void delete_trade_route_dialog(void);
 extern void resolve_lost_city_rumor(int16_t unit, int16_t tile_x, int16_t tile_y);
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
-extern void ovl18_reset_ext_routes(void);
-extern int16_t ovl18_get_stop_cargo_ext(int16_t load_column, int16_t index);
-extern void ovl18_set_stop_cargo_ext(int16_t load_column, int16_t index, int16_t cargo);
-extern uint16_t ovl18_get_stop_cargo_mask(int16_t load_column);
-extern void ovl18_set_stop_cargo_mask(int16_t load_column, uint16_t mask);
-extern int16_t ovl18_suggest_trade_route(int16_t transport_hint);
-extern int16_t ovl18_suggest_into_current_route(void);
-#endif
 #endif
 #include "../defs/viceroy_enums.h"
 #include "../defs/viceroy_types.h"
@@ -61,7 +52,15 @@ enum TradeRouteConstants {
   ROUTE_CARGO_NIBBLE_MASK = 15,
   ROUTE_CARGO_HIGH_NIBBLE_MASK = 240,
   ROUTE_MAX_STOPS = 4,
+#ifndef __CASM__
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_UNIT_LIMIT)
+  ROUTE_MAX_COUNT = 64,
+#else
   ROUTE_MAX_COUNT = 12,
+#endif
+#else
+  ROUTE_MAX_COUNT = 12,
+#endif
   ROUTE_CARGO_SLOTS_PER_COLUMN = 6,
   ROUTE_EUROPE = 999,
   ROUTE_REMOVE_STOP = 1000,
@@ -834,171 +833,12 @@ extern uint8_t colony_production_flags_bytes[];
 #define colony_production_flags_bytes (((uint8_t *)(void *)(((uint8_t *)(void *)Colony) + 0x1C)))
 #endif
 
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-#define EXT_ROUTE_MAX_COUNT 64
-#define EXT_ROUTE_MAX_CARGO 16
-
-typedef struct {
-  uint16_t unload_mask;
-  uint16_t load_mask;
-  uint8_t unload_list[16];
-  uint8_t unload_count;
-  uint8_t load_list[16];
-  uint8_t load_count;
-  uint8_t synced;
-  int16_t mirror_colony;
-  uint8_t mirror_packed;
-} ExtStopCargo;
-
-static struct TradeRouteRecord ext_trade_routes[EXT_ROUTE_MAX_COUNT - ROUTE_MAX_COUNT];
-static ExtStopCargo ext_stop_cargo[EXT_ROUTE_MAX_COUNT][ROUTE_MAX_STOPS];
-
-static uint16_t ext_get_route_segment(void) {
-  dos_load_es_offset(&ext_trade_routes[0]);
-  return dos_get_es();
-}
-
-static struct TradeRouteRecord *ext_route_ptr(int16_t idx) {
-  if (idx < 0 || idx >= EXT_ROUTE_MAX_COUNT) return 0;
-  if (idx < ROUTE_MAX_COUNT) {
-    return (struct TradeRouteRecord *)(void *)dos_make_far_ptr(
-        ROUTE_TABLE_SEGMENT, (uint16_t)(idx * ROUTE_RECORD_BYTES));
-  }
-  return &ext_trade_routes[idx - ROUTE_MAX_COUNT];
-}
-
-void ovl18_reset_ext_routes(void) {
-  crt_memset_and_labs((uint8_t *)ext_trade_routes, 0, sizeof(ext_trade_routes));
-  crt_memset_and_labs((uint8_t *)ext_stop_cargo, 0, sizeof(ext_stop_cargo));
-}
-
-static void ext_rebuild_masks(ExtStopCargo *es) {
-  int i;
-  es->unload_mask = 0;
-  es->load_mask = 0;
-  for (i = 0; i < (int)es->unload_count && i < 16; ++i) {
-    es->unload_mask |= (uint16_t)(1U << (es->unload_list[i] & 15U));
-  }
-  for (i = 0; i < (int)es->load_count && i < 16; ++i) {
-    es->load_mask |= (uint16_t)(1U << (es->load_list[i] & 15U));
-  }
-}
-
-static void ext_mirror_stop_to_stock(int16_t r, int16_t s) {
-  struct TradeRouteRecord *rec;
-  struct TradeRouteStop *st;
-  ExtStopCargo *es;
-  int i;
-  uint8_t uc, lc;
-  if (r < 0 || r >= EXT_ROUTE_MAX_COUNT || s < 0 || s >= ROUTE_MAX_STOPS) return;
-  rec = ext_route_ptr(r);
-  if (!rec) return;
-  st = &rec->stops[s];
-  es = &ext_stop_cargo[r][s];
-  uc = (es->unload_count > 6U) ? 6U : es->unload_count;
-  lc = (es->load_count > 6U) ? 6U : es->load_count;
-  st->packed_counts = (uint8_t)((lc << 4) | (uc & 15U));
-  for (i = 0; i < 6; ++i) st->cargo_bytes[i] = 0;
-  for (i = 0; i < (int)uc; ++i) {
-    uint8_t c = (uint8_t)(es->unload_list[i] & 15U);
-    int b = 3 + (i >> 1);
-    if (i & 1) st->cargo_bytes[b] = (uint8_t)((st->cargo_bytes[b] & 0x0FU) | (c << 4));
-    else st->cargo_bytes[b] = (uint8_t)((st->cargo_bytes[b] & 0xF0U) | c);
-  }
-  for (i = 0; i < (int)lc; ++i) {
-    uint8_t c = (uint8_t)(es->load_list[i] & 15U);
-    int b = (i >> 1);
-    if (i & 1) st->cargo_bytes[b] = (uint8_t)((st->cargo_bytes[b] & 0x0FU) | (c << 4));
-    else st->cargo_bytes[b] = (uint8_t)((st->cargo_bytes[b] & 0xF0U) | c);
-  }
-  ext_rebuild_masks(es);
-  es->synced = 1;
-  es->mirror_colony = st->colony_index;
-  es->mirror_packed = st->packed_counts;
-}
-
-static ExtStopCargo *ext_ensure_stop_synced(int16_t r, int16_t s) {
-  struct TradeRouteRecord *rec;
-  struct TradeRouteStop *st;
-  ExtStopCargo *es;
-  int i;
-  if (r < 0 || r >= EXT_ROUTE_MAX_COUNT || s < 0 || s >= ROUTE_MAX_STOPS) return 0;
-  es = &ext_stop_cargo[r][s];
-  rec = ext_route_ptr(r);
-  if (!rec) return es;
-  st = &rec->stops[s];
-  if (!es->synced || es->mirror_colony != st->colony_index || es->mirror_packed != st->packed_counts) {
-    uint8_t uc = (uint8_t)(st->packed_counts & 15U);
-    uint8_t lc = (uint8_t)((st->packed_counts >> 4) & 15U);
-    if (uc > 6U) uc = 6U;
-    if (lc > 6U) lc = 6U;
-    es->unload_count = uc;
-    es->load_count = lc;
-    for (i = 0; i < (int)uc; ++i) {
-      uint8_t b = st->cargo_bytes[3 + (i >> 1)];
-      es->unload_list[i] = (i & 1) ? (uint8_t)(b >> 4) : (uint8_t)(b & 15U);
-    }
-    for (i = 0; i < (int)lc; ++i) {
-      uint8_t b = st->cargo_bytes[i >> 1];
-      es->load_list[i] = (i & 1) ? (uint8_t)(b >> 4) : (uint8_t)(b & 15U);
-    }
-    ext_rebuild_masks(es);
-    es->synced = 1;
-    es->mirror_colony = st->colony_index;
-    es->mirror_packed = st->packed_counts;
-  }
-  return es;
-}
-
-int16_t ovl18_get_stop_cargo_ext(int16_t load_column, int16_t index) {
-  ExtStopCargo *es = ext_ensure_stop_synced(selected_route_index, selected_stop_index);
-  if (!es || index < 0 || index >= 16) return 0;
-  return load_column ? (int16_t)es->load_list[index] : (int16_t)es->unload_list[index];
-}
-
-void ovl18_set_stop_cargo_ext(int16_t load_column, int16_t index, int16_t cargo) {
-  ExtStopCargo *es = ext_ensure_stop_synced(selected_route_index, selected_stop_index);
-  if (!es || index < 0 || index >= 16) return;
-  if (load_column) es->load_list[index] = (uint8_t)(cargo & 15);
-  else es->unload_list[index] = (uint8_t)(cargo & 15);
-  ext_mirror_stop_to_stock(selected_route_index, selected_stop_index);
-}
-
-uint16_t ovl18_get_stop_cargo_mask(int16_t load_column) {
-  ExtStopCargo *es = ext_ensure_stop_synced(selected_route_index, selected_stop_index);
-  if (!es) return 0;
-  return load_column ? es->load_mask : es->unload_mask;
-}
-
-void ovl18_set_stop_cargo_mask(int16_t load_column, uint16_t mask) {
-  ExtStopCargo *es = ext_ensure_stop_synced(selected_route_index, selected_stop_index);
-  int c, n = 0;
-  if (!es) return;
-  for (c = 0; c < 16; ++c) {
-    if ((mask & (uint16_t)(1U << c)) != 0U) {
-      if (load_column) es->load_list[n++] = (uint8_t)c;
-      else es->unload_list[n++] = (uint8_t)c;
-    }
-  }
-  if (load_column) es->load_count = (uint8_t)n;
-  else es->unload_count = (uint8_t)n;
-  ext_mirror_stop_to_stock(selected_route_index, selected_stop_index);
-}
-#endif
-
 /* resident image 0x194BE; target 0000:0000. */
 /* Select a record in the relocated route table. */
 /* @casm-func addr=0x0000 seg=0x0000 size=26 cc=far-caller label=ovl_18_thunk_12CE */
 void select_trade_route_record(int16_t index) {
   int16_t record_offset = index;
   selected_route_index = record_offset;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (index >= ROUTE_MAX_COUNT && index < EXT_ROUTE_MAX_COUNT) {
-    route_offset = (uint16_t)((index - ROUTE_MAX_COUNT) * ROUTE_RECORD_BYTES);
-    route_segment = ext_get_route_segment();
-    return;
-  }
-#endif
   record_offset = record_offset * ROUTE_RECORD_BYTES;
   /* The relocated route array starts at offset zero. */
   record_offset += 0;
@@ -1402,14 +1242,6 @@ uint8_t far *get_route_cargo_byte_address(int16_t cargo_slot) {
 /* @casm-func addr=0x0522 seg=0x0000 size=37 cc=far-caller locals="int16_t unused_word" pad-after=1 label=ovl_18_thunk_222A */
 int16_t get_stop_cargo_count(int16_t load_column) {
   int16_t unused_word; /* Original reserved frame word. */
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  {
-    ExtStopCargo *es = ext_ensure_stop_synced(selected_route_index, selected_stop_index);
-    if (es) {
-      return load_column != 0 ? (int16_t)es->load_count : (int16_t)es->unload_count;
-    }
-  }
-#endif
   if (load_column != 0)
     return (int8_t)selected_stop->packed_counts >> 4;
   return (int8_t)(selected_stop->packed_counts & ROUTE_CARGO_NIBBLE_MASK);
@@ -1421,20 +1253,6 @@ int16_t get_stop_cargo_count(int16_t load_column) {
 void set_stop_cargo_count(int16_t load_column, int16_t count) {
   /* @casm save=none */
   uint16_t stop;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  {
-    ExtStopCargo *es = ext_ensure_stop_synced(selected_route_index, selected_stop_index);
-    if (es) {
-      int16_t c = count;
-      if (c < 0) c = 0;
-      if (c > EXT_ROUTE_MAX_CARGO) c = EXT_ROUTE_MAX_CARGO;
-      if (load_column != 0) es->load_count = (uint8_t)c;
-      else es->unload_count = (uint8_t)c;
-      ext_mirror_stop_to_stock(selected_route_index, selected_stop_index);
-      return;
-    }
-  }
-#endif
   if (load_column != 0) {
     stop = stop_offset;
     dos_set_es(stop_segment);
@@ -1463,13 +1281,6 @@ void set_stop_cargo_count(int16_t load_column, int16_t count) {
 int16_t get_stop_cargo_type(int16_t cargo_slot) {
   uint8_t packed;
   uint16_t offset;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (cargo_slot >= 0 && cargo_slot < 12) {
-    int16_t col = (cargo_slot >= 6) ? 1 : 0;
-    int16_t idx = (cargo_slot >= 6) ? (cargo_slot - 6) : cargo_slot;
-    return ovl18_get_stop_cargo_ext(col, idx);
-  }
-#endif
 #ifdef __CASM__
   {
     uint8_t far *address = call_route_cargo_address(cargo_slot);
@@ -1500,14 +1311,6 @@ void set_stop_cargo_type(int16_t cargo_slot, int16_t cargo) {
   uint8_t far *cargo_address; /* Reserved original frame slot. */
   uint8_t packed;
   uint16_t offset;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (cargo_slot >= 0 && cargo_slot < 12) {
-    int16_t col = (cargo_slot >= 6) ? 1 : 0;
-    int16_t idx = (cargo_slot >= 6) ? (cargo_slot - 6) : cargo_slot;
-    ovl18_set_stop_cargo_ext(col, idx, cargo);
-    return;
-  }
-#endif
 #ifdef __CASM__
   {
     uint8_t far *address = call_route_cargo_address(cargo_slot);
@@ -1555,16 +1358,6 @@ done:
 void set_stop_colony(int16_t colony) {
   int16_t colony_index = colony;
   selected_stop->colony_index = colony_index;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (selected_route_index >= 0 && selected_route_index < EXT_ROUTE_MAX_COUNT &&
-      selected_stop_index >= 0 && selected_stop_index < ROUTE_MAX_STOPS) {
-    crt_memset_and_labs((uint8_t *)&ext_stop_cargo[selected_route_index][selected_stop_index],
-                        0, sizeof(ExtStopCargo));
-    ext_stop_cargo[selected_route_index][selected_stop_index].synced = 1;
-    ext_stop_cargo[selected_route_index][selected_stop_index].mirror_colony = colony_index;
-    ext_stop_cargo[selected_route_index][selected_stop_index].mirror_packed = 0;
-  }
-#endif
   /* @casm form=reset-sp */ call_write_route_cargo_count(1, 0);
   call_write_route_cargo_count(0, 0);
   return;
@@ -1639,13 +1432,6 @@ stop_body:
 #endif
     dos_pop_ds();
   }
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (selected_route_index >= 0 && selected_route_index < EXT_ROUTE_MAX_COUNT &&
-      stop_index >= 0 && stop_index + 1 < ROUTE_MAX_STOPS) {
-    ext_stop_cargo[selected_route_index][stop_index] =
-        ext_stop_cargo[selected_route_index][stop_index + 1];
-  }
-#endif
   /* @casm form=inc */ ++stop_index;
 stop_cond:
   index_offset = route_offset;
@@ -1727,19 +1513,6 @@ unit_cond:
   route_index = value;
   goto route_cond;
 route_body:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  {
-    struct TradeRouteRecord *dst_r = ext_route_ptr(route_index);
-    struct TradeRouteRecord *src_r = ext_route_ptr((int16_t)(route_index + 1));
-    if (dst_r && src_r) {
-      int k;
-      *dst_r = *src_r;
-      for (k = 0; k < ROUTE_MAX_STOPS; ++k) {
-        ext_stop_cargo[route_index][k] = ext_stop_cargo[route_index + 1][k];
-      }
-    }
-  }
-#else
   value = route_index * ROUTE_RECORD_BYTES;
   count_value = value;
   value += ROUTE_RECORD_BYTES;
@@ -1761,7 +1534,6 @@ route_body:
 #endif
     dos_pop_ds();
   }
-#endif
   /* @casm form=inc */ ++route_index;
 route_cond:
   value = trade_route_count;
@@ -1790,9 +1562,6 @@ int16_t choose_trade_route_dialog(int16_t filter, int16_t selection, uint8_t *ke
   dialog_segment = value;
   dialog_offset = value;
   if ((int16_t)trade_route_count >= 1) goto open_dialog;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (key != trade_delete_key) goto open_dialog;
-#endif
   /* @casm form=lea */ group = game_dialog_group;
   /* @casm form=lea */ message_key = no_routes_key;
 show_message:
@@ -1866,13 +1635,6 @@ test_route:
     transport_type = 1;
     goto check_filter;
   }
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (key != trade_delete_key && (int16_t)trade_route_count < EXT_ROUTE_MAX_COUNT) {
-    static uint8_t suggest_caption[] = "Suggest Smart Route";
-    add_route_dialog_item_words(dialog_offset, dialog_segment, (uint8_t far *)suggest_caption, 9999);
-    ++matching_count;
-  }
-#endif
   if (matching_count != 0) goto run_dialog;
   if (filter == 2) {
     value = 1;
@@ -1897,13 +1659,6 @@ set_label:
 run_dialog:
   value = run_route_dialog_words(dialog_offset, dialog_segment);
   chosen_item = value;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (value == 9999) {
-    int16_t hint = (filter == 2) ? 1 : ((filter == 1) ? 0 : -1);
-    result = ovl18_suggest_trade_route(hint);
-    goto cleanup;
-  }
-#endif
   if (/* @casm form=or */ value > 0) {
     /* @casm form=dec */ --value;
     result = value;
@@ -2040,15 +1795,11 @@ void draw_trade_route_editor(void) {
   draw_route_filled_rect(34, surface_width_word, surface_height_word, surface_offset, surface_segment);
   (/* @casm order=rtl */ crt_far_strcpy((void far *)caption, find_nth_string_in_buf(route_header_labels[ROUTE_LABEL_TITLE])));
   ovl_dispatch_50(caption);
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  value = (int16_t)(selected_route_index + 1);
-#else
   value = (int16_t)route_offset;
   value -= 0;
   divisor = ROUTE_RECORD_BYTES;
   value = value / divisor;
   /* @casm form=inc */ ++value;
-#endif
   append_int_to_buf((uint8_t far *)caption, value);
   draw_route_centered((uint8_t far *)caption, 0, VGA_SCREEN_WIDTH, 5, 15);
   caption[0] = 0;
@@ -2111,11 +1862,7 @@ append_transport:
   stop_index = 0;
   /* @casm pad=nop */ goto test_stop;
 unload_loop:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  value = ovl18_get_stop_cargo_ext(0, cargo_index);
-#else
   value = call_read_route_cargo(value);
-#endif
   cargo_type = value;
   if (/* @casm form=or */ value >= 0) {
     value += ROUTE_CARGO_SPRITE_BASE;
@@ -2134,13 +1881,6 @@ unload_loop:
     value = dos_es_load16((uint16_t)((uint16_t)(offset + (uint16_t)saved_value) + ROUTE_CARGO_SPRITE_WIDTH_OFFSET));
     /* @casm form=inc */ ++value;
     /* @casm form=inc */ ++value;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-    if (cargo_count > 6) {
-      int16_t compact = (int16_t)(72 / cargo_count);
-      if (compact < 4) compact = 4;
-      if (value > compact) value = compact;
-    }
-#endif
     text_x += value;
   }
   /* @casm form=inc */ ++cargo_index;
@@ -2153,12 +1893,8 @@ test_unload:
   cargo_index = 0;
   goto test_load;
 load_loop:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  value = ovl18_get_stop_cargo_ext(1, cargo_index);
-#else
   value += ROUTE_CARGO_SLOTS_PER_COLUMN;
   value = call_read_route_cargo(value);
-#endif
   cargo_type = value;
   if (/* @casm form=or */ value >= 0) {
     value += ROUTE_CARGO_SPRITE_BASE;
@@ -2177,13 +1913,6 @@ load_loop:
     value = dos_es_load16((uint16_t)((uint16_t)(offset + (uint16_t)saved_value) + ROUTE_CARGO_SPRITE_WIDTH_OFFSET));
     /* @casm form=inc */ ++value;
     /* @casm form=inc */ ++value;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-    if (cargo_count > 6) {
-      int16_t compact = (int16_t)(108 / cargo_count);
-      if (compact < 5) compact = 5;
-      if (value > compact) value = compact;
-    }
-#endif
     text_x += value;
   }
   /* @casm form=inc */ ++cargo_index;
@@ -2223,13 +1952,6 @@ test_stop:
   value = -value;
   icon_y = value;
   (/* @casm order=rtl */ draw_route_centered(find_nth_string_in_buf(route_done_label), (text_x = 280), 30, value, 15));
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  {
-    static uint8_t suggest_btn[] = "Suggest";
-    draw_route_rect_outline(180, 170, 268, 0, 189, surface_width_word, surface_height_word, surface_offset, surface_segment);
-    draw_route_centered((uint8_t far *)suggest_btn, 180, 88, value, 14);
-  }
-#endif
   draw_route_flip_image(0, 0, 0, VGA_SCREEN_HEIGHT, VGA_SCREEN_WIDTH, 0);
   return;
 }
@@ -2355,12 +2077,8 @@ void edit_trade_cargo_column(int16_t load_column) {
   goto test_cargo;
 next_cargo:
   if (selected_slot >= 0) goto choose_edit;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  value = ovl18_get_stop_cargo_ext(load_column, cargo_index);
-#else
   value += cargo_base;
   value = call_read_route_cargo(value);
-#endif
   cargo_type = value;
   value = mouse_x;
   saved_value = cargo_type;
@@ -2373,14 +2091,6 @@ next_cargo:
   count_value = dos_es_load16(offset + saved_value + ROUTE_CARGO_SPRITE_WIDTH_OFFSET);
   /* @casm form=inc */ ++count_value;
   /* @casm form=inc */ ++count_value;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (cargo_count > 6) {
-    int16_t max_w = load_column ? 108 : 72;
-    int16_t compact = (int16_t)(max_w / cargo_count);
-    if (compact < 4) compact = 4;
-    if (count_value > compact) count_value = compact;
-  }
-#endif
   cursor_x += count_value;
   if (cursor_x > value) {
     value = cargo_index;
@@ -2391,24 +2101,14 @@ test_cargo:
   value = cargo_index;
   if (cargo_count > value) goto next_cargo;
 choose_edit:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if ((selected_slot < 0) && (cargo_count >= EXT_ROUTE_MAX_CARGO)) {
-    goto redraw;
-  }
-#else
   if ((selected_slot < 0) && (cargo_count >= ROUTE_CARGO_SLOTS_PER_COLUMN)) {
     /* @casm branch=near */ goto redraw;
   }
-#endif
   if (selected_slot < 0) goto add_cargo;
   value = selected_slot;
   shift_index = value;
   goto test_shift;
 shift_cargo:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  ovl18_set_stop_cargo_ext(load_column, shift_index,
-                           ovl18_get_stop_cargo_ext(load_column, (int16_t)(shift_index + 1)));
-#else
   value = shift_index;
   value += cargo_base;
   count_value = value;
@@ -2416,7 +2116,6 @@ shift_cargo:
   saved_value = count_value;
   value = (/* @casm stage=after-push */ call_read_route_cargo(value));
   call_write_route_cargo(saved_value, value);
-#endif
   /* @casm form=inc */ ++shift_index;
 test_shift:
   value = cargo_count;
@@ -2434,11 +2133,7 @@ add_cargo:
   }
   cargo_type = value;
   if (/* @casm form=or */ value < 0) goto redraw;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  ovl18_set_stop_cargo_ext(load_column, cargo_count, value);
-#else
   (/* @casm order=rtl */ call_write_route_cargo(cargo_count + cargo_base, value));
-#endif
   value = cargo_count;
   /* @casm form=inc */ ++value;
 write_count:
@@ -2518,14 +2213,6 @@ void handle_trade_editor_click(void) {
     }
   }
   if (mouse_y >= ROUTE_DONE_TOP) {
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-    if (mouse_x >= 180 && mouse_x <= 268) {
-      if (ovl18_suggest_into_current_route() >= 0) {
-        call_draw_trade_route();
-      }
-      return;
-    }
-#endif
     route_editor_active = 0;
   }
 done:
@@ -2578,14 +2265,6 @@ exit_editor:
   route_editor_active = 0;
   /* @casm pad=nop */ goto check_click;
 check_key:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (value == 's' || value == 'S') {
-    if (ovl18_suggest_into_current_route() >= 0) {
-      call_draw_trade_route();
-    }
-    goto check_click;
-  }
-#endif
   value -= KEY_ENTER;
   if (value == 0) goto exit_editor;
   value -= 14; /* KEY_ESCAPE - KEY_ENTER */
@@ -2619,13 +2298,8 @@ void create_trade_route_dialog(void) {
   int16_t sea_route, duplicate_found, route_type, scratch_64;
   int16_t value;
   int16_t offset;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if ((int16_t)trade_route_count >= EXT_ROUTE_MAX_COUNT) {
-    route_limit_arg = EXT_ROUTE_MAX_COUNT;
-#else
   if ((int16_t)trade_route_count >= ROUTE_MAX_COUNT) {
     route_limit_arg = ROUTE_MAX_COUNT;
-#endif
     route_limit_arg_high = 0;
     {
       /* @casm form=lea */ uint8_t *group = game_dialog_group;
@@ -2693,26 +2367,9 @@ test_duplicate:
   if (duplicate_found == 0) {
     value = retry_index;
     if ((int16_t)trade_route_count > value) {
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-      {
-        struct TradeRouteRecord *existing = ext_route_ptr(value);
-        int16_t cmp = 1;
-        if (existing) {
-          uint16_t k = 0;
-          cmp = 0;
-          while (caption[k] || existing->name[k]) {
-            if (caption[k] != existing->name[k]) { cmp = 1; break; }
-            ++k;
-            if (k >= 32u) break;
-          }
-        }
-        value = cmp;
-      }
-#else
       value *= ROUTE_RECORD_BYTES;
       value += 0;
       value = compare_route_name_words((uint8_t far *)caption, value, ROUTE_TABLE_SEGMENT);
-#endif
       if (/* @casm form=or */ value != 0) goto advance;
       duplicate_found = 1;
       if (duplicate_name != value) goto change_suffix;
@@ -2810,19 +2467,6 @@ unit_cond:
   copy_index = value;
   goto route_cond;
 route_body:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  {
-    struct TradeRouteRecord *dst_r = ext_route_ptr(copy_index);
-    struct TradeRouteRecord *src_r = ext_route_ptr((int16_t)(copy_index + 1));
-    if (dst_r && src_r) {
-      int k;
-      *dst_r = *src_r;
-      for (k = 0; k < ROUTE_MAX_STOPS; ++k) {
-        ext_stop_cargo[copy_index][k] = ext_stop_cargo[copy_index + 1][k];
-      }
-    }
-  }
-#else
   value = copy_index * ROUTE_RECORD_BYTES;
   count_value = value;
   value += ROUTE_RECORD_BYTES;
@@ -2841,7 +2485,6 @@ route_body:
 #endif
     dos_pop_ds();
   }
-#endif
   /* @casm form=inc */ ++copy_index;
 route_cond:
   value = trade_route_count;
@@ -3398,302 +3041,3 @@ refresh_exit:
 }
 /* @casm-pad bytes=1 byte=0x90 */
 /* @casm-pad bytes=2 byte=0x00 */
-
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-static int16_t ext_colony_is_coastal(int16_t col_idx) {
-  if (col_idx < 0 || col_idx >= (int16_t)colony_count) return 0;
-  if ((Colony[col_idx].production_bonus_flags & 0x40U) != 0U) return 1;
-  return (int16_t)(find_best_adjacent_terrain((int16_t)Colony[col_idx].x,
-                                              (int16_t)Colony[col_idx].y) != 0);
-}
-
-static int16_t ext_colony_has_bldg(int16_t col_idx, int16_t bldg_id) {
-  if (col_idx < 0 || col_idx >= (int16_t)colony_count) return 0;
-  return (int16_t)((Colony[col_idx].buildings[bldg_id >> 3] & (uint8_t)(1U << (bldg_id & 7))) != 0U);
-}
-
-static int16_t ext_colony_factory_tier(int16_t col_idx, int16_t raw_cargo) {
-  switch (raw_cargo) {
-    case 1: /* Sugar -> Rum */
-      if (ext_colony_has_bldg(col_idx, 29)) return 3;
-      if (ext_colony_has_bldg(col_idx, 28)) return 2;
-      if (ext_colony_has_bldg(col_idx, 27)) return 1;
-      return 0;
-    case 2: /* Tobacco -> Cigars */
-      if (ext_colony_has_bldg(col_idx, 26)) return 3;
-      if (ext_colony_has_bldg(col_idx, 25)) return 2;
-      if (ext_colony_has_bldg(col_idx, 24)) return 1;
-      return 0;
-    case 3: /* Cotton -> Cloth */
-      if (ext_colony_has_bldg(col_idx, 23)) return 3;
-      if (ext_colony_has_bldg(col_idx, 22)) return 2;
-      if (ext_colony_has_bldg(col_idx, 21)) return 1;
-      return 0;
-    case 4: /* Furs -> Coats */
-      if (ext_colony_has_bldg(col_idx, 34)) return 3;
-      if (ext_colony_has_bldg(col_idx, 33)) return 2;
-      if (ext_colony_has_bldg(col_idx, 32)) return 1;
-      return 0;
-    case 5: /* Lumber -> Carpenter / Lumber Mill */
-      if (ext_colony_has_bldg(col_idx, 36)) return 3;
-      if (ext_colony_has_bldg(col_idx, 35)) return 1;
-      return 0;
-    case 6: /* Ore -> Blacksmith / Iron Works */
-      if (ext_colony_has_bldg(col_idx, 41)) return 3;
-      if (ext_colony_has_bldg(col_idx, 40)) return 2;
-      if (ext_colony_has_bldg(col_idx, 39)) return 1;
-      return 0;
-    default:
-      return 0;
-  }
-}
-
-static int16_t ext_route_exists(int16_t transport_type, int16_t stop0, int16_t stop1, int16_t ignore_idx) {
-  int16_t i;
-  for (i = 0; i < (int16_t)trade_route_count && i < EXT_ROUTE_MAX_COUNT; ++i) {
-    struct TradeRouteRecord *r;
-    if (i == ignore_idx) continue;
-    r = ext_route_ptr(i);
-    if (!r || r->stop_count < 2) continue;
-    if ((int16_t)r->transport_type != transport_type) continue;
-    if ((r->stops[0].colony_index == stop0 && r->stops[1].colony_index == stop1) ||
-        (r->stops[0].colony_index == stop1 && r->stops[1].colony_index == stop0)) {
-      return 1;
-    }
-  }
-  return 0;
-}
-
-static void ext_build_auto_name(uint8_t *dst, const uint8_t *a, const uint8_t *b) {
-  int pos = 0, i;
-  const char *prefix = "Auto: ";
-  for (i = 0; prefix[i] && pos < 30; ++i) dst[pos++] = (uint8_t)prefix[i];
-  for (i = 0; a && a[i] && i < 10 && pos < 29; ++i) dst[pos++] = a[i];
-  if (pos < 28) dst[pos++] = ' ';
-  if (pos < 29) dst[pos++] = '-';
-  if (pos < 30) dst[pos++] = ' ';
-  for (i = 0; b && b[i] && i < 10 && pos < 31; ++i) dst[pos++] = b[i];
-  dst[pos] = 0;
-}
-
-static int16_t ext_compute_suggestion(
-    int16_t transport_hint, int16_t ignore_route_idx,
-    int16_t *out_type, int16_t *out_s0, int16_t *out_s1,
-    uint16_t *out_s0_load, uint16_t *out_s0_unload,
-    uint16_t *out_s1_load, uint16_t *out_s1_unload,
-    uint8_t *out_name) {
-  uint8_t nat = active_nation;
-  uint16_t boycotts = (nat < 4) ? Nation[nat].boycott_bitmap : 0U;
-  int32_t best_score = -1;
-  int16_t b_type = 0, b_s0 = -1, b_s1 = -1;
-  uint16_t b_s0_load = 0, b_s0_unload = 0, b_s1_load = 0, b_s1_unload = 0;
-  int16_t i, j, c;
-
-  /* Pattern 1: Raw-Material -> Factory Feed (Sugar->Rum, Tobacco->Cigars, Cotton->Cloth, Furs->Coats, Lumber->Mill, Ore->Tools) */
-  for (i = 0; i < (int16_t)colony_count; ++i) {
-    if (Colony[i].nation != nat || Colony[i].population <= 0) continue;
-    for (j = 0; j < (int16_t)colony_count; ++j) {
-      int16_t same_land, both_coastal, ttype;
-      uint16_t raw_mask = 0;
-      uint16_t return_mask = 0;
-      int32_t score = 0;
-      if (i == j || Colony[j].nation != nat || Colony[j].population <= 0) continue;
-      both_coastal = (int16_t)(ext_colony_is_coastal(i) && ext_colony_is_coastal(j));
-      same_land = (int16_t)(route_region_at((int16_t)Colony[i].x, (int16_t)Colony[i].y) ==
-                            route_region_at((int16_t)Colony[j].x, (int16_t)Colony[j].y));
-      if (transport_hint == 1) {
-        if (!both_coastal) continue;
-        ttype = 1;
-      } else if (transport_hint == 0) {
-        if (!same_land) continue;
-        ttype = 0;
-      } else {
-        if (same_land) ttype = 0;
-        else if (both_coastal) ttype = 1;
-        else continue;
-      }
-      for (c = 1; c <= 6; ++c) {
-        int16_t dst_tier = ext_colony_factory_tier(j, c);
-        int16_t src_tier = ext_colony_factory_tier(i, c);
-        int16_t src_stock = Colony[i].stock[c];
-        int16_t dst_stock = Colony[j].stock[c];
-        int16_t src_surplus = (int16_t)(((Colony[i].export_mask & (uint16_t)(1U << c)) != 0U) || src_stock >= 25);
-        if (dst_tier > src_tier && src_surplus && dst_stock < 120) {
-          raw_mask |= (uint16_t)(1U << c);
-          score += (int32_t)(dst_tier - src_tier) * 120 + (int32_t)src_stock * 3 + (120 - dst_stock);
-        }
-      }
-      if (raw_mask == 0U) continue;
-      /* Backhaul Tools/Muskets if destination has surplus and origin needs them */
-      if (Colony[j].stock[14] >= 40 && Colony[i].stock[14] < 40) return_mask |= (uint16_t)(1U << 14);
-      if (ext_route_exists(ttype, i, j, ignore_route_idx)) score -= 5000;
-      if (score > best_score) {
-        best_score = score;
-        b_type = ttype;
-        b_s0 = i; b_s1 = j;
-        b_s0_load = raw_mask; b_s0_unload = return_mask;
-        b_s1_load = return_mask; b_s1_unload = raw_mask;
-      }
-    }
-  }
-
-  /* Pattern 2: Coastal Colony -> Europe high-price export (Sea Route) */
-  if (transport_hint != 0) {
-    static const uint8_t export_goods[10] = { 7, 10, 12, 9, 11, 1, 2, 3, 4, 13 };
-    for (i = 0; i < (int16_t)colony_count; ++i) {
-      uint16_t exp_mask = 0;
-      uint16_t imp_mask = 0;
-      int32_t score = 0;
-      int k;
-      if (Colony[i].nation != nat || Colony[i].population <= 0) continue;
-      if (!ext_colony_is_coastal(i)) continue;
-      for (k = 0; k < 10; ++k) {
-        int16_t cg = (int16_t)export_goods[k];
-        int16_t price = (nat < 4 && Nation[nat].market_price[cg] > 0) ? (int16_t)Nation[nat].market_price[cg] : 4;
-        int16_t stock = Colony[i].stock[cg];
-        if ((boycotts & (uint16_t)(1U << cg)) != 0U) continue;
-        if (stock >= 15 || (Colony[i].export_mask & (uint16_t)(1U << cg)) != 0U) {
-          exp_mask |= (uint16_t)(1U << cg);
-          score += (int32_t)(stock + 15) * (int32_t)price;
-        }
-      }
-      if (exp_mask == 0U) {
-        /* Fallback: select top 4 non-boycotted cash exports for coastal port */
-        for (k = 0; k < 5; ++k) {
-          int16_t cg = (int16_t)export_goods[k];
-          if ((boycotts & (uint16_t)(1U << cg)) == 0U) {
-            exp_mask |= (uint16_t)(1U << cg);
-            score += 40;
-          }
-        }
-      }
-      if (Colony[i].stock[14] < 20 && (boycotts & (uint16_t)(1U << 14)) == 0U) {
-        imp_mask |= (uint16_t)(1U << 14);
-      }
-      if (exp_mask == 0U) continue;
-      if (ext_route_exists(1, i, ROUTE_EUROPE, ignore_route_idx)) score -= 5000;
-      if (score > best_score) {
-        best_score = score;
-        b_type = 1;
-        b_s0 = i; b_s1 = ROUTE_EUROPE;
-        b_s0_load = exp_mask; b_s0_unload = imp_mask;
-        b_s1_load = imp_mask; b_s1_unload = exp_mask;
-      }
-    }
-  }
-
-  /* Pattern 3: Inland / Satellite Colony -> Coastal Port feeder (Land Route) */
-  if (transport_hint != 1) {
-    for (i = 0; i < (int16_t)colony_count; ++i) {
-      if (Colony[i].nation != nat || Colony[i].population <= 0) continue;
-      for (j = 0; j < (int16_t)colony_count; ++j) {
-        uint16_t feed_mask = 0;
-        int32_t score = 0;
-        if (i == j || Colony[j].nation != nat || Colony[j].population <= 0) continue;
-        if (route_region_at((int16_t)Colony[i].x, (int16_t)Colony[i].y) !=
-            route_region_at((int16_t)Colony[j].x, (int16_t)Colony[j].y)) continue;
-        if (!ext_colony_is_coastal(j) && ext_colony_is_coastal(i)) continue;
-        for (c = 1; c <= 12; ++c) {
-          if (c == 5 || c == 8) continue;
-          if (Colony[i].stock[c] >= 15 || (Colony[i].export_mask & (uint16_t)(1U << c)) != 0U) {
-            feed_mask |= (uint16_t)(1U << c);
-            score += (int32_t)Colony[i].stock[c] * 2 + 25;
-          }
-        }
-        if (feed_mask == 0U) {
-          feed_mask = (uint16_t)((1U << 1) | (1U << 2) | (1U << 3) | (1U << 4) | (1U << 7));
-          score = 30;
-        }
-        if (!ext_colony_is_coastal(i) && ext_colony_is_coastal(j)) {
-          score += 150;
-        }
-        if (ext_route_exists(0, i, j, ignore_route_idx)) score -= 5000;
-        if (score > best_score) {
-          best_score = score;
-          b_type = 0;
-          b_s0 = i; b_s1 = j;
-          b_s0_load = feed_mask; b_s0_unload = 0U;
-          b_s1_load = 0U; b_s1_unload = feed_mask;
-        }
-      }
-    }
-  }
-
-  if (b_s0 < 0 || b_s1 < 0) return -1;
-  *out_type = b_type;
-  *out_s0 = b_s0;
-  *out_s1 = b_s1;
-  *out_s0_load = b_s0_load;
-  *out_s0_unload = b_s0_unload;
-  *out_s1_load = b_s1_load;
-  *out_s1_unload = b_s1_unload;
-  if (out_name) {
-    const uint8_t *nb = (b_s1 == ROUTE_EUROPE) ? (const uint8_t *)"Europe" : Colony[b_s1].name;
-    ext_build_auto_name(out_name, Colony[b_s0].name, nb);
-  }
-  return 0;
-}
-
-int16_t ovl18_suggest_trade_route(int16_t transport_hint) {
-  int16_t ttype, s0, s1, ridx;
-  uint16_t s0_l, s0_u, s1_l, s1_u;
-  uint8_t name_buf[32];
-  struct TradeRouteRecord *rec;
-  if ((int16_t)trade_route_count >= EXT_ROUTE_MAX_COUNT) return -1;
-  if (ext_compute_suggestion(transport_hint, -1, &ttype, &s0, &s1,
-                             &s0_l, &s0_u, &s1_l, &s1_u, name_buf) < 0) {
-    return -1;
-  }
-  ridx = (int16_t)trade_route_count;
-  select_trade_route_record(ridx);
-  rec = ext_route_ptr(ridx);
-  if (!rec) return -1;
-  crt_memset_and_labs((uint8_t *)rec, 0, sizeof(*rec));
-  crt_far_strcpy((uint8_t far *)rec->name, (uint8_t far *)name_buf);
-  rec->transport_type = (uint8_t)ttype;
-  rec->stop_count = 2;
-  select_trade_route_stop(0);
-  set_stop_colony(s0);
-  ovl18_set_stop_cargo_mask(0, s0_u);
-  ovl18_set_stop_cargo_mask(1, s0_l);
-  select_trade_route_stop(1);
-  set_stop_colony(s1);
-  ovl18_set_stop_cargo_mask(0, s1_u);
-  ovl18_set_stop_cargo_mask(1, s1_l);
-  ++trade_route_count;
-  select_trade_route_record(ridx);
-  select_trade_route_stop(0);
-  return ridx;
-}
-
-int16_t ovl18_suggest_into_current_route(void) {
-  int16_t ridx = selected_route_index;
-  struct TradeRouteRecord *rec = ext_route_ptr(ridx);
-  int16_t hint, ttype, s0, s1;
-  uint16_t s0_l, s0_u, s1_l, s1_u;
-  uint8_t name_buf[32];
-  if (!rec) return -1;
-  hint = (int16_t)rec->transport_type;
-  if (ext_compute_suggestion(hint, ridx, &ttype, &s0, &s1,
-                             &s0_l, &s0_u, &s1_l, &s1_u, name_buf) < 0) {
-    if (ext_compute_suggestion(-1, ridx, &ttype, &s0, &s1,
-                               &s0_l, &s0_u, &s1_l, &s1_u, name_buf) < 0) {
-      return -1;
-    }
-  }
-  select_trade_route_record(ridx);
-  crt_far_strcpy((uint8_t far *)rec->name, (uint8_t far *)name_buf);
-  rec->transport_type = (uint8_t)ttype;
-  rec->stop_count = 2;
-  select_trade_route_stop(0);
-  set_stop_colony(s0);
-  ovl18_set_stop_cargo_mask(0, s0_u);
-  ovl18_set_stop_cargo_mask(1, s0_l);
-  select_trade_route_stop(1);
-  set_stop_colony(s1);
-  ovl18_set_stop_cargo_mask(0, s1_u);
-  ovl18_set_stop_cargo_mask(1, s1_l);
-  select_trade_route_stop(0);
-  return ridx;
-}
-#endif

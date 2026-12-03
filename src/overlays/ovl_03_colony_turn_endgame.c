@@ -8,6 +8,7 @@
 #include "overlay_stubs.h"
 #endif
 #include "../defs/casm_idioms.h"
+#include "../defs/col_patches.h"
 /* CASM_SINGLE_SOURCE_NATIVE_V1 */
 #ifndef __CASM__
 extern uint8_t ovl03_show_colony_notice(uint8_t *key, int16_t include_details, int16_t choice, int16_t tile_x, int16_t tile_y, int16_t selector, int16_t sound);
@@ -1245,6 +1246,42 @@ announce:
   value = build_item;
   ovl03_last_building = value;
 refresh:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_EMPIRE_ADVISOR_JUMP)
+  if (build_kind == CONSTRUCTION_BUILDING && build_item == 18) {
+    /* Persistent Custom House export allow-bits live in aux_flags_8a (Colony+0x8A):
+     * Silver(7), Rum(9), Cigars(10), Cloth(11), Coats(12) -> 0x1E80. */
+    ((struct Ovl03ColonyTurnFields *)ovl03_current_turn_colony)->aux_flags_8a |= 0x1E80U;
+  }
+#endif
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_BUILD)
+  if (build_kind == CONSTRUCTION_BUILDING &&
+      ((((uint8_t *)ovl03_current_turn_colony)[0x8F] & 0x41) == 0x41)) {
+    if (((struct Colony *)ovl03_current_turn_colony)->nation < EUROPEAN_NATION_COUNT &&
+        ds_player_control_get((int16_t)(((struct Colony *)ovl03_current_turn_colony)->nation * PLAYER_STRIDE)) == 0) {
+      if (get_colony_flag_bit_cur(36) == 0 && (int16_t)((struct Colony *)ovl03_current_turn_colony)->population >= 3) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 36;
+      } else if (((struct Colony *)ovl03_current_turn_colony)->storage_capacity_tier == 0) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 15;
+      } else if (((struct Colony *)ovl03_current_turn_colony)->storage_capacity_tier == 1) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 16;
+      } else if (get_colony_flag_bit_cur(19) == 0) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 19;
+      } else if (get_colony_flag_bit_cur(20) == 0 && (int16_t)((struct Colony *)ovl03_current_turn_colony)->population >= 4) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 20;
+      } else if (get_colony_flag_bit_cur(0) == 0 && (int16_t)((struct Colony *)ovl03_current_turn_colony)->population >= 3) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 0;
+      } else if (get_colony_flag_bit_cur(3) == 0) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 3;
+      } else if (get_colony_flag_bit_cur(37) == 0 && (int16_t)((struct Colony *)ovl03_current_turn_colony)->population >= 3 &&
+                 (((struct Colony *)ovl03_current_turn_colony)->production_bonus_flags & 0x40) != 0) {
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 37;
+      } else if (build_item == 16) {
+        /* Clear Warehouse Expansion so it never loops into "nomorewarehouse" modal spam. */
+        ((struct Colony *)ovl03_current_turn_colony)->building_in_production = 255;
+      }
+    }
+  }
+#endif
   if (ovl03_build_refresh == 0) goto done;
   ovl_02_thunk_15E8__far_191F_05E8();
 done:
@@ -1647,12 +1684,31 @@ after_export_check:
   {
     /* @casm loc=si */ int16_t soff = cargo_or_slot << 1;
     /* @casm loc=bx */ uint8_t *col = (uint8_t *)ovl03_current_turn_colony;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_CUSTOM_HOUSE_SMART_RESERVE)
+    {
+      tools_needed = 50;
+      if (cargo_or_slot >= 1 && cargo_or_slot <= 4 &&
+          ((((uint8_t *)ovl03_current_turn_colony)[0x8F] & 0x48) == 0x48)) {
+        if (count_colonists_by_occupation((int16_t)(cargo_or_slot + 8)) > 0) {
+          tools_needed = 100;
+        }
+      }
+      col = (uint8_t *)ovl03_current_turn_colony;
+      if (*(int16_t *)(col + soff + 0x9a) < (int16_t)(tools_needed + 50)) goto compute_overflow;
+      {
+        int16_t sa = (int16_t)(*(int16_t *)(col + soff + 0x9a) - tools_needed);
+        sale_amount = sa;
+        *(int16_t *)(col + soff + 0x9a) -= sa;
+      }
+    }
+#else
     /* @casm branch=near */ if (*(int16_t *)(col + soff + 0x9a) < 100) goto compute_overflow;
     {
       int16_t sa = *(int16_t *)(col + soff + 0x9a) - 50;
       sale_amount = sa;
       *(int16_t *)(col + soff + 0x9a) -= sa;
     }
+#endif
   }
   production_delta -= sale_amount;
   {
@@ -2598,6 +2654,20 @@ ai_after_muskets:
   }
 /* Discard or sell goods that exceed storage capacity. */
 check_spoil_cap:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_SPOILAGE_GUARD)
+  if (cargo_or_slot >= 1 && cargo_or_slot <= 7 &&
+      ((((uint8_t *)ovl03_current_turn_colony)[0x8F] & 0x44) == 0x44)) {
+    if (count_colonists_by_occupation(17) < 3) {
+      for (pupil = 0; pupil < (int16_t)((struct Colony *)ovl03_current_turn_colony)->population; ++pupil) {
+        if (((struct Colony *)ovl03_current_turn_colony)->occupation[pupil] == (uint8_t)cargo_or_slot) {
+          clear_tile_for_cargo(pupil);
+          ((struct Colony *)ovl03_current_turn_colony)->occupation[pupil] = 17;
+          break;
+        }
+      }
+    }
+  }
+#endif
   {
     int16_t oa = overflow_amount;
     int16_t soff = cargo_or_slot << 1;
@@ -2678,6 +2748,23 @@ check_spoil_notice:
   }
 
   /* 12. Cargo-ready notices & tutorial 6. */
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_ASSIGN)
+  if (nation < EUROPEAN_NATION_COUNT && ds_player_control_get((int16_t)(nation * PLAYER_STRIDE)) == 0 &&
+      ((((uint8_t *)ovl03_current_turn_colony)[0x8F] & 0x42) == 0x42)) {
+    for (pupil = 0; pupil < (int16_t)((struct Colony *)ovl03_current_turn_colony)->population; ++pupil) {
+      worker_occupation = ((struct Colony *)ovl03_current_turn_colony)->profession[pupil];
+      if (worker_occupation >= 9 && worker_occupation <= 17 &&
+          ((struct Colony *)ovl03_current_turn_colony)->occupation[pupil] != (uint8_t)worker_occupation) {
+        if (count_colonists_by_occupation(worker_occupation) < 3) {
+          if (((struct Colony *)ovl03_current_turn_colony)->occupation[pupil] <= 8) {
+            clear_tile_for_cargo(pupil);
+          }
+          ((struct Colony *)ovl03_current_turn_colony)->occupation[pupil] = (uint8_t)worker_occupation;
+        }
+      }
+    }
+  }
+#endif
   /* @casm branch=near */ if (ovl03_notice_enabled == 0) goto depletion_check;
   /* @casm branch=near */ if ((ovl03_notice_options & 4) != 0) goto depletion_check;
   cargo_or_slot = 0;
@@ -3462,10 +3549,6 @@ count_ref_loop:
     uint16_t candidate_unit_type = colony_owner_index[unit_type_offset];
     unit_type = (int16_t)candidate_unit_type;
     if (candidate_unit_type != 6 && candidate_unit_type != 8 && candidate_unit_type != 11) goto count_ref_next;
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_REF_SURRENDER_DEADLOCK)
-    if (check_tile_is_ocean((uint16_t)ds_unit_x_get(unit_offset),
-                            (uint16_t)ds_unit_y_get(unit_offset)) != 0) goto count_ref_next;
-#endif
     /* @casm form=inc */ ++opposing_units;
   }
 count_ref_next:

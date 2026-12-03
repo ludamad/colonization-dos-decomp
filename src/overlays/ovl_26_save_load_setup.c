@@ -2114,6 +2114,31 @@ int16_t write_save_game(uint8_t *filename) {
     high |= working_value;
     if (high == 0) goto save_failed;
   }
+#if defined(NATIVE39_BUILD) && (defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED))
+  {
+    extern int8_t col_patch_unit_route[300];
+    extern uint8_t col_patch_unit_auto[300];
+    int16_t need_ua = 0, i;
+    if (trade_route_count > 12) {
+      uint8_t magic[4] = {'C', 'R', '6', '4'};
+      crt_fwrite(magic, 4, 1, (struct CrtStream *)save_stream_offset);
+      save_far_block(3848, 0, save_stream_offset, 1, 0, 888, 0x1b22);
+      crt_fwrite((uint8_t *)col_patch_unit_route, 300, 1, (struct CrtStream *)save_stream_offset);
+      need_ua = 1;
+    }
+    for (i = 0; i < 300 && !need_ua; ++i) {
+      if (col_patch_unit_auto[i] != 0) need_ua = 1;
+    }
+    for (i = 0; i < (int16_t)colony_count && !need_ua; ++i) {
+      if ((((uint8_t *)&Colony[i])[0x8F] & 0x40) != 0) need_ua = 1;
+    }
+    if (need_ua) {
+      uint8_t ua_magic[4] = {'U', 'A', '0', '1'};
+      crt_fwrite(ua_magic, 4, 1, (struct CrtStream *)save_stream_offset);
+      crt_fwrite(col_patch_unit_auto, 300, 1, (struct CrtStream *)save_stream_offset);
+    }
+  }
+#endif
   /* @casm form=sub-zero */ save_status = 0;
 save_failed:
   if (/* @casm form=or */ save_stream_offset == 0) goto return_save_status;
@@ -2444,6 +2469,46 @@ read_game_header:
     high |= working_value;
     /* @casm branch=near */ if (high == 0) goto close_save_stream;
   }
+#if defined(NATIVE39_BUILD) && (defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED))
+  {
+    extern int8_t col_patch_unit_route[300];
+    extern uint8_t col_patch_unit_route_inited;
+    extern uint8_t col_patch_unit_auto[300];
+    uint8_t magic[4] = {0, 0, 0, 0};
+    int16_t got = crt_fread(magic, 4, 1, (struct CrtStream *)save_stream_offset);
+    int16_t is_patched_save = 0;
+    int16_t i;
+    for (i = 0; i < 300; ++i) col_patch_unit_auto[i] = 0;
+    if (got == 1 && magic[0] == 'C' && magic[1] == 'R' && magic[2] == '6' && magic[3] == '4') {
+      read_far_block(3848, 0, save_stream_offset, 1, 0, 888, 0x1b22);
+      crt_fread((uint8_t *)col_patch_unit_route, 300, 1, (struct CrtStream *)save_stream_offset);
+      col_patch_unit_route_inited = 1;
+      is_patched_save = 1;
+      /* Check for optional UA01 unit-automation trailer immediately following CR64 */
+      magic[0] = magic[1] = magic[2] = magic[3] = 0;
+      got = crt_fread(magic, 4, 1, (struct CrtStream *)save_stream_offset);
+      if (got == 1 && magic[0] == 'U' && magic[1] == 'A' && magic[2] == '0' && magic[3] == '1') {
+        crt_fread(col_patch_unit_auto, 300, 1, (struct CrtStream *)save_stream_offset);
+      }
+    } else if (got == 1 && magic[0] == 'U' && magic[1] == 'A' && magic[2] == '0' && magic[3] == '1') {
+      for (i = 0; i < 300; ++i) col_patch_unit_route[i] = -1;
+      col_patch_unit_route_inited = 1;
+      crt_fread(col_patch_unit_auto, 300, 1, (struct CrtStream *)save_stream_offset);
+      is_patched_save = 1;
+    } else {
+      for (i = 0; i < 300; ++i) col_patch_unit_route[i] = -1;
+      col_patch_unit_route_inited = 1;
+    }
+    if (!is_patched_save) {
+      /* Vanilla save: ensure human colonies start with all automation flags OFF (opt-in). */
+      for (i = 0; i < (int16_t)colony_count; ++i) {
+        if (Colony[i].nation < EUROPEAN_NATION_COUNT && player_array[Colony[i].nation].control == 0) {
+          ((uint8_t *)&Colony[i])[0x8F] = 0;
+        }
+      }
+    }
+  }
+#endif
   working_value = (uint16_t)startup_sound_options_byte & 2;
   audio_paused = working_value;
   {
@@ -4015,6 +4080,31 @@ start_autoplay_game:
   } while (nation < EUROPEAN_NATION_COUNT);
   goto exit_opening_menu;
 prepare_opening_screen:
+#ifdef __EMSCRIPTEN__
+  {
+    extern int dos_hal_consume_instant_load_slot(void);
+    extern int16_t read_save_game(uint8_t *filename);
+    int fast_slot = dos_hal_consume_instant_load_slot();
+    if (fast_slot >= 0 && fast_slot <= 9) {
+      format_save_filename_local(filename, (int16_t)fast_slot);
+      if (read_save_game(filename) == 0) {
+        crt_far_strcpy((uint8_t far *)last_save_filename, (uint8_t far *)filename);
+        acquire_music_lock_result(51);
+        if (mouse_enabled != 0) {
+          show_mouse_cursor();
+        }
+        startup_end_turn_flag_byte = 1;
+        if ((game_options_low_byte & 1) != 0) {
+          set_music_track_with_notify(3);
+        } else {
+          set_music_track_with_notify(1);
+          set_word_0098(2);
+        }
+        goto exit_opening_menu;
+      }
+    }
+  }
+#endif
 #ifdef __CASM__
   working_value = (uint16_t)&palette;
 #else

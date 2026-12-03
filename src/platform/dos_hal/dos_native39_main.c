@@ -11,7 +11,9 @@
  *               the REAL 1994 seg000_vga_sound_startup.c dos_game_main().
  */
 #include "dos_hal.h"
+#ifndef __EMSCRIPTEN__
 #include <execinfo.h>
+#endif
 #include <signal.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -50,6 +52,7 @@ static void print_session_summary_once(void) {
 }
 
 static void crash_handler(int sig) {
+#ifndef __EMSCRIPTEN__
     void *frames[32];
     int n = backtrace(frames, 32);
     int nz = 0, i;
@@ -64,6 +67,9 @@ static void crash_handler(int sig) {
         fprintf(stderr, "[native39] Saved timeout VGA screenshot to %s\n", s_alarm_screenshot);
     }
     _exit(sig == SIGALRM ? 0 : 128 + sig);
+#else
+    (void)sig;
+#endif
 }
 
 /* Real 1994 entry points compiled directly from src/resident/ & src/overlays/ */

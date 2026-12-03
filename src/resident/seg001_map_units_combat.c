@@ -2670,14 +2670,31 @@ int16_t create_unit(int16_t unit_type, int16_t owner, int16_t x, int16_t y) {
     /* @casm loc=bx form=imul */ uint16_t nation_off = (uint16_t)nation * 52;
     if (select_colony_player_ctrl[nation_off] == 0) goto check_total_300;
   }
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_NATION_UNIT_CAP)
+  /* @casm branch=near */ if ((int16_t)unit_count >= 298) goto return_unit;
+check_total_300:
+  /* @casm branch=near */ if ((int16_t)unit_count >= 300) goto capacity_full;
+  if (nation < 4) {
+    /* @casm branch=near */ if (del_nation_unit_counts[nation] > 254) goto capacity_full;
+  }
+#else
   /* @casm branch=near */ if ((int16_t)unit_count >= 292) goto return_unit;
 check_total_300:
   /* @casm branch=near */ if ((int16_t)unit_count >= 300) goto capacity_full;
   if (nation < 4) {
     /* @casm branch=near */ if (del_nation_unit_counts[nation] > 200) goto capacity_full;
   }
+#endif
   new_unit = (int16_t)unit_count;
   /* @casm form=inc */ ++unit_count;
+#ifndef __CASM__
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER) || defined(COL_PATCH_AUTO_SCOUT)
+  {
+    extern uint8_t col_patch_unit_auto[300];
+    if (new_unit >= 0 && new_unit < 300) col_patch_unit_auto[new_unit] = 0;
+  }
+#endif
+#endif
   {
     /* @casm loc=al */ uint8_t utype = (uint8_t)unit_type;
     /* @casm loc=bx form=imul */ uint16_t uoff = (uint16_t)new_unit * 28;
@@ -3597,7 +3614,7 @@ int16_t remove_all_units_in_chain(int16_t chain_head)
 
 #if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
 int8_t col_patch_unit_route[300];
-static uint8_t col_patch_unit_route_inited = 0;
+uint8_t col_patch_unit_route_inited = 0;
 
 static void col_patch_unit_route_ensure(void) {
   int i;

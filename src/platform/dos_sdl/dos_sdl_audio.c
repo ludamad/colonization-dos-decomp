@@ -20,7 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define AUDIO_SAMPLE_RATE    44100
+static int g_audio_sample_rate = 44100;
+#define AUDIO_SAMPLE_RATE    g_audio_sample_rate
 #define SEQ_TICK_HZ_DEFAULT  55.0
 #define MAX_VOICES           8
 #define MAX_MIDI_SFX_VOICES  2
@@ -95,7 +96,32 @@ typedef struct {
   double env;
   double age;
   double release_rate;
+  float  decay_mul;
 } SynthNote;
+
+#define SIN_LUT_BITS 12
+#define SIN_LUT_SIZE (1 << SIN_LUT_BITS)
+#define SIN_LUT_MASK (SIN_LUT_SIZE - 1)
+static float g_sin_lut[SIN_LUT_SIZE];
+static int   g_sin_lut_ready = 0;
+
+static void init_sin_lut(void) {
+  int i;
+  if (g_sin_lut_ready) return;
+  for (i = 0; i < SIN_LUT_SIZE; ++i) {
+    g_sin_lut[i] = (float)sin((2.0 * M_PI * (double)i) / (double)SIN_LUT_SIZE);
+  }
+  g_sin_lut_ready = 1;
+}
+
+static inline float fast_soft_clip(float x) {
+  if (x > 3.0f) return 1.0f;
+  if (x < -3.0f) return -1.0f;
+  {
+    float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+  }
+}
 
 typedef struct {
   int active;
@@ -108,6 +134,7 @@ typedef struct {
   uint16_t call_stack[8];
   int call_sp;
   int wait_ticks;
+  int total_ticks;
   int program;          /* GM program 0..127 */
   int velocity;         /* 0..127 */
   int volume;           /* 0..127 */
@@ -349,7 +376,7 @@ static void voice_trigger_note(SeqVoice *v, int slot, int midi_note) {
   double freq;
   if (slot < 0 || slot >= MAX_NOTES_PER_V) return;
   n = &v->notes[slot];
-  if (midi_note <= 0 || midi_note > 127) {
+  if (midi_note <= 0 || midi_note > 127 || (!v->is_perc && (midi_note < 24 || midi_note > 108))) {
     if (n->active) n->releasing = 1;
     return;
   }
@@ -362,6 +389,7 @@ static void voice_trigger_note(SeqVoice *v, int slot, int midi_note) {
   n->phase_inc = freq / (double)AUDIO_SAMPLE_RATE;
   n->env = 1.0;
   n->age = 0.0;
+  n->decay_mul = 0.0f;
   /* Plucked/percussive programs decay faster than sustained wind/strings */
   if (v->is_perc) {
     n->release_rate = 14.0;
@@ -387,6 +415,12 @@ static uint16_t ds_word(uint16_t off) {
 static void step_voice(SeqVoice *v) {
   int safety = 0;
   if (!v->active || !g_gsound_ds) return;
+  if (++v->total_ticks > 13200) {
+    /* Cap any runaway looping voice at ~4 min so select_music_for_state() advances cleanly */
+    v->active = 0;
+    voice_clear_notes(v);
+    return;
+  }
   if (v->wait_ticks > 1) {
     --v->wait_ticks;
     return;
@@ -585,25 +619,33 @@ static void step_voice(SeqVoice *v) {
         break;
     }
   }
+  /* Hit safety iteration cap (e.g. tight 0-duration loop): stop voice cleanly */
+  v->active = 0;
+  voice_clear_notes(v);
 }
 
-static double synth_voice_sample(SeqVoice *v) {
-  double sum = 0.0;
+static float synth_voice_sample(SeqVoice *v) {
+  float sum = 0.0f;
   int i;
-  double gain;
-  gain = ((double)v->volume / 127.0) * ((double)v->velocity / 127.0);
-  if (gain < 0.05) gain = 0.35;
+  float gain;
+  int has_any = 0;
+  for (i = 0; i < MAX_NOTES_PER_V; ++i) {
+    if (v->notes[i].active) { has_any = 1; break; }
+  }
+  if (!has_any) return 0.0f;
+
+  gain = ((float)v->volume / 127.0f) * ((float)v->velocity / 127.0f);
+  if (gain < 0.05f) gain = 0.35f;
 
   for (i = 0; i < MAX_NOTES_PER_V; ++i) {
     SynthNote *n = &v->notes[i];
-    double s = 0.0;
-    double attack;
+    float s = 0.0f;
+    float attack;
     if (!n->active) continue;
 
     n->age += 1.0 / (double)AUDIO_SAMPLE_RATE;
-    attack = (n->age < 0.008) ? (n->age / 0.008) : 1.0;
+    attack = (n->age < 0.008) ? (float)(n->age / 0.008) : 1.0f;
     if (n->releasing) {
-      /* Fast ~5ms anti-click release tail */
       n->env -= 1.0 / (0.005 * (double)AUDIO_SAMPLE_RATE);
       if (n->env <= 0.001) {
         n->env = 0.0;
@@ -612,50 +654,70 @@ static double synth_voice_sample(SeqVoice *v) {
         continue;
       }
     } else {
-      n->env *= exp(-n->release_rate / (double)AUDIO_SAMPLE_RATE);
+      if (n->decay_mul <= 0.0f) {
+        n->decay_mul = (float)exp(-n->release_rate / (double)AUDIO_SAMPLE_RATE);
+      }
+      n->env *= (double)n->decay_mul;
+      if (n->env <= 0.0005) {
+        n->env = 0.0;
+        n->active = 0;
+        continue;
+      }
     }
 
     if (v->is_perc) {
-      /* Colonial snare / bass drum synth */
       g_noise_rng = g_noise_rng * 1664525u + 1013904223u;
-      double nz = ((double)((int32_t)(g_noise_rng >> 16) - 32768) / 32768.0);
-      double body = sin(2.0 * M_PI * n->phase);
-      s = (n->note <= 37) ? (body * 0.8 + nz * 0.2) : (nz * 0.65 + body * 0.35);
+      float nz = ((float)((int32_t)(g_noise_rng >> 16) - 32768) / 32768.0f);
+      int idx = ((int)(n->phase * (double)SIN_LUT_SIZE)) & SIN_LUT_MASK;
+      float body = g_sin_lut[idx];
+      s = (n->note <= 37) ? (body * 0.8f + nz * 0.2f) : (nz * 0.65f + body * 0.35f);
       n->phase += (n->note <= 37 ? 85.0 : 180.0) / (double)AUDIO_SAMPLE_RATE;
+      if (n->phase >= 1.0) n->phase -= 1.0;
     } else {
-      double ph = n->phase;
+      float ph = (float)n->phase;
+      int idx = ((int)(ph * (float)SIN_LUT_SIZE)) & SIN_LUT_MASK;
       if (v->program >= 72 && v->program <= 79) {
-        /* Fife / Flute / Recorder: sweet pure fundamental + gentle 2nd harmonic */
-        s = 0.78 * sin(2.0 * M_PI * ph) + 0.18 * sin(4.0 * M_PI * ph) + 0.04 * sin(6.0 * M_PI * ph);
+        s = 0.78f * g_sin_lut[idx]
+          + 0.18f * g_sin_lut[(idx * 2) & SIN_LUT_MASK]
+          + 0.04f * g_sin_lut[(idx * 3) & SIN_LUT_MASK];
       } else if (v->program >= 56 && v->program <= 63) {
-        /* Brass / Trumpet / Horn: bright sawtooth-ish brass harmonics */
-        s = 0.55 * sin(2.0 * M_PI * ph) + 0.28 * sin(4.0 * M_PI * ph) +
-            0.14 * sin(6.0 * M_PI * ph) + 0.06 * sin(8.0 * M_PI * ph);
+        s = 0.55f * g_sin_lut[idx]
+          + 0.28f * g_sin_lut[(idx * 2) & SIN_LUT_MASK]
+          + 0.14f * g_sin_lut[(idx * 3) & SIN_LUT_MASK]
+          + 0.06f * g_sin_lut[(idx * 4) & SIN_LUT_MASK];
       } else if (v->program <= 15) {
-        /* Harpsichord / Piano: crisp plucked triangle + odd/even overtones */
-        double tri = 4.0 * fabs(ph - floor(ph + 0.5)) - 1.0;
-        s = 0.6 * tri + 0.3 * sin(4.0 * M_PI * ph) + 0.1 * sin(6.0 * M_PI * ph);
+        float tri = 4.0f * (ph < 0.5f ? ph : (1.0f - ph)) - 1.0f;
+        s = 0.6f * tri
+          + 0.3f * g_sin_lut[(idx * 2) & SIN_LUT_MASK]
+          + 0.1f * g_sin_lut[(idx * 3) & SIN_LUT_MASK];
       } else {
-        /* Warm strings / ensemble */
-        double saw = 2.0 * (ph - floor(ph + 0.5));
-        s = 0.55 * sin(2.0 * M_PI * ph) + 0.30 * saw + 0.15 * sin(4.0 * M_PI * ph);
+        float saw = 2.0f * (ph >= 0.5f ? (ph - 1.0f) : ph);
+        s = 0.55f * g_sin_lut[idx]
+          + 0.30f * saw
+          + 0.15f * g_sin_lut[(idx * 2) & SIN_LUT_MASK];
       }
       n->phase += n->phase_inc;
       if (n->phase >= 1.0) n->phase -= 1.0;
     }
 
-    sum += s * attack * n->env * gain;
+    sum += s * attack * (float)n->env * gain;
   }
   return sum;
 }
 
 void dos_audio_render_samples(int16_t *stereo_out, int frame_count) {
   int f, v, s;
+  double samples_per_tick;
+  if (g_muted) {
+    memset(stereo_out, 0, (size_t)frame_count * 2u * sizeof(int16_t));
+    return;
+  }
+  init_sin_lut();
+  samples_per_tick = (double)AUDIO_SAMPLE_RATE / g_seq_tick_hz;
 
   for (f = 0; f < frame_count; ++f) {
-    double mix_l = 0.0;
-    double mix_r = 0.0;
-    double samples_per_tick = (double)AUDIO_SAMPLE_RATE / g_seq_tick_hz;
+    float mix_l = 0.0f;
+    float mix_r = 0.0f;
 
     g_tick_accum += 1.0;
     if (g_tick_accum >= samples_per_tick) {
@@ -666,6 +728,7 @@ void dos_audio_render_samples(int16_t *stereo_out, int frame_count) {
       for (v = 0; v < MAX_MIDI_SFX_VOICES; ++v) {
         step_voice(&g_midi_sfx_voices[v]);
       }
+      samples_per_tick = (double)AUDIO_SAMPLE_RATE / g_seq_tick_hz;
     }
 
     if (g_music_fading) {
@@ -678,49 +741,52 @@ void dos_audio_render_samples(int16_t *stereo_out, int frame_count) {
       }
     }
 
-    if (!g_muted) {
-      for (v = 0; v < MAX_VOICES; ++v) {
-        double sample = synth_voice_sample(&g_voices[v]) * 0.22 * g_music_fade;
-        double pan = (double)g_voices[v].pan / 127.0;
-        mix_l += sample * (1.15 - 0.3 * pan);
-        mix_r += sample * (0.85 + 0.3 * pan);
-      }
-      for (v = 0; v < MAX_MIDI_SFX_VOICES; ++v) {
-        double sample = synth_voice_sample(&g_midi_sfx_voices[v]) * 0.32;
-        mix_l += sample;
-        mix_r += sample;
-      }
-      for (s = 0; s < MAX_SFX_SLOTS; ++s) {
-        ActiveSfx *fx = &g_active_sfx[s];
-        uint32_t idx;
-        double frac, s0, s1, pcm, edge;
-        if (!fx->active) continue;
-        idx = (uint32_t)fx->pos;
-        if (idx >= fx->length) {
-          fx->active = 0;
-          continue;
-        }
-        /* Linear interpolation eliminates 11kHz/19kHz nearest-neighbor aliasing hiss */
-        frac = fx->pos - (double)idx;
-        s0 = ((double)fx->samples[idx] - 128.0) / 128.0;
-        s1 = (idx + 1u < fx->length) ? (((double)fx->samples[idx + 1u] - 128.0) / 128.0) : 0.0;
-        /* 2ms edge fade prevents PCM start/end DC pops */
-        edge = 1.0;
-        if (fx->pos < 24.0) edge = fx->pos / 24.0;
-        else if ((double)fx->length - fx->pos < 24.0) edge = ((double)fx->length - fx->pos) / 24.0;
-        if (edge < 0.0) edge = 0.0;
-        pcm = (s0 + (s1 - s0) * frac) * edge * 0.65;
-        mix_l += pcm;
-        mix_r += pcm;
-        fx->pos += fx->step;
-      }
+    if (g_muted) {
+      stereo_out[f * 2 + 0] = 0;
+      stereo_out[f * 2 + 1] = 0;
+      continue;
     }
 
-    /* Warm tanh soft-clipper prevents harsh digital distortion when chords + cannons overlap */
-    mix_l = tanh(mix_l);
-    mix_r = tanh(mix_r);
-    stereo_out[f * 2 + 0] = (int16_t)(mix_l * 30000.0);
-    stereo_out[f * 2 + 1] = (int16_t)(mix_r * 30000.0);
+    for (v = 0; v < MAX_VOICES; ++v) {
+      float sample = synth_voice_sample(&g_voices[v]) * 0.22f * (float)g_music_fade;
+      if (sample != 0.0f) {
+        float pan = (float)g_voices[v].pan / 127.0f;
+        mix_l += sample * (1.15f - 0.3f * pan);
+        mix_r += sample * (0.85f + 0.3f * pan);
+      }
+    }
+    for (v = 0; v < MAX_MIDI_SFX_VOICES; ++v) {
+      float sample = synth_voice_sample(&g_midi_sfx_voices[v]) * 0.32f;
+      mix_l += sample;
+      mix_r += sample;
+    }
+    for (s = 0; s < MAX_SFX_SLOTS; ++s) {
+      ActiveSfx *fx = &g_active_sfx[s];
+      uint32_t idx;
+      float frac, s0, s1, pcm, edge;
+      if (!fx->active) continue;
+      idx = (uint32_t)fx->pos;
+      if (idx >= fx->length) {
+        fx->active = 0;
+        continue;
+      }
+      frac = (float)(fx->pos - (double)idx);
+      s0 = ((float)fx->samples[idx] - 128.0f) * (1.0f / 128.0f);
+      s1 = (idx + 1u < fx->length) ? (((float)fx->samples[idx + 1u] - 128.0f) * (1.0f / 128.0f)) : 0.0f;
+      edge = 1.0f;
+      if (fx->pos < 24.0) edge = (float)(fx->pos / 24.0);
+      else if ((double)fx->length - fx->pos < 24.0) edge = (float)(((double)fx->length - fx->pos) / 24.0);
+      if (edge < 0.0f) edge = 0.0f;
+      pcm = (s0 + (s1 - s0) * frac) * edge * 0.65f;
+      mix_l += pcm;
+      mix_r += pcm;
+      fx->pos += fx->step;
+    }
+
+    mix_l = fast_soft_clip(mix_l);
+    mix_r = fast_soft_clip(mix_r);
+    stereo_out[f * 2 + 0] = (int16_t)(mix_l * 30000.0f);
+    stereo_out[f * 2 + 1] = (int16_t)(mix_r * 30000.0f);
   }
 }
 
@@ -748,14 +814,21 @@ int dos_audio_init(const char *data_dir, int headless) {
   }
 
   SDL_zero(want);
-  want.freq = AUDIO_SAMPLE_RATE;
+  want.freq = 44100;
   want.format = AUDIO_S16SYS;
   want.channels = 2;
-  want.samples = 1024;
   want.callback = sdl_audio_callback;
-
+#ifdef __EMSCRIPTEN__
+  want.samples = 8192; /* ~170ms WebAudio buffer prevents main-thread Asyncify/GC underruns */
+  g_audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+#else
+  want.samples = 1024;
   g_audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+#endif
   if (g_audio_dev != 0) {
+    if (have.freq >= 11025 && have.freq <= 96000) {
+      g_audio_sample_rate = have.freq;
+    }
     SDL_PauseAudioDevice(g_audio_dev, 0);
   }
   return 0;
@@ -919,6 +992,24 @@ void dos_audio_play_sfx_cmd(uint16_t cmd) {
 
 void dos_audio_toggle_mute(void) { g_muted = !g_muted; }
 int  dos_audio_is_muted(void) { return g_muted; }
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+EMSCRIPTEN_KEEPALIVE void native39_set_muted(int muted) {
+  if (g_audio_dev) SDL_LockAudioDevice(g_audio_dev);
+  g_muted = muted ? 1 : 0;
+  if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
+}
+EMSCRIPTEN_KEEPALIVE void native39_reset_music(void) {
+  if (g_audio_dev) SDL_LockAudioDevice(g_audio_dev);
+  memset(g_voices, 0, sizeof(g_voices));
+  memset(g_midi_sfx_voices, 0, sizeof(g_midi_sfx_voices));
+  g_current_track = -1;
+  g_music_fading = 0;
+  g_music_fade = 1.0;
+  g_tick_accum = 0.0;
+  if (g_audio_dev) SDL_UnlockAudioDevice(g_audio_dev);
+}
+#endif
 int  dos_audio_current_track(void) { return g_current_track; }
 int  dos_audio_track_count(void) { return g_track_count; }
 int  dos_audio_sfx_count(void) { return g_sfx_count; }

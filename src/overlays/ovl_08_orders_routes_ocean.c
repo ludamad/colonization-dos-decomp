@@ -10,6 +10,7 @@
 #include "overlay_stubs.h"
 #endif
 #include "../defs/casm_idioms.h"
+#include "../defs/col_patches.h"
 /* CASM_SINGLE_SOURCE_NATIVE_V1 */
 #ifndef __CASM__
 extern void choose_next_colony_name(int16_t nation, uint8_t *name);
@@ -37,6 +38,13 @@ extern void count_nation_professions(int16_t nation);
 extern void rebuild_native_census(int16_t tribe_index);
 #endif
 #include "../defs/viceroy_enums.h"
+
+#ifndef __CASM__
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER) || defined(COL_PATCH_AUTO_SCOUT)
+/* Per-unit opt-in automation mode: 0 = manual (default), 1 = Auto-Scout, 2 = Auto-Pioneer. */
+uint8_t col_patch_unit_auto[300];
+#endif
+#endif
 
 enum OrderLayout {
   NATION_RECORD_STRIDE = 316,
@@ -817,10 +825,22 @@ calculate_clearcut_credit:
     credit += value;
   }
   assign_colonist_inner_18F5C(order_current_native, nation, credit, 2);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
+  goto return_pioneer_work;
+#else
   /* @casm pad=nop */ return;
+#endif
 cancel_pioneer_order:
   Unit[unit_index].order = 0;
 return_pioneer_work:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
+  if (Unit[unit_index].type == 2 && Unit[unit_index].order == 0 &&
+      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 2) {
+    if ((*flags_ptr & 10) == 0 && (screen_read_b(tile_x, tile_y) & 64) == 0) {
+      Unit[unit_index].order = 9;
+    }
+  }
+#endif
   return;
 }
 
@@ -941,10 +961,31 @@ calculate_road_credit:
     credit += value;
   }
   assign_colonist_inner_18F5C(order_current_native, nation, credit, 1);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
+  goto return_road_work;
+#else
   /* @casm pad=nop */ return;
+#endif
 cancel_road_order:
   Unit[unit_index].order = 0;
 return_road_work:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
+  if (Unit[unit_index].type == 2 && Unit[unit_index].order == 0 &&
+      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 2) {
+    for (credit = 0; credit < 8; ++credit) {
+      credit_base = (int16_t)(tile_x + (int8_t)x_offsets[credit]);
+      work_turns = (int16_t)(tile_y + (int8_t)y_offsets[credit]);
+      if (check_bounds_2d(credit_base, work_turns) != 0 && get_terrain_type_ex(credit_base, work_turns) < 25) {
+        if ((screen_read_b(credit_base, work_turns) & 0x5A) == 0 && find_unit_at_tile(credit_base, work_turns) < 0) {
+          Unit[unit_index].goto_x = (uint8_t)credit_base;
+          Unit[unit_index].goto_y = (uint8_t)work_turns;
+          Unit[unit_index].order = 3;
+          break;
+        }
+      }
+    }
+  }
+#endif
   return;
 }
 
@@ -1198,6 +1239,131 @@ finish_goto_arrival:
   unit_offset = unit_index * UNIT_STRIDE;
   if (unit_order_by_offset[unit_offset] == 2) goto finish_goto;
   if (unit_order_by_offset[unit_offset] == 12) goto finish_goto;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER)
+  if (Unit[unit_index].type == 2 && Unit[unit_index].order == 3 &&
+      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 2) {
+    int16_t px = (uint16_t)Unit[unit_index].x;
+    int16_t py = (uint16_t)Unit[unit_index].y;
+    int16_t pterr = get_terrain_type_ex(px, py);
+    int16_t preserve_forest = (pterr >= 8 && pterr < 24 && get_tile_resource_type(px, py) > 0);
+    old_count = screen_read_b(px, py);
+    if ((old_count & 64) == 0 && pterr < 25) {
+      if (!preserve_forest && (old_count & 16) == 0) {
+        Unit[unit_index].order = 8;
+        goto finish_goto;
+      }
+      if ((old_count & 10) == 0) {
+        Unit[unit_index].order = 9;
+        goto finish_goto;
+      }
+    }
+  }
+#endif
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_SCOUT)
+  if (Unit[unit_index].type == 5 && Unit[unit_index].order == 3 &&
+      unit_index >= 0 && unit_index < 300 && col_patch_unit_auto[unit_index] == 1) {
+    for (cached_si = 0; cached_si < 8; ++cached_si) {
+      if (check_bounds_2d((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]),
+                          (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si])) != 0) {
+        old_count = find_unit_at_tile((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]),
+                                      (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si]));
+        if (old_count >= 0 && (Unit[old_count].owner & NATION_INDEX_MASK) != (Unit[unit_index].owner & NATION_INDEX_MASK)) {
+          Unit[unit_index].order = 0;
+          col_patch_unit_auto[unit_index] = 0;
+          goto finish_goto;
+        }
+      }
+    }
+    /* Seek nearest revealed, unoccupied Lost City Rumor within radius 3 (Scouts get rumor bonuses). */
+    {
+      int16_t sx = (int16_t)Unit[unit_index].x;
+      int16_t sy = (int16_t)Unit[unit_index].y;
+      uint8_t vis_mask = (uint8_t)(0x10 << (Unit[unit_index].owner & NATION_INDEX_MASK));
+      int16_t best_rx = -1, best_ry = -1, best_dist = 99;
+      int16_t rdx, rdy;
+      for (rdy = -3; rdy <= 3; ++rdy) {
+        for (rdx = -3; rdx <= 3; ++rdx) {
+          int16_t rx = sx + rdx;
+          int16_t ry = sy + rdy;
+          int16_t dist = (rdx < 0 ? -rdx : rdx) + (rdy < 0 ? -rdy : rdy);
+          if (dist == 0 || dist >= best_dist) continue;
+          if (check_bounds_2d(rx, ry) == 0) continue;
+          if (get_terrain_type_ex(rx, ry) >= 25) continue;
+          if ((screen_read_d(rx, ry) & vis_mask) == 0) continue;
+          if (check_tile_has_rumor(rx, ry) == 0) continue;
+          if (find_unit_at_tile(rx, ry) >= 0) continue;
+          best_dist = dist;
+          best_rx = rx;
+          best_ry = ry;
+        }
+      }
+      if (best_rx >= 0) {
+        Unit[unit_index].goto_x = (uint8_t)best_rx;
+        Unit[unit_index].goto_y = (uint8_t)best_ry;
+        Unit[unit_index].order = 3;
+        goto finish_goto;
+      }
+    }
+    for (cached_si = 0; cached_si < 8; ++cached_si) {
+      if (check_bounds_2d((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]),
+                          (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si])) != 0 &&
+          get_terrain_type_ex((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]),
+                              (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si])) < 25) {
+        if ((screen_read_d((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]),
+                           (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si])) &
+             (uint8_t)(0x10 << (Unit[unit_index].owner & NATION_INDEX_MASK))) == 0) {
+          Unit[unit_index].goto_x = (uint8_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si]);
+          Unit[unit_index].goto_y = (uint8_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si]);
+          Unit[unit_index].order = 3;
+          goto finish_goto;
+        }
+      }
+    }
+    for (cached_si = 0; cached_si < 8; ++cached_si) {
+      if (check_bounds_2d((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si] * 3),
+                          (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si] * 3)) != 0 &&
+          get_terrain_type_ex((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si] * 3),
+                              (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si] * 3)) < 25) {
+        if ((screen_read_d((int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si] * 3),
+                           (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si] * 3)) &
+             (uint8_t)(0x10 << (Unit[unit_index].owner & NATION_INDEX_MASK))) == 0) {
+          Unit[unit_index].goto_x = (uint8_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[cached_si] * 3);
+          Unit[unit_index].goto_y = (uint8_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[cached_si] * 3);
+          Unit[unit_index].order = 3;
+          goto finish_goto;
+        }
+      }
+    }
+  }
+#endif
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_REPAIR_AND_PATROL)
+  if (Unit[unit_index].type >= 13 && Unit[unit_index].type <= 18 &&
+      (Unit[unit_index].flags & 0x80) != 0) {
+    /* If already docked at any friendly Drydock/Shipyard, stop to repair (avoid ping-pong). */
+    for (cached_si = 0; cached_si < order_count_colonies; ++cached_si) {
+      select_colony(cached_si);
+      if (((uint8_t *)pioneer_colony)[26] == (Unit[unit_index].owner & NATION_INDEX_MASK) &&
+          ((((uint8_t *)pioneer_colony)[0x84] & 0x80) != 0 || (((uint8_t *)pioneer_colony)[0x85] & 0x01) != 0) &&
+          ((uint8_t *)pioneer_colony)[0] == Unit[unit_index].x && ((uint8_t *)pioneer_colony)[1] == Unit[unit_index].y) {
+        Unit[unit_index].order = 0;
+        goto finish_goto;
+      }
+    }
+    for (cached_si = 0; cached_si < order_count_colonies; ++cached_si) {
+      select_colony(cached_si);
+      if (((uint8_t *)pioneer_colony)[26] == (Unit[unit_index].owner & NATION_INDEX_MASK) &&
+          ((((uint8_t *)pioneer_colony)[0x84] & 0x80) != 0 || (((uint8_t *)pioneer_colony)[0x85] & 0x01) != 0)) {
+        Unit[unit_index].goto_x = ((uint8_t *)pioneer_colony)[0];
+        Unit[unit_index].goto_y = ((uint8_t *)pioneer_colony)[1];
+        Unit[unit_index].order = 3;
+        goto finish_goto;
+      }
+    }
+  }
+#endif
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER) || defined(COL_PATCH_AUTO_SCOUT) || defined(COL_PATCH_AUTO_REPAIR_AND_PATROL)
+  unit_offset = unit_index * UNIT_STRIDE;
+#endif
   /* @casm pad=nop */ goto clear_goto_order;
 check_no_direction:
   if (value == 8) {
@@ -1236,6 +1402,22 @@ return_classification:
 /* Set the destination order and refresh the unit state. */
 /* @casm-func addr=0x0B6C seg=0x0000 size=23 cc=far-caller locals="uint8_t reserved[18]" label=ovl_08_thunk_14AC */
 void set_unit_goto_order(int16_t unit_index) {
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_REPAIR_AND_PATROL)
+  {
+    int16_t d;
+    for (d = 0; d < 8; ++d) {
+      int16_t nx = (int16_t)((int16_t)Unit[unit_index].x + (int8_t)x_offsets[d]);
+      int16_t ny = (int16_t)((int16_t)Unit[unit_index].y + (int8_t)y_offsets[d]);
+      if (check_bounds_2d(nx, ny) != 0) {
+        int16_t other = find_unit_at_tile(nx, ny);
+        if (other >= 0 && (Unit[other].owner & NATION_INDEX_MASK) != (Unit[unit_index].owner & NATION_INDEX_MASK)) {
+          Unit[unit_index].order = 0;
+          return;
+        }
+      }
+    }
+  }
+#endif
   Unit[unit_index].order = 6;
   update_unit_field_02(unit_index);
 }
@@ -1323,9 +1505,6 @@ extern void route_select_stop(int16_t stop_index);
 #else
 extern void select_trade_route_stop(int16_t index);
 #define route_select_stop select_trade_route_stop
-#if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)
-extern int16_t ovl18_get_stop_cargo_ext(int16_t load_column, int16_t index);
-#endif
 #endif
 #ifdef __CASM__
 /* @casm-stub addr=0x1368 seg=0x0000 cc=far-caller */
@@ -1425,13 +1604,6 @@ check_route_europe:
     goto return_route;
   }
   (/* @casm form=shared-call */ route_advance_goto_veneer(unit_index));
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  /* Smart end-of-turn/arrival exchange: if the unit just arrived at its route stop
-   * on this move, immediately unload/load and queue the next stop instead of idling a turn. */
-  if (unit_at_route_destination_veneer(unit_index, destination) != 0) {
-    goto unload_at_destination;
-  }
-#endif
   goto return_route;
 unload_at_destination:
   if (destination == ROUTE_EUROPE_DESTINATION) {
@@ -1446,29 +1618,30 @@ unload_at_destination:
   }
   (/* @casm form=shared-call */ select_colony(destination));
 prepare_unloading:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_SMART_WAIT)
+  differs = 0;
+#endif
   value = order_route_cargo_count(0);
   count = value;
   cargo_index = 0;
   /* @casm pad=nop */ goto scan_unload_cargo;
 unload_colony_cargo:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  if (cargo != 0 && slot >= 0 && slot < 6) {
-    int16_t cap = get_difficulty_multiplier();
-    int16_t *stock_ptr = (int16_t *)(selected_colony_bytes + (cargo << 1) + 154);
-    int16_t room = (int16_t)(cap - *stock_ptr);
-    uint8_t *hold_ptr = ((uint8_t *)(void *)&Unit[unit_index]) + 0x10 + slot;
-    int16_t hold_qty = (int16_t)(*hold_ptr);
-    if (room <= 0) {
-      goto next_unload_cargo;
-    }
-    if (room < hold_qty) {
-      *stock_ptr = (int16_t)(*stock_ptr + room);
-      *hold_ptr = (uint8_t)(hold_qty - room);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_WAREHOUSE_GUARD)
+  if (cargo != 0) {
+    value = get_difficulty_multiplier();
+    if ((((uint8_t *)selected_colony_bytes)[0x86] & 0x04) == 0 &&
+        *(int16_t *)(selected_colony_bytes + (cargo << 1) + 154) >= value) {
       goto next_unload_cargo;
     }
   }
 #endif
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_SMART_WAIT)
+  if ((/* @casm order=rtl */ ovl_02_thunk_1594__far_191F_0594(unit_index, cargo, 0)) == 0) {
+    differs = 1;
+  }
+#else
   (/* @casm order=rtl form=shared-call */ ovl_02_thunk_1594__far_191F_0594(unit_index, cargo, 0));
+#endif
 repeat_unload_cargo:
   if (slot >= 0) goto find_route_cargo;
 next_unload_cargo:
@@ -1476,11 +1649,7 @@ next_unload_cargo:
 scan_unload_cargo:
   value = count;
   if (cargo_index >= value) goto prepare_loading;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  value = ovl18_get_stop_cargo_ext(0, cargo_index);
-#else
   value = order_route_cargo_at(cargo_index);
-#endif
   cargo = value;
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_DOMESTIC_BOYCOTT)
   if (destination == ROUTE_EUROPE_DESTINATION) {
@@ -1496,7 +1665,12 @@ find_route_cargo:
   slot = value;
   if (/* @casm form=or */ value < 0) goto repeat_unload_cargo;
   if (destination != ROUTE_EUROPE_DESTINATION) goto unload_colony_cargo;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_SMART_WAIT)
+  (/* @casm order=rtl */ ovl_04_thunk_1D02__far_191F_0D02(unit_index, cargo, 0));
+  differs = 1;
+#else
   (/* @casm order=rtl form=shared-call */ ovl_04_thunk_1D02__far_191F_0D02(unit_index, cargo, 0));
+#endif
   /* @casm pad=nop */ goto repeat_unload_cargo;
 prepare_loading:
   if (destination != ROUTE_EUROPE_DESTINATION) goto prepare_colony_loading;
@@ -1509,12 +1683,11 @@ next_europe_cargo:
 scan_europe_cargo:
   value = count;
   /* @casm branch=near */ if (cargo_index >= value) goto advance_route_stop;
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  cargo = ovl18_get_stop_cargo_ext(1, cargo_index);
-#else
   cargo = order_route_cargo_at((cargo_index + 6));
-#endif
   (/* @casm order=rtl */ route_load_europe_cargo(unit_index, cargo, 1, 0));
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_SMART_WAIT)
+  differs = 1;
+#endif
   goto next_europe_cargo;
 prepare_colony_loading:
   load_more = 1;
@@ -1536,13 +1709,9 @@ initialize_cargo_indices:
   cargo_index = 0;
   goto check_score_loop;
 score_route_cargo:
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-  value = ovl18_get_stop_cargo_ext(1, cargo_index);
-#else
   value = cargo_index;
   value += 6;
   value = order_route_cargo_at(value);
-#endif
   cargo = value;
   {
     unit_offset = unit_index * UNIT_STRIDE;
@@ -1559,10 +1728,6 @@ score_route_cargo:
 #if defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTE_SCORE_OVERFLOW)
   {
     int16_t stock = *(int16_t *)(colony_bytes + cached_si + 154);
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-    int16_t reserve = (cargo == 0) ? 50 : ((cargo == 8) ? 50 : ((cargo == 14) ? 20 : 0));
-    stock = (int16_t)(stock - reserve);
-#endif
     if (stock <= 0 || value <= 0) {
       value = 0;
     } else if (stock >= (int16_t)(32767 / value)) {
@@ -1582,18 +1747,11 @@ check_score_loop:
   sort_route_cargo(16, scores, cargo_order);
   load_more = 0;
   if (scores[15] != 0) {
-#if (defined(COL_PATCH_ALL) || defined(COL_PATCH_TRADE_ROUTES_EXTENDED)) && !defined(__CASM__)
-    cargo = (int16_t)((uint16_t)cargo_order[15]);
-    {
-      int16_t reserve = (cargo == 0) ? 50 : ((cargo == 8) ? 50 : ((cargo == 14) ? 20 : 0));
-      int16_t *stock_ptr = (int16_t *)(selected_colony_bytes + (cargo << 1) + 154);
-      int16_t hold_back = (reserve > 0 && *stock_ptr >= reserve) ? reserve : 0;
-      if (hold_back > 0) *stock_ptr = (int16_t)(*stock_ptr - hold_back);
-      value = ovl_02_thunk_17F8__far_191F_07F8(unit_index, cargo, 1, 0);
-      if (hold_back > 0) *stock_ptr = (int16_t)(*stock_ptr + hold_back);
-    }
-#else
     value = (/* @casm order=rtl */ ovl_02_thunk_17F8__far_191F_07F8(unit_index, (cargo = ((uint16_t)cargo_order[15])), 1, 0));
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_SMART_WAIT)
+    if (value == 0) {
+      differs = 1;
+    }
 #endif
     value = ((uint16_t)value < 1);
     load_more = value;
@@ -1616,6 +1774,13 @@ check_free_holds:
 #endif
   }
 advance_route_stop:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_TRADE_ROUTE_SMART_WAIT)
+  if (differs == 0 && destination != ROUTE_EUROPE_DESTINATION &&
+      sorted_list_count[unit_index * UNIT_STRIDE] == 0) {
+    update_unit_field_02(unit_index);
+    goto return_route;
+  }
+#endif
   {
     int16_t next_stop = stop;
     /* @casm form=inc */ ++next_stop;
@@ -3510,6 +3675,101 @@ scan_native_units:
   if ((int16_t)unit_count > value) goto count_native_unit;
   return;
 }
+
+#ifndef __CASM__
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_AUTOMATION) || defined(COL_PATCH_AUTO_PIONEER) || defined(COL_PATCH_AUTO_SCOUT)
+/* Opt-in toggle for per-unit Auto-Scout (mode=1, Ctrl+E) and Auto-Pioneer (mode=2, Ctrl+P). */
+void col_patch_toggle_unit_auto(int16_t unit_index, int16_t mode) {
+  int16_t ux, uy, d, terr, flags;
+  if (unit_index < 0 || unit_index >= (int16_t)unit_count || unit_index >= 300) return;
+  ux = (int16_t)Unit[unit_index].x;
+  uy = (int16_t)Unit[unit_index].y;
+  if (mode == 2 && Unit[unit_index].type == 2) {
+    if (col_patch_unit_auto[unit_index] == 2) {
+      col_patch_unit_auto[unit_index] = 0;
+      Unit[unit_index].order = 0;
+      return;
+    }
+    col_patch_unit_auto[unit_index] = 2;
+    terr = get_terrain_type_ex(ux, uy);
+    flags = screen_read_b(ux, uy);
+    if ((flags & 64) == 0 && terr < 25) {
+      int16_t preserve_forest = (terr >= 8 && terr < 24 && get_tile_resource_type(ux, uy) > 0);
+      if (!preserve_forest && (flags & 16) == 0) {
+        Unit[unit_index].order = 8;
+        return;
+      }
+      if ((flags & 10) == 0) {
+        Unit[unit_index].order = 9;
+        return;
+      }
+    }
+    for (d = 0; d < 8; ++d) {
+      int16_t nx = (int16_t)(ux + (int8_t)x_offsets[d]);
+      int16_t ny = (int16_t)(uy + (int8_t)y_offsets[d]);
+      if (check_bounds_2d(nx, ny) != 0 && get_terrain_type_ex(nx, ny) < 25 &&
+          (screen_read_b(nx, ny) & 0x5A) == 0 && find_unit_at_tile(nx, ny) < 0) {
+        Unit[unit_index].goto_x = (uint8_t)nx;
+        Unit[unit_index].goto_y = (uint8_t)ny;
+        Unit[unit_index].order = 3;
+        return;
+      }
+    }
+  } else if (mode == 1 && Unit[unit_index].type == 5) {
+    uint8_t vis_mask;
+    int16_t best_rx = -1, best_ry = -1, best_dist = 99, rdx, rdy;
+    if (col_patch_unit_auto[unit_index] == 1) {
+      col_patch_unit_auto[unit_index] = 0;
+      Unit[unit_index].order = 0;
+      return;
+    }
+    col_patch_unit_auto[unit_index] = 1;
+    vis_mask = (uint8_t)(0x10 << (Unit[unit_index].owner & NATION_INDEX_MASK));
+    for (rdy = -3; rdy <= 3; ++rdy) {
+      for (rdx = -3; rdx <= 3; ++rdx) {
+        int16_t rx = ux + rdx, ry = uy + rdy;
+        int16_t dist = (rdx < 0 ? -rdx : rdx) + (rdy < 0 ? -rdy : rdy);
+        if (dist == 0 || dist >= best_dist) continue;
+        if (check_bounds_2d(rx, ry) == 0 || get_terrain_type_ex(rx, ry) >= 25) continue;
+        if ((screen_read_d(rx, ry) & vis_mask) == 0) continue;
+        if (check_tile_has_rumor(rx, ry) == 0 || find_unit_at_tile(rx, ry) >= 0) continue;
+        best_dist = dist;
+        best_rx = rx;
+        best_ry = ry;
+      }
+    }
+    if (best_rx >= 0) {
+      Unit[unit_index].goto_x = (uint8_t)best_rx;
+      Unit[unit_index].goto_y = (uint8_t)best_ry;
+      Unit[unit_index].order = 3;
+      return;
+    }
+    for (d = 0; d < 8; ++d) {
+      int16_t nx = (int16_t)(ux + (int8_t)x_offsets[d]);
+      int16_t ny = (int16_t)(uy + (int8_t)y_offsets[d]);
+      if (check_bounds_2d(nx, ny) != 0 && get_terrain_type_ex(nx, ny) < 25 &&
+          (screen_read_d(nx, ny) & vis_mask) == 0) {
+        Unit[unit_index].goto_x = (uint8_t)nx;
+        Unit[unit_index].goto_y = (uint8_t)ny;
+        Unit[unit_index].order = 3;
+        return;
+      }
+    }
+    for (d = 0; d < 8; ++d) {
+      int16_t nx = (int16_t)(ux + (int8_t)x_offsets[d] * 3);
+      int16_t ny = (int16_t)(uy + (int8_t)y_offsets[d] * 3);
+      if (check_bounds_2d(nx, ny) != 0 && get_terrain_type_ex(nx, ny) < 25 &&
+          (screen_read_d(nx, ny) & vis_mask) == 0) {
+        Unit[unit_index].goto_x = (uint8_t)nx;
+        Unit[unit_index].goto_y = (uint8_t)ny;
+        Unit[unit_index].order = 3;
+        return;
+      }
+    }
+  }
+}
+#endif
+#endif
 
 /* @casm-pad bytes=1 byte=0x90 */
 /* @casm-pad bytes=10 byte=0x00 */

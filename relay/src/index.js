@@ -46,6 +46,14 @@ export default {
       return lobby.fetch(new Request('https://lobby/list'));
     }
 
+    const ms = /^\/api\/room\/([A-Za-z0-9-]+)\/status$/.exec(url.pathname);
+    if (ms && request.method === 'GET') {
+      const code = cleanCode(ms[1]);
+      if (!code) return json({ error: 'Invalid room code' }, 400);
+      const room = env.ROOMS.get(env.ROOMS.idFromName(code));
+      return room.fetch(new Request('https://room/status'));
+    }
+
     const m = /^\/api\/room\/([A-Za-z0-9-]+)$/.exec(url.pathname);
     if (m) {
       const code = cleanCode(m[1]);
@@ -64,6 +72,10 @@ export default {
       const fwdUrl = new URL(request.url);
       fwdUrl.searchParams.set('id', id);
       return saveObj.fetch(new Request(fwdUrl.toString(), request));
+    }
+
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
     }
 
     return json({ error: 'Not found' }, 404);
@@ -207,6 +219,16 @@ export class RoomDO {
     server.accept();
 
     if (role === 'host') {
+      const hostToken = String(url.searchParams.get('token') || '').slice(0, 64);
+      const savedOwner = this.state ? await this.state.storage.get('ownerToken') : null;
+      if (savedOwner && hostToken !== savedOwner) {
+        server.send(JSON.stringify({ t: 'error', message: 'Not authorized to host this game URL.' }));
+        server.close(1008, 'Forbidden');
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      if (!savedOwner && hostToken && this.state) {
+        await this.state.storage.put('ownerToken', hostToken);
+      }
       if (this.hostWs) {
         server.send(JSON.stringify({ t: 'error', message: 'Room already has an active host.' }));
         server.close(1008, 'Room occupied');

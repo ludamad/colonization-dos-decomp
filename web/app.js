@@ -2,16 +2,15 @@
 (function () {
   'use strict';
 
-  const BUILD_VER = '20261202j';
+  const BUILD_VER = '20261203c';
   const DB_NAME = 'colonize_native39_cache';
   const DB_STORE = 'files';
   const DB_SAVES = 'saves';
-  const DEFAULT_RELAY_URL = 'https://colonize-relay.colonize.workers.dev';
+  const DEFAULT_RELAY_URL = 'https://colonization.app';
 
   const PATCHES = {
-    null: { name: 'Vanilla', bps: null },
-    minimal: { name: 'Fixes', bps: 'patches/minimal.bps' },
-    full: { name: 'Enhanced', bps: 'patches/full.bps' }
+    null: { name: 'Original', bps: null },
+    full: { name: 'Patched', bps: 'patches/full.bps' }
   };
 
   let selectedPatch = 'full';
@@ -30,6 +29,41 @@
     return Number.isInteger(n) && n >= 0 && n <= 9 ? n : 8;
   }
 
+  function getOwnedGamesMap() {
+    try {
+      const raw = localStorage.getItem('colonize_owned_games');
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === 'object') ? obj : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function rememberOwnedGame(id, token) {
+    if (!id || !token) return;
+    const up = String(id).toUpperCase();
+    try {
+      const map = getOwnedGamesMap();
+      map[up] = token;
+      localStorage.setItem('colonize_owned_games', JSON.stringify(map));
+      localStorage.setItem('colonize_save_id', up);
+      localStorage.setItem('colonize_save_token', token);
+    } catch (_) {}
+  }
+
+  function getOwnedGameToken(id) {
+    const up = String(id || '').toUpperCase();
+    if (!up) return '';
+    const map = getOwnedGamesMap();
+    if (map[up]) return String(map[up]);
+    try {
+      if ((localStorage.getItem('colonize_save_id') || '').toUpperCase() === up) {
+        return localStorage.getItem('colonize_save_token') || '';
+      }
+    } catch (_) {}
+    return '';
+  }
+
   function getOrCreateSaveIdentity() {
     if (cachedSaveIdentity) return cachedSaveIdentity;
     let id = '';
@@ -41,12 +75,11 @@
     if (!id) {
       id = makeRoomCode() + makeRoomCode().slice(0, 2);
       token = makeRoomCode() + makeRoomCode() + makeRoomCode();
-      try {
-        localStorage.setItem('colonize_save_id', id);
-        localStorage.setItem('colonize_save_token', token);
-      } catch (_) {}
+    } else if (!token) {
+      token = makeRoomCode() + makeRoomCode() + makeRoomCode();
     }
-    cachedSaveIdentity = { id, token };
+    rememberOwnedGame(id, token);
+    cachedSaveIdentity = { id: id.toUpperCase(), token };
     return cachedSaveIdentity;
   }
 
@@ -91,6 +124,10 @@
       const clean = q.replace(/\/+$/, '');
       try { localStorage.setItem('colonize_relay_url', clean); } catch (_) {}
       return clean;
+    }
+    const host = window.location.hostname || '';
+    if (host === 'colonization.app' || host === 'www.colonization.app' || host.endsWith('.workers.dev')) {
+      return window.location.origin;
     }
     try {
       const saved = localStorage.getItem('colonize_relay_url');
@@ -623,8 +660,9 @@
         });
       };
 
+      const liveHostActive = !remoteSave || broadcastEnabled;
       const onSaveUpdated = (slot, bytes) => {
-        if (broadcastEnabled) {
+        if (liveHostActive) {
           sendRoomCheckpoint(slot, bytes, seq);
         }
         if (!remoteSave) {
@@ -633,16 +671,36 @@
         return null;
       };
 
-      if (broadcastEnabled) {
+      if (liveHostActive) {
         const activeRelay = getRelayBaseUrl();
-        const code = makeRoomCode();
-        const shareUrl = `${window.location.origin}${window.location.pathname}?watch=${code}` +
-          (activeRelay !== DEFAULT_RELAY_URL ? `&relay=${encodeURIComponent(activeRelay)}` : '');
-        const wsUrl = toWsUrl(activeRelay, `/api/room/${code}?role=host&name=Viceroy&seed=${seed}&public=1`);
+        const ident = !remoteSave ? getOrCreateSaveIdentity() : { id: makeRoomCode(), token: makeRoomCode() + makeRoomCode() };
+        const code = ident.id;
+        if (!remoteSave) {
+          try {
+            const u = new URL(window.location.href);
+            u.searchParams.delete('watch');
+            u.searchParams.delete('save');
+            u.searchParams.set('g', code);
+            window.history.replaceState(null, '', u.pathname + u.search);
+          } catch (_) {}
+        }
+        const shareUrl = `${window.location.origin}${window.location.pathname}?g=${code}` +
+          (activeRelay !== window.location.origin && activeRelay !== DEFAULT_RELAY_URL
+            ? `&relay=${encodeURIComponent(activeRelay)}` : '');
+        const pubFlag = broadcastEnabled ? 1 : 0;
+        const wsUrl = toWsUrl(activeRelay, `/api/room/${code}?role=host&name=Viceroy&seed=${seed}&public=${pubFlag}&token=${encodeURIComponent(ident.token)}`);
         hostWs = new WebSocket(wsUrl);
         let viewerCount = 0;
-        const updateHostBadge = () => showStreamBadge(`LIVE · ${code} · ${viewerCount} watching`, { copyUrl: shareUrl });
-        showStreamBadge(`Connecting (${code})...`, { copyUrl: shareUrl });
+        const updateHostBadge = () => {
+          if (broadcastEnabled || viewerCount > 0) {
+            showStreamBadge(`LIVE · ${code} · ${viewerCount} watching`, { copyUrl: shareUrl });
+          } else {
+            hideStreamBadge();
+          }
+        };
+        if (broadcastEnabled) {
+          showStreamBadge(`Connecting (${code})...`, { copyUrl: shareUrl });
+        }
 
         hostWs.addEventListener('open', () => {
           updateHostBadge();
@@ -667,13 +725,13 @@
             if (msg.t === 'viewers' || msg.t === 'hosted' || msg.t === 'pong') {
               viewerCount = Number(msg.count ?? msg.viewers ?? viewerCount);
               updateHostBadge();
-            } else if (msg.t === 'error') {
+            } else if (msg.t === 'error' && broadcastEnabled) {
               showStreamBadge(`Broadcast error: ${msg.message || 'failed'}`, { showLeave: false });
             }
           } catch (_) {}
         });
         const onHostDrop = () => {
-          if (!exitingToMain) showStreamBadge(`Broadcast disconnected (${code})`, {});
+          if (!exitingToMain && broadcastEnabled) showStreamBadge(`Broadcast disconnected (${code})`, {});
         };
         hostWs.addEventListener('close', onHostDrop);
         hostWs.addEventListener('error', onHostDrop);
@@ -698,24 +756,14 @@
 
       const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(seed)];
       if (autoSlot !== null) {
-        let loadFinished = false;
-        mod.ccall('native39_set_muted', null, ['number'], [1]);
-        showCurtain(remoteSave ? 'Loading shared save...' : 'Resuming saved game...');
-        const finishLoad = () => {
-          if (loadFinished) return;
-          loadFinished = true;
-          window.__colOnScriptDone = null;
-          if (curtainFallback) { clearTimeout(curtainFallback); curtainFallback = null; }
-          mod.ccall('native39_set_muted', null, ['number'], [0]);
-          hideCurtain();
-          canvas.focus({ preventScroll: true });
-        };
-        window.__colOnScriptDone = finishLoad;
-        curtainFallback = setTimeout(finishLoad, 5000);
-        args.push('--key-delay', '0', '--keys', buildAutoLoadKeys(autoSlot));
-      } else {
-        canvas.focus({ preventScroll: true });
+        mod.ccall('native39_set_instant_load_slot', null, ['number'], [autoSlot]);
       }
+      document.addEventListener('visibilitychange', () => {
+        try {
+          mod.ccall('native39_set_muted', null, ['number'], [document.visibilityState === 'hidden' ? 1 : 0]);
+        } catch (_) {}
+      });
+      canvas.focus({ preventScroll: true });
       mod.callMain(args);
     } catch (err) {
       hideCurtain();
@@ -843,18 +891,18 @@
             mod.FS.writeFile('/game/' + name, data);
           }
 
-          const loadKeys = [];
           const recentInputs = [];
           if (msg.ckpt && msg.ckpt.b64) {
             const slot = sanitizeSlot(msg.ckpt.slot);
             mod.FS.writeFile(`/game/COLONY0${slot}.SAV`, base64ToBytes(msg.ckpt.b64));
-            loadKeys.push(...buildAutoLoadKeys(slot).split(','));
+            mod.ccall('native39_set_instant_load_slot', null, ['number'], [slot]);
           }
           if (Array.isArray(msg.inputs)) {
             for (const item of msg.inputs) {
               if (item && item.tok) recentInputs.push(item.tok);
             }
           }
+          while (queuedTokens.length) recentInputs.push(queuedTokens.shift());
 
           mod.ccall('native39_set_spectator', null, ['number'], [1]);
 
@@ -862,38 +910,11 @@
           $('gameShell').classList.remove('hidden');
 
           const args = ['--mode', 'boot', '--data-dir', '/game', '--scale', '1', '--seed', String(msg.seed || 1)];
-          if (loadKeys.length) {
-            let specLoaded = false;
-            mod.ccall('native39_set_muted', null, ['number'], [1]);
-            showCurtain(`Loading ${hostName}'s save...`);
-            const finishSpecLoad = () => {
-              if (specLoaded) return;
-              specLoaded = true;
-              window.__colOnScriptDone = null;
-              if (fb) { clearTimeout(fb); fb = null; }
-              mod.ccall('native39_set_muted', null, ['number'], [0]);
-              mod.ccall('native39_set_key_delay', null, ['number'], [20]);
-              hideCurtain();
-              // Replay inputs since the last save in exact order, then live queued tokens
-              for (const tok of recentInputs) {
-                mod.ccall('native39_inject_token', null, ['string'], [tok]);
-              }
-              recentInputs.length = 0;
-              while (queuedTokens.length) {
-                mod.ccall('native39_inject_token', null, ['string'], [queuedTokens.shift()]);
-              }
-              readyForLiveInputs = true;
-            };
-            fb = setTimeout(finishSpecLoad, 5000);
-            window.__colOnScriptDone = finishSpecLoad;
-            args.push('--key-delay', '0', '--keys', loadKeys.join(','));
-          } else {
-            while (queuedTokens.length) recentInputs.push(queuedTokens.shift());
-            if (recentInputs.length) {
-              args.push('--key-delay', '20', '--keys', recentInputs.join(','));
-            }
-            readyForLiveInputs = true;
+          mod.ccall('native39_set_key_delay', null, ['number'], [0]);
+          if (recentInputs.length) {
+            args.push('--key-delay', '0', '--keys', recentInputs.join(','));
           }
+          readyForLiveInputs = true;
           mod.callMain(args);
         } catch (err) {
           if (fb) { clearTimeout(fb); fb = null; }
@@ -991,13 +1012,14 @@
         return;
       }
       const activeRelay = getRelayBaseUrl();
-      const url = `${window.location.origin}${window.location.pathname}?save=${id}` +
-        (activeRelay !== DEFAULT_RELAY_URL ? `&relay=${encodeURIComponent(activeRelay)}` : '');
+      const url = `${window.location.origin}${window.location.pathname}?g=${id}` +
+        (activeRelay !== window.location.origin && activeRelay !== DEFAULT_RELAY_URL
+          ? `&relay=${encodeURIComponent(activeRelay)}` : '');
       try {
         await navigator.clipboard.writeText(url);
-        setTip(`Copied permanent save link: ?save=${id}`);
+        setTip(`Copied shareable live + save link: ?g=${id}`);
       } catch (_) {
-        window.prompt('Permanent link to your saved game:', url);
+        window.prompt('Shareable link to your game (live when playing, latest save when offline):', url);
       }
     });
     $('btnDownloadDos').addEventListener('click', downloadPatchedExe);
@@ -1046,7 +1068,8 @@
     window.addEventListener('keydown', (e) => {
       if ($('gameShell').classList.contains('hidden')) return;
       if (e.metaKey) return;
-      if (BLOCKED_KEYS.has(e.key) || e.altKey) {
+      if (BLOCKED_KEYS.has(e.key) || e.altKey ||
+          (e.ctrlKey && (e.key === 'p' || e.key === 'P' || e.key === 'e' || e.key === 'E'))) {
         e.preventDefault();
       }
     });
@@ -1063,9 +1086,33 @@
     }, 15000);
 
     const qs = new URLSearchParams(window.location.search);
+    const gameParam = qs.get('g');
     const watchParam = qs.get('watch');
     const saveParam = qs.get('save');
-    if (watchParam && watchParam.trim()) {
+    if (gameParam && gameParam.trim()) {
+      const code = gameParam.trim().toUpperCase();
+      const ownedToken = getOwnedGameToken(code);
+      const relay = getRelayBaseUrl();
+      let isLive = false;
+      try {
+        const resp = await fetch(`${relay}/api/room/${code}/status`);
+        if (resp.ok) {
+          const st = await resp.json();
+          isLive = !!st.live;
+        }
+      } catch (_) {}
+      if (isLive) {
+        // If this game is currently live (even in another tab of the same browser), watch it live!
+        watchLiveRoom(code);
+      } else if (ownedToken) {
+        // Offline & you own the secret token in localStorage -> resume as host
+        cachedSaveIdentity = { id: code, token: ownedToken };
+        setTip(`Your game (?g=${code}) — click Resume to play, or share this URL anytime.`);
+      } else {
+        // Offline & visitor -> inspect/play a sandboxed copy of their latest synced save
+        openSharedSave(code);
+      }
+    } else if (watchParam && watchParam.trim()) {
       watchLiveRoom(watchParam.trim());
     } else if (saveParam && saveParam.trim()) {
       openSharedSave(saveParam.trim());

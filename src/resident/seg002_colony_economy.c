@@ -9,6 +9,7 @@
 #include "../overlays/overlay_stubs.h"
 #endif
 #include "../defs/casm_idioms.h"
+#include "../defs/col_patches.h"
 #ifndef __CASM__
 #include "../defs/ds_accessors.h"
 #endif
@@ -781,7 +782,12 @@ int16_t check_unit_buildable(int16_t construction_id) {
             available = 0;
         }
         if (lookup_index == BUILDING_WAREHOUSE_EXPANSION &&
-            get_difficulty_multiplier() >= 300) {
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_WAREHOUSE_TIERS)
+            get_difficulty_multiplier() >= 600
+#else
+            get_difficulty_multiplier() >= 300
+#endif
+        ) {
             available = 0;
         }
         if ((lookup_index == BUILDING_TEXTILE_MILL ||
@@ -1389,6 +1395,20 @@ int16_t find_colony_by_player_rank(int16_t target_rank) {
 /* @casm-func addr=0x06900 size=38 locals=result note="Current colony stock capacity, 100 per level plus base 100; legacy name." */
 int16_t get_difficulty_multiplier(void) {
   /* @casm loc=stack */ int16_t result;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_WAREHOUSE_TIERS)
+  /* 200 / 400 / 600 — exact 38-byte in-place replacement (0-byte DOS resident delta) */
+  result = 200;
+  if (current_colony->storage_capacity_tier != 0) {
+    /* @casm loc=ax */
+    int16_t capacity = current_colony->storage_capacity_tier;
+    /* @casm form=inc */
+    ++capacity;
+    /* @casm form=imul */
+    capacity *= 200;
+    return capacity;
+  }
+  return result;
+#else
   result = 100;
   if (current_colony->storage_capacity_tier != 0) {
     /* @casm loc=ax */
@@ -1399,6 +1419,7 @@ int16_t get_difficulty_multiplier(void) {
     capacity *= 100;
     result = capacity;
   }
+#endif
   return result;
 }
 

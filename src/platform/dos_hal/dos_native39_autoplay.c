@@ -1533,6 +1533,30 @@ int native39_autoplay_decide_event(
             int rush_pol = n39_policy_pick_rush_buy(nation);    /* -1=default, 0=HoldGold, 1=RushDefense, 2=RushEcon */
             int lumber_stock = rd16s(c + 0x9Au + 5u * 2u);
             int target_th, target_carp;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+            /* UI-legal Auto Trade Routes integration: only wire routes once we have >=2 colonies
+             * AND at least 1 idle Wagon Train (or >=2 ships so we never hijack our only Caravel
+             * away from ferrying Europe dock colonists in early game!). */
+            if (s_colony_steps == 1 && (c[0x8Fu] & 0x30u) == 0u) {
+                int own_c = 0, ci2, ui_t, idle_wagons = 0, own_ships = 0;
+                for (ci2 = 0; ci2 < col_cnt && ci2 < 50; ++ci2) {
+                    const uint8_t *cc = g_dos_ds + DS_COLONIES_BASE + (uint32_t)ci2 * COLONY_STRIDE;
+                    if ((int8_t)cc[0x1F] > 0 && (int)cc[0x1A] == nation) own_c++;
+                }
+                for (ui_t = 0; ui_t < (int)unit_count && ui_t < 300; ++ui_t) {
+                    const uint8_t *uu = g_dos_ds + DS_UNITS_BASE + (uint32_t)ui_t * UNIT_STRIDE;
+                    if ((int)(uu[3] & 0x0Fu) != nation) continue;
+                    if (uu[2] == 12u && uu[8] == 0u) idle_wagons++;
+                    if (uu[2] >= 13u && uu[2] <= 15u) own_ships++;
+                }
+                if (own_c >= 2 && (idle_wagons > 0 || own_ships >= 2)) {
+                    *out_kind = 1;
+                    *out_x1 = 295;
+                    *out_y1 = 4;
+                    return 1;
+                }
+            }
+#endif
             /* Wartime Wake-Up: during War of Independence, IMMEDIATELY wake any fortified Dragoons
              * (ut=4/7) so they never sleep through REF landings! Once ref_res<=0, wake excess fortified
              * units beyond core defenders so they sweep the map and win the War! */

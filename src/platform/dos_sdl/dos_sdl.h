@@ -48,7 +48,8 @@ typedef enum {
   DOS_KEY_F9,
   DOS_KEY_F10,
   DOS_KEY_F11,
-  DOS_KEY_F12
+  DOS_KEY_F12,
+  DOS_KEY_DELETE
 } DosSpecialKey;
 
 typedef struct {
@@ -79,6 +80,8 @@ void dos_sdl_shutdown(void);
 int  dos_sdl_poll_events(void);            /* returns 0 when user requests quit */
 int  dos_sdl_pop_key(DosKeyEvent *out);    /* INT 16h non-blocking dequeue */
 void dos_sdl_get_mouse(DosMouseState *out);/* INT 33h query + clears edge clicks */
+void dos_sdl_peek_mouse(DosMouseState *out);/* Read-only mouse state (preserves clicked latch) */
+void dos_sdl_set_mouse_pos(int x, int y);  /* INT 33h AX=0x0004 warp */
 uint32_t dos_sdl_bios_ticks(void);         /* 18.2065 Hz BIOS tick counter */
 uint32_t dos_sdl_ms(void);                 /* monotonic milliseconds */
 void dos_sdl_delay(uint32_t ms);
@@ -88,6 +91,8 @@ void dos_sdl_set_title(const char *title);
 
 /* VGA DAC & framebuffer helpers */
 void dos_vga_set_dac_rgb6(int index, uint8_t r6, uint8_t g6, uint8_t b6);
+int  dos_vga_is_dac_dirty(void);
+void dos_vga_clear_dac_dirty(void);
 void dos_vga_load_dac_768(const uint8_t *rgb6_768);
 void dos_vga_init_fallback_palette(void);
 void dos_vga_clear(uint8_t color);

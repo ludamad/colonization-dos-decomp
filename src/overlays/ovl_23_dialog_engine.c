@@ -12,6 +12,9 @@
 #endif
 #include "../defs/casm_idioms.h"
 #include "../defs/viceroy_enums.h"
+#ifdef NATIVE39_BUILD
+void (*g_ovl23_hover_tip_cb)(int16_t choice_id) = 0;
+#endif
 
 /* Template reader advances from prose to choices (or an input) to completion. */
 enum DialogTemplateMode {
@@ -3943,13 +3946,20 @@ choices_done:
   goto finish;
 main_loop:
   select_music_for_state();
+#ifdef NATIVE39_BUILD
+  if (g_ovl23_hover_tip_cb != 0) {
+    g_ovl23_hover_tip_cb((int16_t)dos_es_load16(ptr + 0x4E));
+  }
+#endif
   /* @casm form=sub-zero */ work = 0;
   dialog_poll_mouse(work);
   missed = 0;
+#ifndef NATIVE39_BUILD
   if (dialog_mouse_enabled == 0) {
     /* @casm branch=near */
     goto key_phase;
   }
+#endif
   if (dialog_mouse_visible == 0) {
     /* @casm branch=near */
     goto key_phase;
@@ -3967,6 +3977,9 @@ main_loop:
   work += (int16_t)dos_es_load16(ptr + 0x12);
   if (work > (int16_t)count) goto mouse_inside;
 mouse_outside:
+#ifdef NATIVE39_BUILD
+  if (dialog_mouse_enabled == 0) goto key_phase;
+#endif
   selection_changed = 1;
   /* @casm form=sub-zero */ work = 0;
   dos_es_store16(ptr + 0x4E, (uint16_t)work);

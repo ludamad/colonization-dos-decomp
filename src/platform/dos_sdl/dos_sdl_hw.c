@@ -7,6 +7,10 @@
 #include "dos_sdl.h"
 
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+static uint32_t g_last_em_yield_ms = 0;
+#endif
 #include <ctype.h>
 #include <dirent.h>
 #include <stdlib.h>
@@ -31,6 +35,19 @@ static int g_key_head = 0;
 static int g_key_tail = 0;
 
 static DosMouseState g_mouse = { 160, 100, 0, 0, 0, 0 };
+static int g_vga_dac_dirty = 1;
+
+int dos_vga_is_dac_dirty(void) { return g_vga_dac_dirty; }
+void dos_vga_clear_dac_dirty(void) { g_vga_dac_dirty = 0; }
+
+void dos_sdl_set_mouse_pos(int x, int y) {
+  if (x < 0) x = 0;
+  if (x >= DOS_VGA_W) x = DOS_VGA_W - 1;
+  if (y < 0) y = 0;
+  if (y >= DOS_VGA_H) y = DOS_VGA_H - 1;
+  g_mouse.x = x;
+  g_mouse.y = y;
+}
 
 static void push_key(int key, uint16_t mods) {
   int next = (g_key_tail + 1) % KEY_QUEUE_CAP;
@@ -61,6 +78,7 @@ void dos_vga_set_dac_rgb6(int index, uint8_t r6, uint8_t g6, uint8_t b6) {
   g8 = (uint8_t)((g6 << 2) | (g6 >> 4));
   b8 = (uint8_t)((b6 << 2) | (b6 >> 4));
   dos_vga_argb[index] = 0xFF000000u | ((uint32_t)r8 << 16) | ((uint32_t)g8 << 8) | (uint32_t)b8;
+  g_vga_dac_dirty = 1;
 }
 
 void dos_vga_load_dac_768(const uint8_t *rgb6_768) {
@@ -141,7 +159,12 @@ int dos_sdl_init(const DosSdlConfig *cfg) {
       title,
       SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
       DOS_VGA_W * g_scale, DOS_VGA_H * g_scale,
-      SDL_WINDOW_RESIZABLE | (g_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+#ifdef __EMSCRIPTEN__
+      0
+#else
+      SDL_WINDOW_RESIZABLE | (g_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)
+#endif
+  );
   if (!g_window) {
     fprintf(stderr, "dos_sdl: SDL_CreateWindow failed: %s\n", SDL_GetError());
     SDL_Quit();
@@ -162,7 +185,13 @@ int dos_sdl_init(const DosSdlConfig *cfg) {
     return -1;
   }
 
+#ifdef __EMSCRIPTEN__
+  if (g_scale != 1) {
+    SDL_RenderSetLogicalSize(g_renderer, DOS_VGA_W, DOS_VGA_H);
+  }
+#else
   SDL_RenderSetLogicalSize(g_renderer, DOS_VGA_W, DOS_VGA_H);
+#endif
   g_texture = SDL_CreateTexture(
       g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, DOS_VGA_W, DOS_VGA_H);
   if (!g_texture) {
@@ -227,6 +256,15 @@ static void map_window_to_vga(int wx, int wy, int *vx, int *vy) {
 int dos_sdl_poll_events(void) {
   SDL_Event ev;
   if (g_headless) return 1;
+#ifdef __EMSCRIPTEN__
+  {
+    uint32_t now = SDL_GetTicks();
+    if (now - g_last_em_yield_ms >= 8u) {
+      emscripten_sleep(1);
+      g_last_em_yield_ms = SDL_GetTicks();
+    }
+  }
+#endif
 
   while (SDL_PollEvent(&ev)) {
     if (ev.type == SDL_QUIT) {
@@ -259,9 +297,23 @@ int dos_sdl_poll_events(void) {
       else if (sym == SDLK_ESCAPE)                      push_key(27, mods);
       else if (sym == SDLK_TAB)                         push_key('\t', mods);
       else if (sym == SDLK_BACKSPACE)                   push_key('\b', mods);
+      else if (sym == SDLK_DELETE)                      push_key(DOS_KEY_DELETE, mods);
+      else if (sym == SDLK_KP_PLUS)                     push_key('+', mods);
+      else if (sym == SDLK_KP_MINUS)                    push_key('-', mods);
+      else if (sym == SDLK_KP_0)                        push_key('0', mods);
+      else if (sym == SDLK_KP_5)                        push_key('5', mods);
       else if (sym >= 32 && sym < 127) {
         int ch = (int)sym;
-        if ((mods & 1u) && ch >= 'a' && ch <= 'z') ch = toupper(ch);
+        int shift = (mods & 1u) ? 1 : 0;
+        int caps = (ev.key.keysym.mod & KMOD_CAPS) ? 1 : 0;
+        if (ch >= 'a' && ch <= 'z') {
+          if (shift ^ caps) ch = toupper(ch);
+        } else if (shift) {
+          static const char *s_un = "`1234567890-=[]\\;',./";
+          static const char *s_sh = "~!@#$%^&*()_+{}|:\"<>?";
+          const char *p = strchr(s_un, ch);
+          if (p) ch = (unsigned char)s_sh[p - s_un];
+        }
         push_key(ch, mods);
       }
     } else if (ev.type == SDL_MOUSEMOTION) {
@@ -283,6 +335,7 @@ int dos_sdl_poll_events(void) {
         g_mouse.click_y = vy;
       }
     } else if (ev.type == SDL_MOUSEBUTTONUP) {
+      map_window_to_vga(ev.button.x, ev.button.y, &g_mouse.x, &g_mouse.y);
       if (ev.button.button == SDL_BUTTON_LEFT)  g_mouse.buttons &= (uint8_t)~1u;
       if (ev.button.button == SDL_BUTTON_RIGHT) g_mouse.buttons &= (uint8_t)~2u;
     }
@@ -302,6 +355,10 @@ void dos_sdl_get_mouse(DosMouseState *out) {
   g_mouse.clicked = 0;
 }
 
+void dos_sdl_peek_mouse(DosMouseState *out) {
+  if (out) *out = g_mouse;
+}
+
 uint32_t dos_sdl_ms(void) {
   if (g_headless) return g_start_ticks;
   return SDL_GetTicks() - g_start_ticks;
@@ -317,7 +374,12 @@ void dos_sdl_delay(uint32_t ms) {
     g_start_ticks += ms;
     return;
   }
+#ifdef __EMSCRIPTEN__
+  emscripten_sleep(ms > 0 ? ms : 1);
+  g_last_em_yield_ms = SDL_GetTicks();
+#else
   SDL_Delay(ms);
+#endif
 }
 
 void dos_vga_clear(uint8_t color) {

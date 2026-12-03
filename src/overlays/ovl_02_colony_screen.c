@@ -11,6 +11,7 @@
 #include "overlay_stubs.h"
 #endif
 #include "../defs/casm_idioms.h"
+#include "../defs/col_patches.h"
 
 /* Dialog layouts and DOS overlay imports. */
 struct Ovl02WorkerChoiceDialog {
@@ -492,6 +493,18 @@ extern int16_t ovl02_word_2dd0;
 extern uint8_t far *ovl02_unit_sheet_083e;
 /* @casm-stub addr=0x181F:0x0100 cc=far-caller */
 extern void ovl02_draw_centered_text_far(uint8_t far *text, int16_t x, int16_t width, int16_t row, int16_t color);
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+#ifdef __CASM__
+/* @casm-mem addr=0x9E14 address-space=far */
+extern uint8_t *ovl02_selected_route_bytes;
+#else
+#define ovl02_selected_route_bytes ((uint8_t *)(void *)dos_make_far_ptr(CASM_DS_U16(0x9E16), CASM_DS_U16(0x9E14)))
+#endif
+#ifndef __CASM__
+int16_t ovl02_autowire_trade_routes_for_colony(int16_t only_colony);
+int16_t ovl02_autowire_trade_routes(void);
+#endif
+#endif
 /* @casm-stub addr=0x70D8 seg=0x0000 cc=far-caller */
 extern void ovl02_call_unit_slot_rect_70d8(int16_t slot, int16_t *x_out, int16_t *y_out, int16_t *w_out, int16_t *h_out);
 /* @casm-stub addr=0x181F:0x02F8 cc=far-callee reg-args=ax,dx,bx */
@@ -684,6 +697,8 @@ extern uint8_t ovl02_str_colonyunit_0d06[];
 extern uint8_t ovl02_str_unitoptions_0d11[];
 /* @casm-mem addr=0x8EA4 note="Profession format table, 8-byte records; word +0 is the append format id." */
 extern uint8_t ovl02_profession_fmt_8ea4[];
+/* @casm-stub addr=0x191F:0x08C6 cc=far-caller */
+extern void ovl02_uo_add_text(struct Ovl02UnitOptionsDialog __far *dialog, uint8_t __far *text);
 /* @casm-stub addr=0x191F:0x0182 cc=far-callee reg-args=bx,ax,dx */
 extern struct Ovl02UnitOptionsDialog __far *ovl02_uo_open_dialog(uint8_t *section, uint8_t *key, int16_t mode);
 /* @casm-stub addr=0x191F:0x0230 cc=far-caller */
@@ -1858,6 +1873,42 @@ finish_tiles:
 
 /* --- Colony overview, worker lists, and production totals --- */
 
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+static int16_t ovl02_top_btn_hover = 0;
+
+static void ovl02_draw_one_top_btn(int16_t x, int16_t w, const char *label, uint8_t hi, uint8_t lo, uint8_t fill, int16_t fg) {
+  uint8_t buf[12];
+  int16_t i = 0;
+  while (label[i] && i < 11) { buf[i] = (uint8_t)label[i]; ++i; }
+  buf[i] = 0;
+  /* 8px tall 3D beveled button (y=0..7) so bottom bevel sits cleanly above the y=8 divider */
+  ovl02_fill_rect_call(x, 0, w, hi, 1, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_fill_rect_call(x, 0, 1, hi, 8, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_fill_rect_call(x, 7, w, lo, 1, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_fill_rect_call((int16_t)(x + w - 1), 0, 1, lo, 8, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_fill_rect_call((int16_t)(x + 1), 1, (int16_t)(w - 2), fill, 6, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_set_font_colors(-1, fg, fg, fg);
+  ovl02_render_font_string((int16_t)(x + 4), 1, &ovl02_word_2da8, 0, (uint8_t far *)buf, ovl02_word_089e, ovl02_word_08a0);
+}
+
+static void ovl02_draw_top_buttons(int16_t hover) {
+  /* AUTO button: x=238..269 (32px wide, y=0..7, beveled gold; bright white on hover) */
+  ovl02_draw_one_top_btn(238, 32, "AUTO",
+      (uint8_t)(hover == 1 ? 15 : 14),
+      (uint8_t)(hover == 1 ? 14 : 6),
+      (uint8_t)(hover == 1 ? 6 : 0),
+      hover == 1 ? 15 : 14);
+  /* ROUTES button: x=273..317 (45px wide, y=0..7, beveled green; bright white on hover) */
+  ovl02_draw_one_top_btn(273, 45, "ROUTES",
+      (uint8_t)(hover == 2 ? 15 : 10),
+      (uint8_t)(hover == 2 ? 10 : 6),
+      (uint8_t)(hover == 2 ? 6 : 0),
+      hover == 2 ? 15 : 10);
+  /* Blit the top-right button strip (x=238..317, y=0..7) directly to VGA front buffer */
+  load_and_draw_image(238, 238, 0, 8, 80, 0);
+}
+#endif
+
 /* @casm-func addr=0x0FCE seg=0x0000 size=483 cc=far-caller save-regs=si locals="uint8_t text[80], int16_t found_colony, int16_t index" label=ovl_02_thunk_1840 */
 void ovl02_format_colony_status_text(int16_t repaint) {
   /* @casm frame=enter save=si */
@@ -1944,6 +1995,9 @@ show_dialog:
     (/* @casm order=rtl */ call_chain_63F4_01E8(colony->nation, text));
   }
   (/* @casm order=rtl */ ovl02_render_text_dialog_far(repaint, (uint8_t far *)text));
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+  ovl02_draw_top_buttons(ovl02_top_btn_hover);
+#endif
 }
 /* @casm-pad bytes=1 byte=0x90 */
 /* @casm-func addr=0x11B2 seg=0x0000 size=282 cc=far-caller locals="int16_t drawn, int16_t selected, int16_t out_b, int16_t sprite, int16_t rank, int16_t group, int16_t status, int16_t out_a, int16_t step, int16_t unit" label=ovl_02_thunk_1564 */
@@ -5008,12 +5062,418 @@ done:
   return;
 }
 /* @casm-pad bytes=1 byte=0x90 */
+#ifdef NATIVE39_BUILD
+extern void (*g_ovl23_hover_tip_cb)(int16_t choice_id);
+static int16_t ovl02_last_auto_tip = -1;
+
+static void ovl02_draw_auto_menu_tip(int16_t choice_id) {
+  static const char *const k_tips[10] = {
+    "Hover any option for details. Click to toggle, then OK.",
+    "Auto-Build: queues next logical building when finished.",
+    "Auto-Assign: places specialists & balances food/output.",
+    "Spoilage Guard: shifts surplus workers before overflow.",
+    "Factory Reserve: keeps raw stock for active factories.",
+    "Raw Feeder: sends sugar, tobacco, cotton, furs to Hub.",
+    "Factory Hub: turns raw goods into rum/cigars/cloth/coats.",
+    "Export Port: collects finished goods & ships to Europe.",
+    "Optimize Now: immediately assigns idle specialists here.",
+    "Apply All: copies the 4 automation toggles to all colonies."
+  };
+  const char *msg;
+  uint8_t buf[68];
+  int16_t i = 0;
+  if (choice_id < 0 || choice_id > 9) choice_id = 0;
+  if (choice_id == ovl02_last_auto_tip) return;
+  ovl02_last_auto_tip = choice_id;
+  msg = k_tips[choice_id];
+  while (msg[i] && i < 66) { buf[i] = (uint8_t)msg[i]; ++i; }
+  buf[i] = 0;
+  ovl02_fill_rect_call(0, 190, 320, 14, 1, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_fill_rect_call(0, 191, 320, 0, 9, ovl02_word_2da8, ovl02_word_2daa, ovl02_word_2dac, ovl02_word_2dae);
+  ovl02_set_font_colors(-1, 14, 14, 14);
+  ovl02_render_font_string(4, 192, &ovl02_word_2da8, 0, (uint8_t far *)buf, ovl02_word_089e, ovl02_word_08a0);
+  load_and_draw_image(0, 0, 190, 10, 320, 190);
+}
+
+static void ovl02_dlg_copy_ds(const char *s) {
+  int16_t i = 0;
+  while (s[i] && i < 95) {
+    ovl02_purchase_item_name_9cd2[i] = (uint8_t)s[i];
+    ++i;
+  }
+  ovl02_purchase_item_name_9cd2[i] = 0;
+}
+
+static void ovl02_dlg_add_line(struct Ovl02UnitOptionsDialog __far *dlg, const char *s) {
+  ovl02_dlg_copy_ds(s);
+  ovl02_uo_add_text(dlg, (uint8_t __far *)ovl02_purchase_item_name_9cd2);
+}
+
+static void ovl02_dlg_add_choice(struct Ovl02UnitOptionsDialog __far *dlg, const char *s, int16_t id) {
+  ovl02_dlg_copy_ds(s);
+  ovl02_uo_add_item(dlg, (uint8_t __far *)ovl02_purchase_item_name_9cd2, id);
+}
+
+static int16_t ovl02_append_num(char *dst, int16_t pos, int16_t val) {
+  if (val < 0) val = 0;
+  if (val >= 100) dst[pos++] = (char)('0' + ((val / 100) % 10));
+  if (val >= 10) dst[pos++] = (char)('0' + ((val / 10) % 10));
+  dst[pos++] = (char)('0' + (val % 10));
+  dst[pos] = 0;
+  return pos;
+}
+
+static int16_t ovl02_append_str(char *dst, int16_t pos, const char *s) {
+  while (*s && pos < 92) dst[pos++] = *s++;
+  dst[pos] = 0;
+  return pos;
+}
+
+static void ovl02_show_routes_result(int16_t wired, int16_t idle_transports) {
+  struct Ovl02UnitOptionsDialog __far *dlg = ovl02_uo_open_dialog(ovl02_str_game_087c, ovl02_str_colonyunit_0d06, 0);
+  char line[96];
+  int16_t p;
+  if (dlg == 0) return;
+  *((uint16_t __far *)((uint8_t __far *)dlg + 0x04)) = 0;
+  *((uint16_t __far *)((uint8_t __far *)dlg + 0x58)) = 0;
+  *((uint16_t __far *)((uint8_t __far *)dlg + 0x5A)) = 0;
+  ovl02_dlg_add_line(dlg, "^{Auto Trade Routes}");
+  p = 0;
+  if (wired > 0) {
+    p = ovl02_append_str(line, p, "Created ");
+    p = ovl02_append_num(line, p, wired);
+    p = ovl02_append_str(line, p, (wired == 1) ? " new route (" : " new routes (");
+    p = ovl02_append_num(line, p, (int16_t)trade_route_count);
+    p = ovl02_append_str(line, p, " total).");
+  } else {
+    p = ovl02_append_str(line, p, "All empire routes already wired (");
+    p = ovl02_append_num(line, p, (int16_t)trade_route_count);
+    p = ovl02_append_str(line, p, " total).");
+  }
+  ovl02_dlg_add_line(dlg, line);
+  if (idle_transports == 0) {
+    ovl02_dlg_add_line(dlg, "Tip: Build or free a Ship/Wagon to run routes.");
+  } else {
+    ovl02_dlg_add_line(dlg, "Idle Ships/Wagons are auto-assigned to routes.");
+  }
+  ovl02_dlg_add_choice(dlg, "OK", 1);
+  ovl02_uo_run_dialog(dlg);
+  ovl02_uo_free_dialog(dlg);
+}
+
+static int16_t ovl02_selected_colony_index(void) {
+  int16_t ci;
+  struct Colony *cur = (struct Colony *)(uintptr_t)ovl02_selected_colony_offset;
+  for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+    if (&Colony[ci] == cur) return ci;
+  }
+  return -1;
+}
+
+static int16_t ovl02_run_routes_menu(void) {
+  struct Colony *cur = (struct Colony *)(uintptr_t)ovl02_selected_colony_offset;
+  int16_t cur_idx = ovl02_selected_colony_index();
+  uint8_t nation = cur->nation;
+  int16_t own_cols = 0;
+  int16_t is_coastal = ((cur->production_bonus_flags & 0x40) != 0) ? 1 : 0;
+  int16_t has_ch = ((cur->buildings[2] & 0x04) != 0) ? 1 : 0;
+  int16_t has_coastal = 0;
+  uint8_t cur_role = (uint8_t)(((uint8_t *)cur)[0x8F] & 0x30);
+  int16_t ci, u;
+  int16_t idle_transports = 0;
+  struct Ovl02UnitOptionsDialog __far *dlg;
+  int16_t choice;
+  char line[96];
+  int16_t p;
+
+  for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+    if (Colony[ci].nation != nation) continue;
+    ++own_cols;
+    if ((Colony[ci].production_bonus_flags & 0x40) != 0) has_coastal = 1;
+  }
+  for (u = 0; u < (int16_t)unit_count; ++u) {
+    if ((Unit[u].owner & 0x0F) == nation && (Unit[u].type == 12 || (Unit[u].type >= 13 && Unit[u].type <= 15))) {
+      ++idle_transports;
+    }
+  }
+
+  dlg = ovl02_uo_open_dialog(ovl02_str_game_087c, ovl02_str_colonyunit_0d06, 0);
+  if (dlg == 0) return 0;
+  *((uint16_t __far *)((uint8_t __far *)dlg + 0x04)) = 0;
+  *((uint16_t __far *)((uint8_t __far *)dlg + 0x58)) = 0;
+  *((uint16_t __far *)((uint8_t __far *)dlg + 0x5A)) = 0;
+
+  ovl02_dlg_add_line(dlg, "^{Auto Trade Routes}");
+  p = 0;
+  p = ovl02_append_str(line, p, "Routes: ");
+  p = ovl02_append_num(line, p, (int16_t)trade_route_count);
+  p = ovl02_append_str(line, p, "/64  |  Colonies: ");
+  p = ovl02_append_num(line, p, own_cols);
+  p = ovl02_append_str(line, p, "  |  Role: ");
+  if (cur_role == 0x10) p = ovl02_append_str(line, p, "Feeder");
+  else if (cur_role == 0x20) p = ovl02_append_str(line, p, "Factory Hub");
+  else if (cur_role == 0x30) p = ovl02_append_str(line, p, "Export Port");
+  else p = ovl02_append_str(line, p, "None");
+  ovl02_dlg_add_line(dlg, line);
+
+  if (own_cols <= 1 && !is_coastal) {
+    ovl02_dlg_add_line(dlg, "Cannot auto-create trade routes yet:");
+    ovl02_dlg_add_line(dlg, "You only have 1 inland colony. Found a 2nd");
+    ovl02_dlg_add_line(dlg, "colony or a coastal port to start trading.");
+    ovl02_dlg_add_choice(dlg, "OK", 1);
+    ovl02_uo_run_dialog(dlg);
+    ovl02_uo_free_dialog(dlg);
+    return 0;
+  }
+
+  if (own_cols == 1 && is_coastal) {
+    ovl02_dlg_add_line(dlg, "1 coastal colony: can auto-ship goods to Europe.");
+  } else {
+    ovl02_dlg_add_line(dlg, "Feeder -> Factory Hub -> Export Port (Custom House/Eur).");
+  }
+
+  ovl02_dlg_add_choice(dlg, "Auto-setup route for THIS colony", 1);
+  if (own_cols >= 2) {
+    ovl02_dlg_add_choice(dlg, "Set THIS colony: Feeder (sends raw goods)", 2);
+    ovl02_dlg_add_choice(dlg, "Set THIS colony: Factory Hub (makes goods)", 3);
+  }
+  if (is_coastal || has_ch) {
+    ovl02_dlg_add_choice(dlg, "Set THIS colony: Export Port (Custom House/Eur)", 4);
+  }
+  if (own_cols >= 2) {
+    ovl02_dlg_add_choice(dlg, "Auto-setup routes for ALL colonies", 5);
+  }
+  ovl02_dlg_add_choice(dlg, "Cancel", 6);
+
+  choice = ovl02_uo_run_dialog(dlg);
+  ovl02_uo_free_dialog(dlg);
+
+  if (choice == 1) {
+    /* Set a sensible role for THIS colony only if unassigned, then wire THIS colony's route */
+    if (cur_role == 0) {
+      int16_t has_port = 0;
+      for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+        if (Colony[ci].nation == nation && ((((uint8_t *)&Colony[ci])[0x8F] & 0x30) == 0x30)) {
+          has_port = 1;
+          break;
+        }
+      }
+      uint8_t f = g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu];
+      uint8_t role_bits = ((is_coastal || has_ch) && (!has_port || own_cols == 1)) ? 0x30 : 0x10;
+      g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu] = (uint8_t)((f & ~0x30) | 0x40 | role_bits);
+    }
+    ovl02_show_routes_result(ovl02_autowire_trade_routes_for_colony(cur_idx), idle_transports);
+    return 0;
+  }
+  if (choice == 2 || choice == 3 || choice == 4) {
+    uint8_t role_bits = (choice == 2) ? 0x10 : (choice == 3 ? 0x20 : 0x30);
+    uint8_t f = g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu];
+    g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu] = (uint8_t)((f & ~0x30) | 0x40 | role_bits);
+    ovl02_show_routes_result(ovl02_autowire_trade_routes_for_colony(cur_idx), idle_transports);
+    return 0;
+  }
+  if (choice == 5) {
+    /* General proportional role auto-assignment for unassigned colonies:
+     *   - Every Custom House colony -> Export Port
+     *   - ~1 coastal Export Port per 10 colonies (at least 1 if coastal)
+     *   - ~1 Factory Hub per 4 colonies (when >= 3 colonies), picking largest colonies
+     *   - Remaining unassigned colonies -> Feeder */
+    int16_t port_cnt = 0, hub_cnt = 0;
+    int16_t target_ports = has_coastal ? (int16_t)((own_cols + 9) / 10) : 0;
+    int16_t target_hubs = (own_cols >= 3) ? (int16_t)((own_cols + 3) / 4) : 0;
+    for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+      uint8_t r;
+      if (Colony[ci].nation != nation) continue;
+      r = (uint8_t)(((uint8_t *)&Colony[ci])[0x8F] & 0x30);
+      if (r == 0x30) ++port_cnt;
+      else if (r == 0x20) ++hub_cnt;
+      else if (r == 0 && (Colony[ci].buildings[2] & 0x04) != 0) {
+        uint8_t f = ((uint8_t *)&Colony[ci])[0x8F];
+        ((uint8_t *)&Colony[ci])[0x8F] = (uint8_t)((f & ~0x30) | 0x40 | 0x30);
+        ++port_cnt;
+      }
+    }
+    while (port_cnt < target_ports) {
+      int16_t best_port = -1, best_port_score = -1;
+      for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+        int16_t score;
+        if (Colony[ci].nation != nation) continue;
+        if ((((uint8_t *)&Colony[ci])[0x8F] & 0x30) != 0) continue;
+        if ((Colony[ci].production_bonus_flags & 0x40) == 0) continue;
+        score = (int16_t)Colony[ci].population + ((Colony[ci].buildings[2] & 0x04) ? 100 : 0);
+        if (score > best_port_score) {
+          best_port_score = score;
+          best_port = ci;
+        }
+      }
+      if (best_port < 0) break;
+      {
+        uint8_t f = ((uint8_t *)&Colony[best_port])[0x8F];
+        ((uint8_t *)&Colony[best_port])[0x8F] = (uint8_t)((f & ~0x30) | 0x40 | 0x30);
+        ++port_cnt;
+      }
+    }
+    while (hub_cnt < target_hubs) {
+      int16_t best_hub = -1, best_hub_pop = -1;
+      for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+        if (Colony[ci].nation != nation) continue;
+        if ((((uint8_t *)&Colony[ci])[0x8F] & 0x30) != 0) continue;
+        if ((int16_t)Colony[ci].population > best_hub_pop) {
+          best_hub_pop = (int16_t)Colony[ci].population;
+          best_hub = ci;
+        }
+      }
+      if (best_hub < 0) break;
+      {
+        uint8_t f = ((uint8_t *)&Colony[best_hub])[0x8F];
+        ((uint8_t *)&Colony[best_hub])[0x8F] = (uint8_t)((f & ~0x30) | 0x40 | 0x20);
+        ++hub_cnt;
+      }
+    }
+    for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+      uint8_t f;
+      if (Colony[ci].nation != nation) continue;
+      f = ((uint8_t *)&Colony[ci])[0x8F];
+      if ((f & 0x30) == 0) {
+        if (port_cnt == 0 && hub_cnt == 0) {
+          ((uint8_t *)&Colony[ci])[0x8F] = (uint8_t)((f & ~0x30) | 0x40 | 0x20);
+          ++hub_cnt;
+        } else {
+          ((uint8_t *)&Colony[ci])[0x8F] = (uint8_t)((f & ~0x30) | 0x40 | 0x10);
+        }
+      }
+    }
+    ovl02_show_routes_result(ovl02_autowire_trade_routes_for_colony(-1), idle_transports);
+    return 0;
+  }
+  return 0;
+}
+#endif
+
 /* @casm-func addr=0x4424 seg=0x0000 size=176 cc=far-caller save-regs=si locals="uint32_t dialog, int16_t index" label=ovl_02_thunk_1768 */
 void ovl02_show_colony_flag_dialog(void) {
   /* @casm frame=enter save=si */
   /* @casm init=uninit */ struct Ovl02UnitOptionsDialog __far *dialog;
   /* @casm init=uninit */ int16_t index;
   /* @casm loc=si */ int16_t id;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+  if (ovl02_ds_034e_word == -2) {
+    dialog = ovl02_uo_open_dialog(ovl02_str_game_087c, ovl02_str_custom_0cb9, 0);
+    if (dialog == 0) goto finish;
+    /* Replace @CUSTOM prompt with native "Colony {Automation} Menu" header! */
+    *((uint16_t __far *)((uint8_t __far *)dialog + 0x04)) = 0;
+    *((uint16_t __far *)((uint8_t __far *)dialog + 0x58)) = 0;
+    *((uint16_t __far *)((uint8_t __far *)dialog + 0x5A)) = 0;
+    ovl02_purchase_item_name_9cd2[0]='C';ovl02_purchase_item_name_9cd2[1]='o';ovl02_purchase_item_name_9cd2[2]='l';ovl02_purchase_item_name_9cd2[3]='o';ovl02_purchase_item_name_9cd2[4]='n';ovl02_purchase_item_name_9cd2[5]='y';
+    ovl02_purchase_item_name_9cd2[6]=' ';ovl02_purchase_item_name_9cd2[7]='{';ovl02_purchase_item_name_9cd2[8]='A';ovl02_purchase_item_name_9cd2[9]='u';ovl02_purchase_item_name_9cd2[10]='t';ovl02_purchase_item_name_9cd2[11]='o';ovl02_purchase_item_name_9cd2[12]='m';ovl02_purchase_item_name_9cd2[13]='a';ovl02_purchase_item_name_9cd2[14]='t';ovl02_purchase_item_name_9cd2[15]='i';ovl02_purchase_item_name_9cd2[16]='o';ovl02_purchase_item_name_9cd2[17]='n';ovl02_purchase_item_name_9cd2[18]='}';
+    ovl02_purchase_item_name_9cd2[19]=' ';ovl02_purchase_item_name_9cd2[20]='M';ovl02_purchase_item_name_9cd2[21]='e';ovl02_purchase_item_name_9cd2[22]='n';ovl02_purchase_item_name_9cd2[23]='u';ovl02_purchase_item_name_9cd2[24]=0;
+    ovl02_uo_add_text(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2);
+    index = g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu];
+    if ((index & 0x40) == 0) {
+      index = (int16_t)(0x40 | (index & 0x30));
+    }
+
+    /* 1: Auto-Build Queue */
+    ovl02_purchase_item_name_9cd2[0]='A';ovl02_purchase_item_name_9cd2[1]='u';ovl02_purchase_item_name_9cd2[2]='t';ovl02_purchase_item_name_9cd2[3]='o';ovl02_purchase_item_name_9cd2[4]='-';ovl02_purchase_item_name_9cd2[5]='B';ovl02_purchase_item_name_9cd2[6]='u';ovl02_purchase_item_name_9cd2[7]='i';ovl02_purchase_item_name_9cd2[8]='l';ovl02_purchase_item_name_9cd2[9]='d';
+    ovl02_purchase_item_name_9cd2[10]=' ';ovl02_purchase_item_name_9cd2[11]='Q';ovl02_purchase_item_name_9cd2[12]='u';ovl02_purchase_item_name_9cd2[13]='e';ovl02_purchase_item_name_9cd2[14]='u';ovl02_purchase_item_name_9cd2[15]='e';ovl02_purchase_item_name_9cd2[16]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 1);
+    ovl_23_thunk_1262__far_191F_0262(1, (index & 0x01) != 0 ? 1 : 0);
+
+    /* 2: Auto-Assign Workers */
+    ovl02_purchase_item_name_9cd2[0]='A';ovl02_purchase_item_name_9cd2[1]='u';ovl02_purchase_item_name_9cd2[2]='t';ovl02_purchase_item_name_9cd2[3]='o';ovl02_purchase_item_name_9cd2[4]='-';ovl02_purchase_item_name_9cd2[5]='A';ovl02_purchase_item_name_9cd2[6]='s';ovl02_purchase_item_name_9cd2[7]='s';ovl02_purchase_item_name_9cd2[8]='i';ovl02_purchase_item_name_9cd2[9]='g';ovl02_purchase_item_name_9cd2[10]='n';
+    ovl02_purchase_item_name_9cd2[11]=' ';ovl02_purchase_item_name_9cd2[12]='W';ovl02_purchase_item_name_9cd2[13]='o';ovl02_purchase_item_name_9cd2[14]='r';ovl02_purchase_item_name_9cd2[15]='k';ovl02_purchase_item_name_9cd2[16]='e';ovl02_purchase_item_name_9cd2[17]='r';ovl02_purchase_item_name_9cd2[18]='s';ovl02_purchase_item_name_9cd2[19]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 2);
+    ovl_23_thunk_1262__far_191F_0262(2, (index & 0x02) != 0 ? 1 : 0);
+
+    /* 3: Spoilage Guard */
+    ovl02_purchase_item_name_9cd2[0]='S';ovl02_purchase_item_name_9cd2[1]='p';ovl02_purchase_item_name_9cd2[2]='o';ovl02_purchase_item_name_9cd2[3]='i';ovl02_purchase_item_name_9cd2[4]='l';ovl02_purchase_item_name_9cd2[5]='a';ovl02_purchase_item_name_9cd2[6]='g';ovl02_purchase_item_name_9cd2[7]='e';
+    ovl02_purchase_item_name_9cd2[8]=' ';ovl02_purchase_item_name_9cd2[9]='G';ovl02_purchase_item_name_9cd2[10]='u';ovl02_purchase_item_name_9cd2[11]='a';ovl02_purchase_item_name_9cd2[12]='r';ovl02_purchase_item_name_9cd2[13]='d';ovl02_purchase_item_name_9cd2[14]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 3);
+    ovl_23_thunk_1262__far_191F_0262(3, (index & 0x04) != 0 ? 1 : 0);
+
+    /* 4: Factory Reserve */
+    ovl02_purchase_item_name_9cd2[0]='F';ovl02_purchase_item_name_9cd2[1]='a';ovl02_purchase_item_name_9cd2[2]='c';ovl02_purchase_item_name_9cd2[3]='t';ovl02_purchase_item_name_9cd2[4]='o';ovl02_purchase_item_name_9cd2[5]='r';ovl02_purchase_item_name_9cd2[6]='y';
+    ovl02_purchase_item_name_9cd2[7]=' ';ovl02_purchase_item_name_9cd2[8]='R';ovl02_purchase_item_name_9cd2[9]='e';ovl02_purchase_item_name_9cd2[10]='s';ovl02_purchase_item_name_9cd2[11]='e';ovl02_purchase_item_name_9cd2[12]='r';ovl02_purchase_item_name_9cd2[13]='v';ovl02_purchase_item_name_9cd2[14]='e';ovl02_purchase_item_name_9cd2[15]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 4);
+    ovl_23_thunk_1262__far_191F_0262(4, (index & 0x08) != 0 ? 1 : 0);
+
+    /* 5: Role: Raw Feeder */
+    ovl02_purchase_item_name_9cd2[0]='R';ovl02_purchase_item_name_9cd2[1]='o';ovl02_purchase_item_name_9cd2[2]='l';ovl02_purchase_item_name_9cd2[3]='e';ovl02_purchase_item_name_9cd2[4]=':';ovl02_purchase_item_name_9cd2[5]=' ';
+    ovl02_purchase_item_name_9cd2[6]='R';ovl02_purchase_item_name_9cd2[7]='a';ovl02_purchase_item_name_9cd2[8]='w';ovl02_purchase_item_name_9cd2[9]=' ';ovl02_purchase_item_name_9cd2[10]='F';ovl02_purchase_item_name_9cd2[11]='e';ovl02_purchase_item_name_9cd2[12]='e';ovl02_purchase_item_name_9cd2[13]='d';ovl02_purchase_item_name_9cd2[14]='e';ovl02_purchase_item_name_9cd2[15]='r';ovl02_purchase_item_name_9cd2[16]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 5);
+    ovl_23_thunk_1262__far_191F_0262(5, (index & 0x30) == 0x10 ? 1 : 0);
+
+    /* 6: Role: Factory Hub */
+    ovl02_purchase_item_name_9cd2[0]='R';ovl02_purchase_item_name_9cd2[1]='o';ovl02_purchase_item_name_9cd2[2]='l';ovl02_purchase_item_name_9cd2[3]='e';ovl02_purchase_item_name_9cd2[4]=':';ovl02_purchase_item_name_9cd2[5]=' ';
+    ovl02_purchase_item_name_9cd2[6]='F';ovl02_purchase_item_name_9cd2[7]='a';ovl02_purchase_item_name_9cd2[8]='c';ovl02_purchase_item_name_9cd2[9]='t';ovl02_purchase_item_name_9cd2[10]='o';ovl02_purchase_item_name_9cd2[11]='r';ovl02_purchase_item_name_9cd2[12]='y';ovl02_purchase_item_name_9cd2[13]=' ';ovl02_purchase_item_name_9cd2[14]='H';ovl02_purchase_item_name_9cd2[15]='u';ovl02_purchase_item_name_9cd2[16]='b';ovl02_purchase_item_name_9cd2[17]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 6);
+    ovl_23_thunk_1262__far_191F_0262(6, (index & 0x30) == 0x20 ? 1 : 0);
+
+    /* 7: Role: Export Port */
+    ovl02_purchase_item_name_9cd2[0]='R';ovl02_purchase_item_name_9cd2[1]='o';ovl02_purchase_item_name_9cd2[2]='l';ovl02_purchase_item_name_9cd2[3]='e';ovl02_purchase_item_name_9cd2[4]=':';ovl02_purchase_item_name_9cd2[5]=' ';
+    ovl02_purchase_item_name_9cd2[6]='E';ovl02_purchase_item_name_9cd2[7]='x';ovl02_purchase_item_name_9cd2[8]='p';ovl02_purchase_item_name_9cd2[9]='o';ovl02_purchase_item_name_9cd2[10]='r';ovl02_purchase_item_name_9cd2[11]='t';ovl02_purchase_item_name_9cd2[12]=' ';ovl02_purchase_item_name_9cd2[13]='P';ovl02_purchase_item_name_9cd2[14]='o';ovl02_purchase_item_name_9cd2[15]='r';ovl02_purchase_item_name_9cd2[16]='t';ovl02_purchase_item_name_9cd2[17]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 7);
+    ovl_23_thunk_1262__far_191F_0262(7, (index & 0x30) == 0x30 ? 1 : 0);
+
+    /* 8: Optimize Workers Now */
+    ovl02_purchase_item_name_9cd2[0]='O';ovl02_purchase_item_name_9cd2[1]='p';ovl02_purchase_item_name_9cd2[2]='t';ovl02_purchase_item_name_9cd2[3]='i';ovl02_purchase_item_name_9cd2[4]='m';ovl02_purchase_item_name_9cd2[5]='i';ovl02_purchase_item_name_9cd2[6]='z';ovl02_purchase_item_name_9cd2[7]='e';
+    ovl02_purchase_item_name_9cd2[8]=' ';ovl02_purchase_item_name_9cd2[9]='W';ovl02_purchase_item_name_9cd2[10]='o';ovl02_purchase_item_name_9cd2[11]='r';ovl02_purchase_item_name_9cd2[12]='k';ovl02_purchase_item_name_9cd2[13]='e';ovl02_purchase_item_name_9cd2[14]='r';ovl02_purchase_item_name_9cd2[15]='s';ovl02_purchase_item_name_9cd2[16]=' ';ovl02_purchase_item_name_9cd2[17]='N';ovl02_purchase_item_name_9cd2[18]='o';ovl02_purchase_item_name_9cd2[19]='w';ovl02_purchase_item_name_9cd2[20]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 8);
+    ovl_23_thunk_1262__far_191F_0262(8, 0);
+
+    /* 9: Apply to All Colonies */
+    ovl02_purchase_item_name_9cd2[0]='A';ovl02_purchase_item_name_9cd2[1]='p';ovl02_purchase_item_name_9cd2[2]='p';ovl02_purchase_item_name_9cd2[3]='l';ovl02_purchase_item_name_9cd2[4]='y';ovl02_purchase_item_name_9cd2[5]=' ';
+    ovl02_purchase_item_name_9cd2[6]='t';ovl02_purchase_item_name_9cd2[7]='o';ovl02_purchase_item_name_9cd2[8]=' ';ovl02_purchase_item_name_9cd2[9]='A';ovl02_purchase_item_name_9cd2[10]='l';ovl02_purchase_item_name_9cd2[11]='l';ovl02_purchase_item_name_9cd2[12]=' ';
+    ovl02_purchase_item_name_9cd2[13]='C';ovl02_purchase_item_name_9cd2[14]='o';ovl02_purchase_item_name_9cd2[15]='l';ovl02_purchase_item_name_9cd2[16]='o';ovl02_purchase_item_name_9cd2[17]='n';ovl02_purchase_item_name_9cd2[18]='i';ovl02_purchase_item_name_9cd2[19]='e';ovl02_purchase_item_name_9cd2[20]='s';ovl02_purchase_item_name_9cd2[21]=0;
+    ovl02_uo_add_item(dialog, (uint8_t __far *)ovl02_purchase_item_name_9cd2, 9);
+    ovl_23_thunk_1262__far_191F_0262(9, 0);
+
+#ifdef NATIVE39_BUILD
+    ovl02_last_auto_tip = -1;
+    g_ovl23_hover_tip_cb = ovl02_draw_auto_menu_tip;
+#endif
+    ovl02_uo_run_dialog(dialog);
+#ifdef NATIVE39_BUILD
+    g_ovl23_hover_tip_cb = 0;
+#endif
+    index = 0x40;
+    if (ovl_23_thunk_1306__far_191F_0306(1) != 0) index |= 0x01;
+    if (ovl_23_thunk_1306__far_191F_0306(2) != 0) index |= 0x02;
+    if (ovl_23_thunk_1306__far_191F_0306(3) != 0) index |= 0x04;
+    if (ovl_23_thunk_1306__far_191F_0306(4) != 0) index |= 0x08;
+    if (ovl_23_thunk_1306__far_191F_0306(7) != 0) {
+      index |= 0x30;
+    } else if (ovl_23_thunk_1306__far_191F_0306(6) != 0) {
+      index |= 0x20;
+    } else if (ovl_23_thunk_1306__far_191F_0306(5) != 0) {
+      index |= 0x10;
+    }
+    g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu] = (uint8_t)index;
+    if (ovl_23_thunk_1306__far_191F_0306(8) != 0) {
+      for (index = 0; index < (int16_t)((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->population; ++index) {
+        id = ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->profession[index];
+        if (id >= 9 && id <= 17 &&
+            ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->occupation[index] != (uint8_t)id) {
+          if (count_colonists_by_occupation(id) < 3) {
+            if (((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->occupation[index] <= 8) {
+              clear_tile_for_cargo(index);
+            }
+            ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->occupation[index] = (uint8_t)id;
+          }
+        }
+      }
+    }
+    if (ovl_23_thunk_1306__far_191F_0306(9) != 0) {
+      id = ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->nation;
+      for (index = 0; index < (int16_t)colony_count; ++index) {
+        if (Colony[index].nation == (uint8_t)id) {
+          ((uint8_t *)&Colony[index])[0x8F] = (uint8_t)((((uint8_t *)&Colony[index])[0x8F] & 0x30) | (uint8_t)(0x40 | (g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu] & 0x0F)));
+        }
+      }
+    }
+    goto finish;
+  }
+#endif
   {
     /* @casm loc=bx form=lea */ uint8_t *sec = ovl02_str_game_087c;
     /* @casm loc=ax form=lea */ uint8_t *key = ovl02_str_custom_0cb9;
@@ -7092,6 +7552,84 @@ void ovl02_handle_colony_screen_action(int16_t key_code) {
 
   refresh_needed = 1;
   value = key_code;
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+  if (value == 0x67 || value == 0x41) {
+    /* 'g' or 'A': Open the native interactive Colony Automation Menu (ovl_23 checkboxes)! */
+    ovl02_ds_034e_word = -2;
+    ovl02_call_show_colony_flag_dialog();
+    ovl02_ds_034e_word = -1;
+    ovl02_dispatch_refresh_colony(1);
+    return;
+  }
+  if (value == 0x61 || value == 0x71 || value == 0x77 || (value == 0x73 && ovl02_ds_032e_word != 2) || value == 0x72 || value == 0x68) {
+    uint8_t cfg = g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu];
+    if ((cfg & 0x40) == 0) {
+      cfg = (uint8_t)(0x40 | (cfg & 0x30));
+    }
+    if (value == 0x61) {
+      if ((cfg & 0x0F) != 0) {
+        cfg = (uint8_t)(cfg & (uint8_t)~0x0F);
+      } else {
+        cfg = (uint8_t)(cfg | 0x0F);
+      }
+    } else if (value == 0x71) {
+      cfg = (uint8_t)(cfg ^ 0x01);
+    } else if (value == 0x77) {
+      cfg = (uint8_t)(cfg ^ 0x02);
+    } else if (value == 0x73) {
+      cfg = (uint8_t)(cfg ^ 0x04);
+    } else if (value == 0x72) {
+      cfg = (uint8_t)(cfg ^ 0x08);
+    } else if (value == 0x68) {
+      uint8_t next_role = (uint8_t)((((cfg >> 4) + 1) & 3) << 4);
+      cfg = (uint8_t)((cfg & (uint8_t)~0x30) | next_role);
+    }
+    g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu] = cfg;
+    ovl02_call_format_colony_status_text(1);
+    return;
+  }
+  if (value == 0x6F) {
+    /* 'o': Instant specialist auto-assign right inside the Colony Screen! */
+    cargo_slot = (int16_t)((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->population;
+    for (selected_index = 0; selected_index < cargo_slot; ++selected_index) {
+      occupation = ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->profession[selected_index];
+      if (occupation >= 9 && occupation <= 17 &&
+          ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->occupation[selected_index] != (uint8_t)occupation) {
+        if (count_colonists_by_occupation(occupation) < 3) {
+          if (((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->occupation[selected_index] <= 8) {
+            clear_tile_for_cargo(selected_index);
+          }
+          ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->occupation[selected_index] = (uint8_t)occupation;
+        }
+      }
+    }
+    ovl02_dispatch_refresh_colony(1);
+    return;
+  }
+  if (value == 0x6B) {
+    /* 'k': Sync this colony's B/W/S/R policy to ALL owned colonies (preserving each colony's role). */
+    tile_dx = g_dos_ds[(uint16_t)ovl02_selected_colony_offset + 0x8Fu];
+    if ((tile_dx & 0x40) == 0) {
+      tile_dx = 0x40;
+    } else {
+      tile_dx = (int16_t)(0x40 | (tile_dx & 0x0F));
+    }
+    tile_dy = ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->nation;
+    for (selected_index = 0; selected_index < (int16_t)colony_count; ++selected_index) {
+      if (Colony[selected_index].nation == (uint8_t)tile_dy) {
+        ((uint8_t *)&Colony[selected_index])[0x8F] = (uint8_t)((((uint8_t *)&Colony[selected_index])[0x8F] & 0x30) | (uint8_t)tile_dx);
+      }
+    }
+    ovl02_call_format_colony_status_text(1);
+    return;
+  }
+  if (value == 0x74 && (ovl02_ds_5383_byte & 32) == 0) {
+    /* 't': Idempotent non-destructive trade-route network auto-wiring from colony roles! */
+    ovl02_autowire_trade_routes();
+    ovl02_call_format_colony_status_text(1);
+    return;
+  }
+#endif
   /* @casm branch=near */ if (value == 78) goto toggle_colony_option;
   if (value <= 78) goto dispatch_upper_keys;
   /* @casm branch=near */ goto dispatch_lower_keys;
@@ -7963,6 +8501,43 @@ check_cursor:
     (ovl02_call_clear_colony_cursor());
   }
 check_press:
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+  {
+    int16_t nh = 0;
+    if (mouse_y >= 0 && mouse_y <= 8) {
+      if (mouse_x >= 273 && mouse_x <= 317) nh = 2;
+      else if (mouse_x >= 238 && mouse_x <= 269) nh = 1;
+    }
+    if (nh != ovl02_top_btn_hover) {
+      ovl02_top_btn_hover = nh;
+      ovl02_draw_top_buttons(nh);
+    }
+    if (mouse_new_press != 0 && nh != 0) {
+      if (nh == 2) {
+#ifdef NATIVE39_BUILD
+        if (ovl02_run_routes_menu() != 0) {
+          ovl02_ds_034e_word = -2;
+          ovl02_call_show_colony_flag_dialog();
+          ovl02_ds_034e_word = -1;
+        }
+#else
+        ovl02_autowire_trade_routes();
+#endif
+        ovl02_dispatch_refresh_colony(1);
+      } else {
+        ovl02_ds_034e_word = -2;
+        ovl02_call_show_colony_flag_dialog();
+        ovl02_ds_034e_word = -1;
+        ovl02_dispatch_refresh_colony(1);
+      }
+      ovl02_draw_top_buttons(ovl02_top_btn_hover);
+      while (mouse_button_state != 0) {
+        (/* @casm form=sub-zero */ ovl02_rs_poll_mouse(0));
+      }
+      goto event_loop;
+    }
+  }
+#endif
   if (mouse_new_press != 0) {
     display_and_wait(0);
     (ovl02_call_format_colony_status_text(1));
@@ -8071,4 +8646,349 @@ finish:
 /* @casm-thunk target=0x191f:0x84c label=loc_71EB */
 /* @casm-thunk target=0x191f:0x858 label=loc_71F0 */
 /* @casm-thunk target=0x191f:0x864 label=loc_71F5 */
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_EMPIRE) || defined(COL_PATCH_COLONY_AUTO_SETTINGS)
+#ifndef __CASM__
+#if defined(COL_PATCH_ALL) || defined(COL_PATCH_LIMITS) || defined(COL_PATCH_EXPANDED_UNIT_LIMIT)
+#define OVL02_ROUTE_MAX_COUNT 64
+#else
+#define OVL02_ROUTE_MAX_COUNT 12
+#endif
+#else
+#define OVL02_ROUTE_MAX_COUNT 12
+#endif
+
+static int16_t ovl02_is_auto_route_name(const uint8_t *name) {
+  int16_t i;
+  for (i = 0; i < 24 && name[i] != 0; ++i) {
+    if (name[i] == ':') {
+      if ((name[i + 1] == 'F' && name[i + 2] == 'e' && name[i + 3] == 'e' && name[i + 4] == 'd') ||
+          (name[i + 1] == 'H' && name[i + 2] == 'u' && name[i + 3] == 'b') ||
+          (name[i + 1] == 'P' && name[i + 2] == 'o' && name[i + 3] == 'r' && name[i + 4] == 't')) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+static void ovl02_push_cargo_unique(uint8_t *list, int16_t *n, uint8_t cargo) {
+  int16_t i;
+  if (*n >= 6) return;
+  for (i = 0; i < *n; ++i) {
+    if (list[i] == cargo) return;
+  }
+  list[(*n)++] = cargo;
+}
+
+int16_t ovl02_autowire_trade_routes_for_colony(int16_t only_colony) {
+  int16_t wired_count = 0;
+  int16_t pass;
+  int16_t ci;
+  int16_t cj;
+  int16_t best_dst;
+  int16_t best_dist;
+  int16_t best_cross_sea;
+  int16_t is_sea_route;
+  int16_t dx;
+  int16_t dy;
+  int16_t dist;
+  int16_t r;
+  int16_t rid;
+  int16_t reuse_rid;
+  int16_t n_cargo;
+  int16_t k;
+  int16_t u;
+  int16_t has_unit;
+  int16_t has_any_hub = 0;
+  uint8_t nation = (only_colony >= 0 && only_colony < (int16_t)colony_count)
+      ? Colony[only_colony].nation
+      : ((struct Colony *)(uintptr_t)ovl02_selected_colony_offset)->nation;
+  uint8_t role_i;
+  uint8_t role_j;
+  uint8_t reg_i;
+  uint8_t reg_j;
+
+  for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+    if (Colony[ci].nation == nation && ((((uint8_t *)&Colony[ci])[0x8F] & 0x30) == 0x20)) {
+      has_any_hub = 1;
+      break;
+    }
+  }
+
+  for (pass = 0; pass < 3; ++pass) {
+    for (ci = 0; ci < (int16_t)colony_count; ++ci) {
+      if (only_colony >= 0 && ci != only_colony) continue;
+      if (Colony[ci].nation != nation) continue;
+      role_i = (uint8_t)(((uint8_t *)&Colony[ci])[0x8F] & 0x30);
+      if (pass == 0 && role_i != 0x10) continue;
+      if (pass == 1 && role_i != 0x20) continue;
+      if (pass == 2 && role_i != 0x30) continue;
+
+      reg_i = (uint8_t)(screen_read_c_nibble(Colony[ci].x, Colony[ci].y) & 0x0Fu);
+      best_dst = -2;
+      best_cross_sea = 0;
+      if (pass == 2) {
+        /* If this Export Port has a Custom House, ensure export allow-bits are configured
+         * (only when still 0 so player customizations are always respected) and skip
+         * creating a redundant ship route to Europe. */
+        if ((Colony[ci].buildings[2] & 0x04) != 0) {
+          if (Colony[ci].aux_flags_8a == 0) {
+            uint16_t mask = (uint16_t)((1u << 7) | (1u << 9) | (1u << 10) | (1u << 11) | (1u << 12));
+            int16_t has_factory_worker = 0;
+            for (u = 0; u < (int16_t)Colony[ci].population; ++u) {
+              if (Colony[ci].occupation[u] >= 9 && Colony[ci].occupation[u] <= 12) {
+                has_factory_worker = 1;
+                break;
+              }
+            }
+            if (!has_factory_worker && !has_any_hub) {
+              mask |= (uint16_t)((1u << 1) | (1u << 2) | (1u << 3) | (1u << 4));
+            }
+            Colony[ci].aux_flags_8a = mask;
+          }
+          continue;
+        }
+        if ((Colony[ci].production_bonus_flags & 0x40) == 0) continue;
+        best_dst = 999; /* ROUTE_EUROPE_DESTINATION */
+        best_cross_sea = 1;
+      } else {
+        best_dist = 32767;
+        for (cj = 0; cj < (int16_t)colony_count; ++cj) {
+          int16_t cross_sea;
+          if (cj == ci || Colony[cj].nation != nation) continue;
+          role_j = (uint8_t)(((uint8_t *)&Colony[cj])[0x8F] & 0x30);
+          if (pass == 0) {
+            if (role_j != 0x20 && role_j != 0x30) continue;
+          } else {
+            if (role_j != 0x30) continue;
+          }
+          reg_j = (uint8_t)(screen_read_c_nibble(Colony[cj].x, Colony[cj].y) & 0x0Fu);
+          cross_sea = (reg_i != 0 && reg_j != 0 && reg_i != reg_j) ? 1 : 0;
+          if (cross_sea) {
+            /* Cross-island links require both colonies to be coastal (Ship route). */
+            if ((Colony[ci].production_bonus_flags & 0x40) == 0 ||
+                (Colony[cj].production_bonus_flags & 0x40) == 0) {
+              continue;
+            }
+          }
+          dx = (int16_t)Colony[cj].x - (int16_t)Colony[ci].x;
+          dy = (int16_t)Colony[cj].y - (int16_t)Colony[ci].y;
+          if (dx < 0) dx = (int16_t)(-dx);
+          if (dy < 0) dy = (int16_t)(-dy);
+          dist = (int16_t)(dx + dy);
+          if (cross_sea) dist = (int16_t)(dist + 40);
+          if (pass == 0 && role_j == 0x30) dist = (int16_t)(dist + 6);
+          if (pass == 1 && (Colony[cj].buildings[2] & 0x04) != 0) dist = (int16_t)(dist - 8);
+          if (dist < best_dist) {
+            best_dist = dist;
+            best_dst = cj;
+            best_cross_sea = cross_sea;
+          }
+        }
+      }
+      if (best_dst < 0) continue;
+      is_sea_route = (pass == 2 || best_cross_sea != 0) ? 1 : 0;
+
+      /* Check if a matching route from ci -> best_dst already exists (preserve manual routes),
+       * or if a stale auto-generated route from ci can be updated in place after a role change. */
+      rid = -1;
+      reuse_rid = -1;
+      for (r = 0; r < (int16_t)trade_route_count; ++r) {
+        ovl_18_thunk_12CE__far_191F_02CE(r);
+        if (ovl02_selected_route_bytes[33] >= 2) {
+          int16_t s0 = *((int16_t __far *)(ovl02_selected_route_bytes + 34));
+          int16_t s1 = *((int16_t __far *)(ovl02_selected_route_bytes + 44));
+          if (s0 == ci && s1 == best_dst && ovl02_selected_route_bytes[32] == (uint8_t)is_sea_route) {
+            rid = r;
+            break;
+          }
+          if (s0 == ci && reuse_rid < 0 && ovl02_is_auto_route_name(ovl02_selected_route_bytes)) {
+            reuse_rid = r;
+          }
+        }
+      }
+
+      if (rid < 0 && (reuse_rid >= 0 || (int16_t)trade_route_count < OVL02_ROUTE_MAX_COUNT)) {
+        int16_t is_new = (reuse_rid < 0) ? 1 : 0;
+        n_cargo = 0;
+        if (pass == 0) {
+          for (k = 1; k <= 6 && n_cargo < 6; ++k) {
+            has_unit = 0;
+            for (u = 0; u < (int16_t)Colony[ci].population; ++u) {
+              if (Colony[ci].occupation[u] == (uint8_t)k) { has_unit = 1; break; }
+            }
+            if (has_unit != 0 || Colony[ci].stock[k] >= 10) {
+              ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, (uint8_t)k);
+            }
+          }
+          if (n_cargo == 0) {
+            for (k = 1; k <= 6; ++k) {
+              ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, (uint8_t)k);
+            }
+          }
+        } else if (pass == 1) {
+          /* Hub -> Port: Silver(7), Rum(9), Cigars(10), Cloth(11), Coats(12), Tools(14) */
+          static const uint8_t k_hub_goods[6] = { 7, 9, 10, 11, 12, 14 };
+          for (k = 0; k < 6; ++k) {
+            ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, k_hub_goods[k]);
+          }
+        } else {
+          /* Port -> Europe: finished goods & Silver first; in early/raw empires without a Hub
+           * (or with surplus raw cash crops not consumed locally), also ship Sugar/Tobacco/Cotton/Furs! */
+          static const uint8_t k_eur_mfg[6] = { 7, 9, 10, 11, 12, 14 };
+          if (has_any_hub) {
+            for (k = 0; k < 6; ++k) {
+              ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, k_eur_mfg[k]);
+            }
+          } else {
+            /* Include any manufactured/silver goods present */
+            for (k = 0; k < 6; ++k) {
+              uint8_t g = k_eur_mfg[k];
+              if (Colony[ci].stock[g] >= 10) {
+                ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, g);
+              }
+            }
+            /* Include raw cash crops (Sugar=1, Tobacco=2, Cotton=3, Furs=4) not consumed by a local factory */
+            for (k = 1; k <= 4; ++k) {
+              int16_t consumed = 0;
+              for (u = 0; u < (int16_t)Colony[ci].population; ++u) {
+                if (Colony[ci].occupation[u] == (uint8_t)(k + 8)) { consumed = 1; break; }
+              }
+              if (!consumed) {
+                ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, (uint8_t)k);
+              }
+            }
+            /* Fill remaining slots with standard manufactured/silver exports */
+            for (k = 0; k < 6; ++k) {
+              ovl02_push_cargo_unique(ovl02_purchase_item_name_9cd2, &n_cargo, k_eur_mfg[k]);
+            }
+          }
+        }
+
+        rid = is_new ? (int16_t)trade_route_count : reuse_rid;
+        ovl_18_thunk_12CE__far_191F_02CE(rid);
+        /* If updating a stale auto-route in place, unassign any transport incompatible with new sea/land type */
+        if (!is_new) {
+          for (u = 0; u < (int16_t)unit_count; ++u) {
+            if ((Unit[u].owner & 0x0F) == nation && Unit[u].order == 2 && get_unit_field15_lo(u) == rid) {
+              int16_t u_is_sea = (Unit[u].type >= 13 && Unit[u].type <= 15) ? 1 : 0;
+              if (u_is_sea != is_sea_route) {
+                Unit[u].order = 0;
+              } else {
+                set_unit_field15_hi(u, 0);
+              }
+            }
+          }
+        }
+        for (k = 0; k < 74; ++k) {
+          ovl02_selected_route_bytes[k] = 0;
+        }
+        /* Build readable route name: "<ColPrefix>:Feed-Hub" etc. */
+        k = 0;
+        for (u = 0; u < 5 && ((uint8_t *)&Colony[ci])[2 + u] != 0; ++u) {
+          ovl02_selected_route_bytes[k] = ((uint8_t *)&Colony[ci])[2 + u];
+          ++k;
+        }
+        ovl02_selected_route_bytes[k] = ':'; ++k;
+        if (pass == 0) {
+          ovl02_selected_route_bytes[k]='F'; ++k; ovl02_selected_route_bytes[k]='e'; ++k; ovl02_selected_route_bytes[k]='e'; ++k; ovl02_selected_route_bytes[k]='d'; ++k;
+          ovl02_selected_route_bytes[k]='-'; ++k;
+          ovl02_selected_route_bytes[k]='H'; ++k; ovl02_selected_route_bytes[k]='u'; ++k; ovl02_selected_route_bytes[k]='b'; ++k;
+        } else if (pass == 1) {
+          ovl02_selected_route_bytes[k]='H'; ++k; ovl02_selected_route_bytes[k]='u'; ++k; ovl02_selected_route_bytes[k]='b'; ++k;
+          ovl02_selected_route_bytes[k]='-'; ++k;
+          ovl02_selected_route_bytes[k]='P'; ++k; ovl02_selected_route_bytes[k]='o'; ++k; ovl02_selected_route_bytes[k]='r'; ++k; ovl02_selected_route_bytes[k]='t'; ++k;
+        } else {
+          ovl02_selected_route_bytes[k]='P'; ++k; ovl02_selected_route_bytes[k]='o'; ++k; ovl02_selected_route_bytes[k]='r'; ++k; ovl02_selected_route_bytes[k]='t'; ++k;
+          ovl02_selected_route_bytes[k]='-'; ++k;
+          ovl02_selected_route_bytes[k]='E'; ++k; ovl02_selected_route_bytes[k]='u'; ++k; ovl02_selected_route_bytes[k]='r'; ++k;
+        }
+        ovl02_selected_route_bytes[k] = 0;
+        ovl02_selected_route_bytes[32] = (uint8_t)is_sea_route;
+        ovl02_selected_route_bytes[33] = 2;
+
+        /* Stop 0: ci, LOAD n_cargo */
+        *((int16_t __far *)(ovl02_selected_route_bytes + 34)) = ci;
+        ovl02_selected_route_bytes[36] = (uint8_t)(n_cargo << 4);
+        /* Stop 1: best_dst, UNLOAD n_cargo */
+        *((int16_t __far *)(ovl02_selected_route_bytes + 44)) = best_dst;
+        ovl02_selected_route_bytes[46] = (uint8_t)n_cargo;
+
+        for (k = 0; k < n_cargo; ++k) {
+          uint8_t cval = (uint8_t)(ovl02_purchase_item_name_9cd2[k] & 0x0F);
+          int16_t b_off = k >> 1;
+          if ((k & 1) == 0) {
+            ovl02_selected_route_bytes[37 + b_off] = (uint8_t)((ovl02_selected_route_bytes[37 + b_off] & 0xF0) | cval);
+            ovl02_selected_route_bytes[50 + b_off] = (uint8_t)((ovl02_selected_route_bytes[50 + b_off] & 0xF0) | cval);
+          } else {
+            ovl02_selected_route_bytes[37 + b_off] = (uint8_t)((ovl02_selected_route_bytes[37 + b_off] & 0x0F) | (uint8_t)(cval << 4));
+            ovl02_selected_route_bytes[50 + b_off] = (uint8_t)((ovl02_selected_route_bytes[50 + b_off] & 0x0F) | (uint8_t)(cval << 4));
+          }
+        }
+        if (is_new) ++trade_route_count;
+        ++wired_count;
+      }
+
+      /* Assign the best idle Wagon Train (nearest on same landmass) or Merchant Ship
+       * (nearest, preferring Galleon/Merchantman for Europe and Caravel for island hops). */
+      if (rid >= 0) {
+        has_unit = 0;
+        for (u = 0; u < (int16_t)unit_count; ++u) {
+          if ((Unit[u].owner & 0x0F) == nation && Unit[u].order == 2 && get_unit_field15_lo(u) == rid) {
+            has_unit = 1;
+            break;
+          }
+        }
+        if (has_unit == 0) {
+          int16_t best_u = -1;
+          int16_t best_score = 32767;
+          for (u = 0; u < (int16_t)unit_count; ++u) {
+            int16_t udx, udy, score;
+            if ((Unit[u].owner & 0x0F) != nation || Unit[u].order != 0) continue;
+            if (Unit[u].x >= 200 || (Unit[u].flags & 0x80) != 0) continue;
+            if (((uint8_t *)&Unit[u])[12] != 0) continue; /* skip loaded transports */
+            if (!is_sea_route) {
+              if (Unit[u].type != 12) continue;
+              if (reg_i != 0 && (uint8_t)(screen_read_c_nibble(Unit[u].x, Unit[u].y) & 0x0Fu) != reg_i) continue;
+            } else {
+              if (Unit[u].type < 13 || Unit[u].type > 15) continue;
+            }
+            udx = (int16_t)Unit[u].x - (int16_t)Colony[ci].x;
+            udy = (int16_t)Unit[u].y - (int16_t)Colony[ci].y;
+            if (udx < 0) udx = (int16_t)(-udx);
+            if (udy < 0) udy = (int16_t)(-udy);
+            score = (int16_t)(udx + udy);
+            if (is_sea_route) {
+              if (pass == 2) {
+                /* Europe routes: prefer larger holds (Galleon > Merchantman > Caravel) */
+                if (Unit[u].type == 15) score = (int16_t)(score - 12);
+                else if (Unit[u].type == 14) score = (int16_t)(score - 6);
+              } else {
+                /* Short cross-island hops: prefer Caravel > Merchantman > Galleon */
+                if (Unit[u].type == 13) score = (int16_t)(score - 8);
+                else if (Unit[u].type == 14) score = (int16_t)(score - 4);
+              }
+            }
+            if (score < best_score) {
+              best_score = score;
+              best_u = u;
+            }
+          }
+          if (best_u >= 0) {
+            Unit[best_u].order = 2;
+            set_unit_field15_lo(best_u, rid);
+            set_unit_field15_hi(best_u, 0);
+          }
+        }
+      }
+    }
+  }
+  return wired_count;
+}
+
+/* @casm-func addr=0x7200 seg=0x0000 cc=near-caller */
+int16_t ovl02_autowire_trade_routes(void) {
+  return ovl02_autowire_trade_routes_for_colony(-1);
+}
+#endif
 /* @casm-pad bytes=6 byte=0x00 */

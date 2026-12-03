@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Colonization</title>
-  <link rel="stylesheet" href="style.css?v=20261202j" />
+  <link rel="stylesheet" href="style.css?v=20261203c" />
 </head>
 <body>
   <!-- Minimal Icon Launcher -->
@@ -40,22 +40,17 @@
         <input id="fileInput" type="file" accept=".zip,.exe,.EXE" class="hidden" />
       </div>
 
-      <!-- Patch set icon selector (applies to DOS EXE download; browser runs Enhanced) -->
+      <!-- All Patches (default) vs Original selector -->
       <div class="seg-control" id="patchGrid">
-        <button type="button" class="seg-btn" data-patch="null"
-          data-tip="DOS EXE: original 1994 rules and behavior (browser always runs Enhanced).">
-          <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M10 2L2 6v2h16V6l-8-4zM4 10v6H2v2h16v-2h-2v-6h-2v6h-3v-6H9v6H6v-6H4z"/></svg>
-          <span>Vanilla</span>
-        </button>
-        <button type="button" class="seg-btn" data-patch="minimal"
-          data-tip="DOS EXE: original rules with 8 engine bug fixes (browser always runs Enhanced).">
-          <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M14.7 6.3a4 4 0 0 1-5.4 5.4l-5.6 5.6a1 1 0 0 1-1.4-1.4l5.6-5.6a4 4 0 0 1 5.4-5.4l-2 2 1.4 1.4 2-2z"/></svg>
-          <span>Fixes</span>
-        </button>
         <button type="button" class="seg-btn selected" data-patch="full"
-          data-tip="Bug fixes, optional colony [AUTO] & [ROUTES] tools, and larger warehouses.">
+          data-tip="All patches (default): bug fixes, colony AUTO & ROUTES, 64 trade routes, expanded limits & warehouses.">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M10 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8 4.5v-2l-2.1-.6a6 6 0 0 0-.6-1.4l1.1-1.9-1.4-1.4-1.9 1.1a6 6 0 0 0-1.4-.6L11 2H9l-.6 2.1a6 6 0 0 0-1.4.6L5.1 3.6 3.7 5l1.1 1.9a6 6 0 0 0-.6 1.4L2 9v2l2.1.6c.1.5.3 1 .6 1.4l-1.1 1.9 1.4 1.4 1.9-1.1c.4.3.9.5 1.4.6L9 18h2l.6-2.1c.5-.1 1-.3 1.4-.6l1.9 1.1 1.4-1.4-1.1-1.9c.3-.4.5-.9.6-1.4L18 11z"/></svg>
-          <span>Enhanced</span>
+          <span>All Patches</span>
+        </button>
+        <button type="button" class="seg-btn" data-patch="null"
+          data-tip="Original 1994 rules and behavior (for DOS EXE download).">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><path d="M10 2L2 6v2h16V6l-8-4zM4 10v6H2v2h16v-2h-2v-6h-2v6h-3v-6H9v6H6v-6H4z"/></svg>
+          <span>Original</span>
         </button>
       </div>
 
@@ -111,7 +106,7 @@
 
   <script src="bps.js"></script>
   <script src="zip.js"></script>
-  <script src="dist/colonize_native39.js?v=20261202j"></script>
-  <script src="app.js?v=20261202j"></script>
+  <script src="dist/colonize_native39.js?v=20261203c"></script>
+  <script src="app.js?v=20261203c"></script>
 </body>
 </html>

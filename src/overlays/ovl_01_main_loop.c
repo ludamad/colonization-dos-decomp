@@ -4332,6 +4332,15 @@ void ovl01_routine_10f0(void) {
     alt_was_held = work;
   }
 poll:
+#ifdef __EMSCRIPTEN__
+  {
+    extern int dos_hal_should_autosave(void);
+    extern int16_t save_game_to_slot(int16_t slot);
+    if (dos_hal_should_autosave()) {
+      save_game_to_slot(8);
+    }
+  }
+#endif
   select_music_for_state();
   current_tick = get_timer_count_indirect();
   /* @casm form=sub-zero */ ovl01_poll_mouse_input(0);

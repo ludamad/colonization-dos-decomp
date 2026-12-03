@@ -389,7 +389,7 @@ extern uint8_t *seg003_reg_text;
 /* =========================================================================
  * External resident / overlay / CRT prototypes not in overlay_stubs.h
  * ========================================================================= */
-extern void clear_colony_entity_grid(void);
+extern int16_t clear_colony_entity_grid(void);
 extern void reassign_unassigned_workers(void);
 extern int16_t count_scored_units_at_colony(void);
 extern void refresh_viewport_overlay(uint16_t refresh);
@@ -2314,9 +2314,9 @@ int16_t render_cursor_to_buffer(int16_t sprite_index, int16_t cursor_seg, int16_
         (uint16_t)cursor_seg
     );
 
-    /* Scan column 0 (rows 0..15) for hotspot Y and row 16 (cols 0..15) for hotspot X. */
+    /* Scan column 16 (rows 0..15) for hotspot Y and row 16 (cols 0..15) for hotspot X. */
     for (idx = 0; idx < 16; ++idx) {
-        if (buffer[idx * 17] != 0xFFu) {
+        if (buffer[idx * 17 + 16] != 0xFFu) {
             last_row = idx;
         }
         if (buffer[16 * 17 + idx] != 0xFFu) {
@@ -2367,6 +2367,13 @@ int16_t load_and_draw_image(
     descriptor[3] = seg003_back_buffer_segment;
 
     enable_mouse_capture();
+    seg003_set_draw_rect_16(
+        (int16_t)destination_x,
+        (int16_t)destination_y,
+        (int16_t)(destination_x + width - 1u),
+        (int16_t)(destination_y + height - 1u)
+    );
+    seg003_set_draw_origin_16((int16_t)source_x, (int16_t)source_row);
     cursor_was_drawn = save_cursor_background();
     seg003_blit_display_descriptor_to_vga(
         descriptor,
@@ -2380,9 +2387,17 @@ int16_t load_and_draw_image(
     if (cursor_was_drawn != 0) {
         restore_cursor_background();
     }
+    seg003_set_draw_rect_16(0, 0, (int16_t)(screen_width - 1u), (int16_t)(screen_height - 1u));
+    seg003_set_draw_origin_16(0, 0);
     get_mouse_state();
     return 0;
 }
+
+#ifdef NATIVE39_BUILD
+void seg003_hal_mouse_motion(uint16_t raw_x, uint16_t raw_y) {
+    seg003_mouse_event_dispatch(raw_x, raw_y, 0);
+}
+#endif
 
 /* 84a. render_sprite_with_shadow (0x0B780)
  * Composites a unit sprite with optional solid shadow into a 16x16 buffer,

@@ -7,5 +7,6 @@ out/
 *.sav
 *.SAV
 .DS_Store
+.wrangler/
 __pycache__/
 *.pyc

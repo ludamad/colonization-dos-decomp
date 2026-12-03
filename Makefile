@@ -177,19 +177,21 @@ out/diff_step: $(CORE_GAME_SRCS) $(DIFF_BRIDGE) tools/diff_check/diff_step_main.
 
 # Full 37-module native executable (seg000..seg005 + ovl_01..ovl_31) linked
 # onto 1 MiB virtual DOS RAM + SDL2 DOS Hardware HAL.
+NATIVE39_CFLAGS ?= $(if $(EXTRA_CFLAGS),$(EXTRA_CFLAGS),-DCOL_PATCH_ALL)
+
 .PHONY: native39
 native39: out/colonize_native39
 out/colonize_native39: tools/gen_native39.py src/platform/dos_hal/dos_hal.h src/platform/dos_hal/dos_native39_ai.h src/platform/dos_hal/dos_hal_core.c src/platform/dos_hal/dos_native39_main.c src/platform/dos_hal/dos_native39_autoplay.c src/platform/dos_hal/dos_native39_mcts.c src/platform/dos_sdl/dos_sdl_hw.c src/platform/dos_sdl/dos_sdl_assets.c src/platform/dos_sdl/dos_sdl_audio.c
-	EXTRA_CFLAGS="$(EXTRA_CFLAGS)" python3 tools/gen_native39.py --compile
+	EXTRA_CFLAGS="$(NATIVE39_CFLAGS)" python3 tools/gen_native39.py --compile
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_ds_layout.S -o out/native39/gen_ds_layout.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_dispatch.S -o out/native39/gen_thunk_dispatch.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_thunk_adapters.c -o out/native39/gen_thunk_adapters.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_host_globals.c -o out/native39/gen_host_globals.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/overlays -c out/native39/gen_unmapped_stubs.c -o out/native39/gen_unmapped_stubs.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -include out/native39/viceroy_types_packed.h -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_hal_core.c -o out/native39/dos_hal_core.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_native39_main.c -o out/native39/dos_native39_main.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_native39_autoplay.c -o out/native39/dos_native39_autoplay.o
-	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(EXTRA_CFLAGS) -c src/platform/dos_hal/dos_native39_mcts.c -o out/native39/dos_native39_mcts.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -include out/native39/viceroy_types_packed.h -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(NATIVE39_CFLAGS) -c src/platform/dos_hal/dos_hal_core.c -o out/native39/dos_hal_core.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(NATIVE39_CFLAGS) -c src/platform/dos_hal/dos_native39_main.c -o out/native39/dos_native39_main.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(NATIVE39_CFLAGS) -c src/platform/dos_hal/dos_native39_autoplay.c -o out/native39/dos_native39_autoplay.o
+	$(CC) -std=c99 -O1 -g -fno-common -Wall -Wextra -Wno-unused-parameter -Isrc/overlays -Isrc/defs -Isrc/platform/dos_sdl -Isrc/platform/dos_hal $(SDL_CFLAGS) $(NATIVE39_CFLAGS) -c src/platform/dos_hal/dos_native39_mcts.c -o out/native39/dos_native39_mcts.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_hw.c -o out/native39/dos_sdl_hw.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_assets.c -o out/native39/dos_sdl_assets.o
 	$(CC) -std=c99 -O1 -g -fno-common -Isrc/platform/dos_sdl $(SDL_CFLAGS) -c src/platform/dos_sdl/dos_sdl_audio.c -o out/native39/dos_sdl_audio.o
